@@ -155,11 +155,22 @@ export class Aircraft {
 
   // Locked "follow" view: dead astern at 20 m on a 4% climb by default, hard-
   // locked until the pilot moves the mouse. Repeated presses while locked cycle
-  // through the 5 cinematic presets; re-pressing after a detach or from another
-  // camera mode snaps back to the preset the pilot was last using.
+  // through the 5 cinematic presets, then the sixth press returns to the
+  // cockpit, so leaving the seat is never one-way.
   snapFollowCamera() {
     const wasChase = this.mode === 'chase';
     const wasLocked = wasChase && this.chaseLocked;
+    // V is a six-stop loop: cockpit → presets 1..5 → cockpit.
+    if (wasLocked && this.followPresetIndex === FOLLOW_PRESETS.length - 1) {
+      this.followPresetIndex = 0;
+      this.setMode('cockpit');
+      return {
+        mode: 'cockpit',
+        index: 0,
+        count: FOLLOW_PRESETS.length,
+        preset: FOLLOW_PRESETS[0],
+      };
+    }
     if (wasLocked) {
       this.followPresetIndex = (this.followPresetIndex + 1) % FOLLOW_PRESETS.length;
     }

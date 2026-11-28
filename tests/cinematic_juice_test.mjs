@@ -839,6 +839,45 @@ function proj(id, type, x, y, z, vx, vy, vz) {
     'style.css gives Spawn F-16 its amber accent');
 }
 
+// ---------------------------------------------------------------------------
+// 10. V key — cockpit → 5 follow presets → cockpit six-stop cycle
+// ---------------------------------------------------------------------------
+{
+  // Aircraft's constructor only reads window.innerWidth/Height, so a two-field
+  // stub is enough to build the assembly headlessly.
+  const hadWindow = 'window' in globalThis;
+  const prevWindow = globalThis.window;
+  globalThis.window = { innerWidth: 1280, innerHeight: 720 };
+  try {
+    const { Aircraft } = await import('../src/aircraft/aircraft.js');
+    const craft = new Aircraft({ add() {} }, { heightAt: () => 0 });
+    const seen = [];
+    for (let i = 0; i < 6; i++) {
+      const res = craft.snapFollowCamera();
+      seen.push(res.mode + (res.mode === 'chase' ? ':' + res.preset.label : ''));
+    }
+    ok(seen[0] === 'chase:TIGHT', 'V from the cockpit opens the TIGHT follow view', seen[0]);
+    ok(seen.slice(1, 5).join(',') === 'chase:CLOSE,chase:MEDIUM,chase:WIDE,chase:HERO',
+      'V walks the five follow presets', seen.join(','));
+    ok(seen[5] === 'cockpit', 'the sixth V press returns to the cockpit', seen[5]);
+    ok(craft.mode === 'cockpit', 'aircraft.mode is cockpit again after the sixth press');
+    const seventh = craft.snapFollowCamera();
+    ok(seventh.mode === 'chase' && seventh.preset.label === 'TIGHT',
+      'the cycle restarts at TIGHT after re-entering the cockpit', seventh.preset.label);
+
+    // A detached chase (pilot grabbed the mouse) re-enters follow without
+    // skipping a preset.
+    craft.mode = 'chase';
+    craft.chaseLocked = false;
+    const detached = craft.snapFollowCamera();
+    ok(detached.mode === 'chase' && detached.index === 0,
+      'V from a detached chase snaps back to the remembered preset');
+  } finally {
+    if (hadWindow) globalThis.window = prevWindow;
+    else delete globalThis.window;
+  }
+}
+
 console.log(`cinematic juice checks: ${checks}, failures: ${failures.length}`);
 for (const f of failures) console.log('  FAIL ' + f);
 if (failures.length) process.exitCode = 1;

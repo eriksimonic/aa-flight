@@ -81,7 +81,7 @@ export class World {
     this.roads.update(camera, sky);
     this.vegetation.update(dt, camera, sky);
     this.inlandWater.update(dt, sky);
-    this.landmarks.update(dt, sky.night);
+    this.landmarks.update(dt, sky.night, sky);
     // Feature 31: night lights on the H4/Vipava arteries, culled at 22 km.
     this.roadTraffic.update(dt, camera.position, sky.night);
   }

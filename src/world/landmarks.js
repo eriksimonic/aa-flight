@@ -120,6 +120,65 @@ function normalizeLandmark(item, index, heightAt) {
   return record;
 }
 
+/**
+ * Identical Rayleigh + Mie aerial perspective to terrainview.js / airports.js /
+ * roadnet.js / buildings.js (VIPER-ATMOS): a distant basilica, mast or bridge
+ * dissolves into the same height-aware valley haze as the terrain it stands on
+ * instead of reading as a dark, high-contrast patch floating on the mountains.
+ * The formula is injected into the stock standard program, so maps, lighting,
+ * shadows, fog and tonemapping stay exactly as Three.js computes them.
+ *
+ * Only opaque `MeshStandardMaterial` is touched — beacons, halos, obstruction
+ * lights and night uplights are `MeshBasicMaterial` (or deliberately left
+ * alone) and must stay crisp and glowing.
+ */
+function attachLandmarkAerialHaze(mat, atmos) {
+  if (!mat || !mat.isMeshStandardMaterial || !atmos) return mat;
+  mat.customProgramCacheKey = () => 'landmark-aerial-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLmSunDir = atmos.uLmSunDir;
+    shader.uniforms.uLmSunColor = atmos.uLmSunColor;
+    shader.uniforms.uLmSkyColor = atmos.uLmSkyColor;
+
+    shader.vertexShader = 'varying vec3 vLmWorld;\n' + shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      /* glsl */`#include <worldpos_vertex>
+      vLmWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`,
+    );
+
+    shader.fragmentShader = 'uniform vec3 uLmSunDir, uLmSunColor, uLmSkyColor;\n'
+      + 'varying vec3 vLmWorld;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        /* glsl */`
+      // Applied to the linear outgoingLight before tonemapping and colour-space
+      // encoding — exactly where terrainview.js runs it.
+      {
+        float lmDist = length( cameraPosition - vLmWorld );
+        vec3 lmViewDir = normalize( vLmWorld - cameraPosition );
+        float dayVis = smoothstep( -0.05, 0.25, uLmSunDir.y );
+        float lowAir = 1.0 - smoothstep( 100.0, 2600.0, 0.5 * ( cameraPosition.y + vLmWorld.y ) );
+        float aerialT = 1.0 - exp( -lmDist * ( 0.000024 + lowAir * 0.000020 ) );
+        aerialT = clamp( aerialT * smoothstep( 2500.0, 9000.0, lmDist ), 0.0, 0.72 );
+        vec3 rayleighBlue = mix( vec3( 0.42, 0.58, 0.80 ), vec3( 0.54, 0.68, 0.86 ),
+          smoothstep( 0.0, 0.5, uLmSunDir.y ) );
+        rayleighBlue = mix( rayleighBlue, uLmSkyColor, 0.16 * dayVis );
+        float sunAlign = max( dot( lmViewDir, uLmSunDir ), 0.0 );
+        float miePhase = pow( sunAlign, 4.0 ) * 0.65 + pow( sunAlign, 18.0 ) * 0.35;
+        vec3 dustGlow = mix( vec3( 0.92, 0.76, 0.56 ), uLmSunColor, 0.55 );
+        vec3 atmosCol = mix( rayleighBlue, dustGlow,
+          clamp( miePhase * ( 0.45 + lowAir * 0.40 ), 0.0, 0.72 ) );
+        float distDesat = aerialT * 0.35 * dayVis;
+        float lmLum = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
+        outgoingLight = mix( outgoingLight, vec3( lmLum ), distDesat );
+        outgoingLight = mix( outgoingLight, atmosCol, aerialT * 0.62 * dayVis );
+        outgoingLight += dustGlow * miePhase * aerialT * 0.14 * dayVis * ( 0.5 + 0.5 * lowAir );
+      }
+      #include <opaque_fragment>`,
+      );
+  };
+  return mat;
+}
+
 export class LandmarkSystem {
   /**
    * @param {THREE.Scene|{add:Function,remove:Function}|null} scene
@@ -141,6 +200,14 @@ export class LandmarkSystem {
     this._geo = null;
     // Per-system material cache: one material per (colour, options) key.
     this._materials = new Map();
+    // Own copy of the atmosphere defaults: `update()` copies the live sky into
+    // it in place, and a shared table would leak one system's sun into another
+    // instance. Every haze-patched material sees it through these objects.
+    this._atmosUniforms = {
+      uLmSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
+      uLmSunColor: { value: new THREE.Color(0xfff2d0) },
+      uLmSkyColor: { value: new THREE.Color(0x8fb4c8) },
+    };
 
     if (this.group) {
       this.group.name = 'landmarks';
@@ -190,9 +257,21 @@ export class LandmarkSystem {
   }
 
   /** Blink aviation strobes, pulse beacons and drive the night uplighting. */
-  update(dt, night = null) {
+  update(dt, night = null, sky = null) {
     const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
     this._time += step;
+
+    // Keep the landmark haze in the same atmosphere as the sky dome. Copied in
+    // place (no allocations) so every built standard material sees it through
+    // the uniform objects bound in `attachLandmarkAerialHaze`. `sky` is
+    // optional: the 2-arg `update(dt, night)` form used by headless tests
+    // simply leaves the baked defaults in place.
+    if (sky && typeof sky === 'object') {
+      const a = this._atmosUniforms;
+      if (sky.sunDir) a.uLmSunDir.value.copy(sky.sunDir);
+      if (sky.sunColor) a.uLmSunColor.value.copy(sky.sunColor);
+      if (sky.skyColor) a.uLmSkyColor.value.copy(sky.skyColor);
+    }
 
     for (const b of this._beacons) {
       if (b.kind === 'aviation') {
@@ -331,6 +410,7 @@ export class LandmarkSystem {
     });
     material.color.convertSRGBToLinear();
     if (emissive) material.emissive.convertSRGBToLinear();
+    attachLandmarkAerialHaze(material, this._atmosUniforms);
     this._materials.set(key, material);
     return material;
   }

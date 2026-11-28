@@ -2154,7 +2154,9 @@ class App {
       // last so it is the one the player actually sees.
       this.ui.toast('VIEW · ' + m.toUpperCase());
       this._saveLastView();
-      this.ui.toast(`FOLLOW ${res.index + 1}/${res.count} · ${res.preset.label} · ${res.preset.dist}M · ${res.preset.elevLabel}`);
+      if (res.mode === 'chase') {
+        this.ui.toast(`FOLLOW ${res.index + 1}/${res.count} · ${res.preset.label} · ${res.preset.dist}M · ${res.preset.elevLabel}`);
+      }
     }
     if (i.wasPressed('KeyC')) {
       const m = this.aircraft.nextMode();

@@ -976,6 +976,175 @@ function ilsFlight(x, z, y, heading = 90, onGround = false, agl) {
   }
 }
 
+// --- 12. real FlightModel on LJAJ: short runway, high / steep final entry
+{
+  const RAD = Math.PI / 180;
+  // Actual Ajdovščina (LJAJ) dimensions: 1,100 m of asphalt at 113 m elevation.
+  const ljaj = {
+    x: -450, z: -130, elevation: 113.1, heading: 84, length: 1100, width: 28,
+    code: 'LJAJ', name: 'Ajdovscina Airfield',
+  };
+  const fx = Math.sin(ljaj.heading * RAD);
+  const fz = -Math.cos(ljaj.heading * RAD);
+  const rx = Math.cos(ljaj.heading * RAD);
+  const rz = Math.sin(ljaj.heading * RAD);
+  const thX = ljaj.x - fx * (ljaj.length / 2);
+  const thZ = ljaj.z - fz * (ljaj.length / 2);
+  // Distance from the RWY 08 threshold, along / across the runway axis.
+  const alongOf = (x, z) => (x - thX) * fx + (z - thZ) * fz;
+  const lateralOf = (x, z) => (x - thX) * rx + (z - thZ) * rz;
+
+  const world = { heightAt: () => ljaj.elevation, slopeAt: () => 0 };
+  const weather = {
+    windAt: (x, z, alt, out) => { out.set(0, 0, 0); return out; },
+    state: { turbulence: 0, gust: 0 },
+  };
+  const base = () => ({
+    pitch: 0, roll: 0, yaw: 0, throttleDelta: 0,
+    gearToggle: false, flapsToggle: false, brake: false,
+  });
+
+  // ------------------------------------------------ 12a. high / steep entry
+  // 4.5 km out on the RWY 08 extended centreline, 550 m ABOVE the field
+  // (5x the 3.2° glideslope) at 155 m/s. The old sink law pitched into this
+  // dive and the inverted flare sign drove a > 7.5 m/s HARD LANDING crash.
+  const f = new FlightModel();
+  const startX = thX + fx * -4500;
+  const startZ = thZ + fz * -4500;
+  f.reset({ x: startX, y: ljaj.elevation + 550, z: startZ, heading: ljaj.heading });
+  f.onGround = false;
+  f.gearDown = true;
+  f.gearTarget = 1;
+  f.gearPos = 0;
+  f.flapsIndex = 0;
+  f.flapPos = 0;
+  f.speed = 155;
+  f.velocity.set(fx * 155, 0, fz * 155);
+  f.throttle = 0.4;
+  f.targetThrottle = 0.4;
+
+  const ap = new AutopilotSystem();
+  ok(ap.engageAutoLand(f, ljaj) === true, 'LJAJ high approach engages auto-land');
+  ok(ap.phase === 'FINAL', 'LJAJ high approach starts on the final leg', ap.phase);
+  ok(alongOf(f.position.x, f.position.z) < -4400, 'LJAJ high approach starts 4.5 km out',
+    `${alongOf(f.position.x, f.position.z).toFixed(0)} m`);
+
+  const ctx = { airport: ljaj, terrainHeight: () => ljaj.elevation };
+  const dt = 1 / 60;
+  const phases = new Set();
+  let touchdown = null;
+  let frames = 0;
+  let maxSinkAir = 0;
+  let minAglAir = Infinity;
+
+  for (let i = 0; i < 60 * 300; i++) {
+    frames = i + 1;
+    const cmd = ap.computeCommand(f, base(), ctx);
+    phases.add(ap.phase);
+    const wasAir = !f.onGround;
+    f.update(dt, cmd, world, weather);
+    if (wasAir && f.onGround && !touchdown) {
+      touchdown = {
+        t: frames / 60,
+        sink: f._landing ? f._landing.impact : -f.verticalSpeed,
+        along: alongOf(f.position.x, f.position.z),
+        lateral: lateralOf(f.position.x, f.position.z),
+        gearPos: f.gearPos,
+        speed: f.speed,
+        pitch: f.pitchDeg,
+      };
+    }
+    if (!f.onGround && !f.crashed) {
+      minAglAir = Math.min(minAglAir, f.position.y - ljaj.elevation);
+      maxSinkAir = Math.max(maxSinkAir, -f.verticalSpeed);
+    }
+    if (f.crashed || ap.mode === 'OFF') break;
+  }
+
+  ok(phases.has('FINAL'), 'LJAJ high approach captures FINAL', [...phases].join(','));
+  // The sink cap keeps this approach out of the old -14 m/s dive: the jet
+  // either gets down (or, arriving still too high, flies a real go-around).
+  ok(maxSinkAir < 12, 'LJAJ high approach never dives at the runway',
+    `${maxSinkAir.toFixed(2)} m/s max sink`);
+  ok(!f.crashed, 'LJAJ high approach never crashes', f.crashReason);
+  ok(!!touchdown, 'LJAJ high approach reaches the runway');
+  if (touchdown) {
+    ok(touchdown.sink < 4.0, 'LJAJ touchdown is SMOOTH / BUTTER',
+      `${touchdown.sink.toFixed(2)} m/s (${Math.round(touchdown.sink * 196.85)} fpm)`);
+    ok(touchdown.gearPos > 0.9, 'LJAJ gear is down and locked at touchdown',
+      touchdown.gearPos.toFixed(2));
+    ok(touchdown.speed < 95, 'LJAJ touchdown speed is near on-speed',
+      `${touchdown.speed.toFixed(0)} m/s`);
+    ok(touchdown.along > 0 && touchdown.along < ljaj.length,
+      'LJAJ touchdown is on the 1,100 m pavement',
+      `${touchdown.along.toFixed(0)} m from the threshold`);
+    ok(Math.abs(touchdown.lateral) < ljaj.width,
+      'LJAJ touchdown is on the runway centreline',
+      `${touchdown.lateral.toFixed(1)} m lateral`);
+  }
+  const stopAlong = alongOf(f.position.x, f.position.z);
+  ok(Math.abs(lateralOf(f.position.x, f.position.z)) < ljaj.width,
+    'LJAJ rollout stays on the pavement', lateralOf(f.position.x, f.position.z).toFixed(1) + ' m');
+  ok(stopAlong > 0 && stopAlong < ljaj.length, 'LJAJ rollout stops on the 1,100 m runway',
+    `${stopAlong.toFixed(0)} m from the threshold`);
+  ok(f.speed < 5, 'LJAJ jet is stopped after the rollout', f.speed.toFixed(2));
+  ok(ap.mode === 'OFF', 'LJAJ auto-land completes and disengages', ap.mode);
+  const ljajNotice = ap.consumeNotice();
+  ok(String(ljajNotice).startsWith('AUTO-LAND COMPLETE'),
+    'LJAJ auto-land posts its completion notice', String(ljajNotice));
+  ok(frames < 60 * 300, 'LJAJ auto-land finishes inside the 300 s budget',
+    `${(frames / 60).toFixed(1)} s, min AGL ${minAglAir.toFixed(1)} m`);
+
+  // ------------------------------------- 12b. flare sink-rate sign (unit)
+  // computeCommand in FLARE must command MORE nose-up for a faster sink.
+  // The old law added `vs`, so -9 m/s commanded 3.0° while -1 m/s commanded
+  // 5.9° — a pitch-down into the ground. This guard makes that impossible.
+  const flareJet = (vs, speed = 78) => makeJet({
+    x: thX - fx * 300,
+    y: ljaj.elevation + 15,
+    z: thZ - fz * 300,
+    heading: ljaj.heading,
+    speed,
+    vs,
+    agl: 15,
+  });
+
+  function flareCommand(vs, speed) {
+    const jet = flareJet(vs, speed);
+    const flap = new AutopilotSystem();
+    flap.engageAutoLand(jet, ljaj);
+    let out = null;
+    for (let i = 0; i < 30; i++) {
+      out = flap.computeCommand(jet, neutral(), ctx);
+    }
+    return { cmd: out, ap: flap, jet };
+  }
+
+  const fastSink = flareCommand(-9.0);
+  const gentleSink = flareCommand(-1.0);
+  ok(fastSink.ap.phase === 'FLARE' && gentleSink.ap.phase === 'FLARE',
+    'flare guard starts both probes in FLARE',
+    `${fastSink.ap.phase}/${gentleSink.ap.phase}`);
+  ok(fastSink.cmd.pitch > gentleSink.cmd.pitch,
+    'a faster sink commands MORE nose-up in the flare',
+    `-9 m/s: ${fastSink.cmd.pitch.toFixed(3)} vs -1 m/s: ${gentleSink.cmd.pitch.toFixed(3)}`);
+  ok(fastSink.cmd.pitch - gentleSink.cmd.pitch > 0.15,
+    'flare sink-rate feedback is firm, not a rounding difference',
+    (fastSink.cmd.pitch - gentleSink.cmd.pitch).toFixed(3));
+  ok(fastSink.cmd.pitch > 0 && gentleSink.cmd.pitch > 0,
+    'both flare commands stay nose-up',
+    `${fastSink.cmd.pitch.toFixed(3)} / ${gentleSink.cmd.pitch.toFixed(3)}`);
+  ok(gentleSink.jet.targetThrottle === 0.03, 'on-speed flare keeps idle thrust',
+    String(gentleSink.jet.targetThrottle));
+
+  // ... and a slow flare gets residual thrust instead of stalling in.
+  const slowFlare = flareCommand(-2.0, 62);
+  ok(slowFlare.ap.phase === 'FLARE', 'slow flare probe enters FLARE', slowFlare.ap.phase);
+  ok(slowFlare.jet.targetThrottle === 0.14,
+    'flare adds residual idle thrust when the speed drops below 68 m/s',
+    String(slowFlare.jet.targetThrottle));
+}
+
 // ---------------------------------------------------------------- summary
 console.log(`autopilot checks: ${checks}, failures: ${failures.length}`);
 for (const f of failures) console.log('  FAIL ' + f);

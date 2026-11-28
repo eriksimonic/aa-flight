@@ -508,8 +508,11 @@ export class AutopilotSystem {
       flight.gearDown = true;
       flight.gearTarget = 1;
       flight.flapsIndex = 2;
-      // Aerobrake with the airframe above 72 m/s, wheel brakes below it.
-      flight.brake = speed < 72;
+      // Aerobrake with the airframe above the wheel-brake speed, then let the
+      // carbon brakes work. Short fields (LJAJ is only 1,100 m) get on the
+      // brakes earlier so the jet stops with asphalt to spare.
+      const brakeSpeed = (airport.length || 3000) < 1600 ? 82 : 72;
+      flight.brake = speed < brakeSpeed;
       if (speed < 3.0) {
         this._completeMsg = 'AUTO-LAND COMPLETE · ' + this.targetLabel;
         this._completePlan();
@@ -607,22 +610,31 @@ export class AutopilotSystem {
     }
 
     // --------------------------------------------------------------- flare
-    if (this.phase === 'FINAL' && agl < 18 && dist < 1800) {
+    // Adaptive flare height: the faster the sink, the earlier the flare starts
+    // (18 m at a calm -3.5 m/s, up to 42 m at -9 m/s or worse) so there is
+    // always enough time to arrest the descent instead of flying the nose into
+    // the runway. With vs = 0 or -3.5 m/s this stays at the 18 m gate.
+    const flareAgl = clamp(18 + Math.max(0, -(flight.verticalSpeed || 0) - 3.8) * 4.5, 18, 42);
+    if (this.phase === 'FINAL' && agl < flareAgl && dist < 1800) {
       this._setPhase('FLARE');
     }
     if (this.phase === 'FLARE') {
       flight.gearDown = true;
       flight.gearTarget = 1;
       flight.flapsIndex = 2;
-      flight.targetThrottle = 0.03;
+      // Residual idle thrust only if the flare bleeds the speed below 68 m/s:
+      // an F-16 must never stall its way into the touchdown zone.
+      flight.targetThrottle = speed < 68 ? 0.14 : 0.03;
       this._airbrake = false;
       flight.brake = false;
       const vs = flight.verticalSpeed || 0;
-      // Flare attitude with sink-rate feedback so touchdown stays < 2.5 m/s.
-      const pitchTarget = clamp(5.5 + (2.0 + vs) * 0.35, 2.0, 7.5);
+      // Sink-rate feedback toward a -1.2 m/s touchdown: a fast sink produces a
+      // POSITIVE error and more nose-up pitch. (The old law added `vs` instead
+      // of subtracting it, so a -9 m/s arrival commanded pitch DOWN.)
+      const pitchTarget = clamp(6.0 + (-1.2 - vs) * 0.85, 3.0, 12.5);
       const bankTarget = clamp(-lateral * 0.02, -4, 4);
       const out = this._flyAttitude(flight, cmd, pitchTarget, bankTarget,
-        { pitchGain: 0.055, pitchDamp: 1.1 });
+        { pitchGain: 0.095, pitchDamp: 0.95 });
       out.brake = false;
       return out;
     }
@@ -637,12 +649,27 @@ export class AutopilotSystem {
     }
 
     const tdDist = Math.max(0, -along + 180);
-    const gsAlt = elev + clamp(tdDist * AP_GS_TAN, 3, 900);
+    const gsPathAlt = elev + clamp(tdDist * AP_GS_TAN, 3, 900);
+    // Never let the wheels clip the rolling hills just short of the pad: keep
+    // a 22 m floor over the terrain under the jet until the threshold.
+    const groundNow = typeof context?.terrainHeight === 'function'
+      ? context.terrainHeight(pos.x, pos.z) : elev;
+    const gsAlt = (dist > 450 && Number.isFinite(groundNow))
+      ? Math.max(gsPathAlt, groundNow + 22)
+      : gsPathAlt;
     const vsNominal = -speed * Math.sin(AP_GS_DEG * RAD);
     // Damp the vertical speed against the NOMINAL glideslope sink, not zero —
     // damping against zero leaves a permanent altitude bias above the path.
     const vsErr = (flight.verticalSpeed || 0) - vsNominal;
-    const vsTarget = clamp(vsNominal + (gsAlt - pos.y) * 0.22 - vsErr * 0.20, -14, 8);
+    // Short-final sink cap: tighten the allowed descent as the ground comes
+    // up. -9.5 m/s at 150 m AGL, -4.8 m/s at 20 m, and never steeper than
+    // -10 m/s above that (the old -14 m/s limit let a high final dive). A jet
+    // entering the final way above the LJAJ hills therefore arrives at the
+    // flare with a rate the flare law can always arrest.
+    const maxSink = agl > 150
+      ? -9.5 - 0.5 * clamp((agl - 150) / 300, 0, 1)
+      : -4.8 - 4.7 * clamp((agl - 20) / 130, 0, 1);
+    const vsTarget = clamp(vsNominal + (gsAlt - pos.y) * 0.22 - vsErr * 0.20, maxSink, 8);
 
     // Damped localizer: lateral position + lateral velocity (kills S-turns).
     const latVel = this._lateralSpeed(flight, rx, rz, hdgErr);
