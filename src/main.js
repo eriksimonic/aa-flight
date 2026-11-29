@@ -39,6 +39,7 @@ import { terrainHeight } from './world/terrain.js';
 import { applyMixin } from './core/mixin.js';
 import { AppTheaterMethods } from './app/theater.js';
 import { AppInputMethods } from './app/input.js';
+import { TouchControls, isTouchDevice, tunePresetForPhone, PHONE_FRAME_CAP_MS, PHONE_DYN_MIN } from './ui/touch_controls.js';
 import { AppAutopilotMethods } from './app/autopilot_actions.js';
 import { AppTerrainEditorMethods } from './app/terrain_editor_mode.js';
 import { AppFreeCamMethods } from './app/freecam.js';
@@ -56,7 +57,16 @@ class App {
     // returning player boots at `medium` and starts over.
     const savedSettings = this._loadSettings();
     this._savedSettings = savedSettings;
+    // Phones default to the low preset until the player picks one in the menu.
+    this.isTouch = isTouchDevice();
+    if (this.isTouch && !savedSettings.quality) savedSettings.quality = 'low';
     this.preset = (savedSettings.quality && QUALITY[savedSettings.quality]) || QUALITY.medium;
+    if (this.isTouch) this.preset = tunePresetForPhone(this.preset);
+    // Phones only: 30 fps frame cap and a lower dynamic-resolution floor
+    // (0 / 0.75 keep the desktop behaviour unchanged).
+    this._frameCapMs = this.isTouch ? PHONE_FRAME_CAP_MS : 0;
+    this._dynMin = this.isTouch ? PHONE_DYN_MIN : 0.75;
+    this._capLast = 0;
     this.mode = 'boot';
     this.ready = false;
     this.paused = false;
@@ -85,7 +95,9 @@ class App {
       // a 4x MSAA HalfFloat target and then FXAA the tonemapped result, so the
       // default framebuffer only ever receives the FXAA quad. Low already used
       // antialias: false (PERF-04).
-      antialias: false,
+      // Phones: canvas MSAA. Apple/mobile tile GPUs resolve it on-chip, so it
+      // is nearly free, and the phone `low` preset runs without PostFX.
+      antialias: !!this.isTouch,
       powerPreference: 'high-performance',
       stencil: false,
       alpha: false,
@@ -226,6 +238,13 @@ class App {
     this.replay = new ReplaySystem();
     this.hud = new HUD(document.getElementById('hud'));
     this.hud.setVisible(false);
+    if (this.isTouch) {
+      // Phones: compact HUD/tactical symbology + the touch control overlay.
+      this.hud.compact = true;
+      this.tactical.compact = true;
+      this.touchControls = new TouchControls(this);
+      this.touchControls.attach();
+    }
 
     // Hold-H Smart Autopilot Command Prompt + live flight-plan strip. The
     // callbacks are the only action surface: the module owns its own DOM and

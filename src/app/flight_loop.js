@@ -588,6 +588,12 @@ export class AppLoopMethods {
 
   loop(now) {
     requestAnimationFrame(this.loop);
+    // Phones: 30 fps cap (works for 60 and 120 Hz displays; 4 ms tolerance
+    // absorbs rAF jitter). Desktop has _frameCapMs = 0 and never skips.
+    if (this._frameCapMs > 0) {
+      if (now - this._capLast < this._frameCapMs - 4) return;
+      this._capLast = now;
+    }
     const raw = (now - this.last) / 1000;
     this.last = now;
     const dt = Math.min(0.1, Math.max(0.0001, raw));
@@ -602,10 +608,16 @@ export class AppLoopMethods {
       this._frameEmaMs += (rawMs - this._frameEmaMs) * (1 - Math.exp(-dt * 2.5));
       this._dynClockSec += dt;
 
-      if (this._frameEmaMs > 18.5) {
+      // Thresholds follow the frame target: 18.5 / 14 ms at 60 fps (desktop).
+      // Under the phone 30 fps cap, frame intervals are quantised to ~33 ms
+      // while keeping up, so "fast" means holding the cap, "slow" missing it.
+      const cap = this._frameCapMs || 0;
+      const slowMs = cap > 0 ? cap * 1.2 : 18.5;
+      const fastMs = cap > 0 ? cap * 1.08 : 14.0;
+      if (this._frameEmaMs > slowMs) {
         this._dynSlowSec += dt;
         this._dynFastSec = 0;
-      } else if (this._frameEmaMs < 14.0) {
+      } else if (this._frameEmaMs < fastMs) {
         this._dynFastSec += dt;
         this._dynSlowSec = 0;
       } else {
@@ -614,12 +626,15 @@ export class AppLoopMethods {
       }
 
       const sinceResize = this._dynClockSec - this._dynLastResizeSec;
-      if (this._dynSlowSec >= 2.0 && sinceResize >= 1.0 && this._dynScale > 0.75) {
-        this._dynScale = Math.max(0.75, Math.round((this._dynScale - 0.1) * 100) / 100);
+      const dynMin = this._dynMin ?? 0.75;
+      // Phones wait longer before stepping back up so the scale doesn't bounce.
+      const fastDwell = cap > 0 ? 8.0 : 4.0;
+      if (this._dynSlowSec >= 2.0 && sinceResize >= 1.0 && this._dynScale > dynMin) {
+        this._dynScale = Math.max(dynMin, Math.round((this._dynScale - 0.1) * 100) / 100);
         this._dynSlowSec = 0;
         this._dynLastResizeSec = this._dynClockSec;
         this.resize();
-      } else if (this._dynFastSec >= 4.0 && sinceResize >= 1.0 && this._dynScale < 1.0) {
+      } else if (this._dynFastSec >= fastDwell && sinceResize >= 1.0 && this._dynScale < 1.0) {
         this._dynScale = Math.min(1.0, Math.round((this._dynScale + 0.05) * 100) / 100);
         this._dynFastSec = 0;
         this._dynLastResizeSec = this._dynClockSec;

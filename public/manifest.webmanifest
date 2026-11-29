@@ -1,0 +1,9 @@
+{
+  "name": "FALCON / INFINITE",
+  "short_name": "Falcon",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050807",
+  "theme_color": "#050807"
+}

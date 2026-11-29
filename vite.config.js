@@ -79,9 +79,19 @@ function terrainEditsDevSavePlugin() {
 // three.js lives in its own vendor chunk: the engine changes rarely, so it stays
 // cached in the browser while the app chunk (sim code) re-deploys, and the app
 // chunk no longer trips the chunk-size warning on its own.
+// Optional HTTPS for LAN phone testing (`npm run lan:https`): iOS only exposes
+// the gyro (DeviceOrientationEvent) to secure contexts. Cert/key paths come from
+// the environment so no key material lives in the repo.
+const httpsCert = process.env.FALCON_HTTPS_CERT;
+const httpsKey = process.env.FALCON_HTTPS_KEY;
+const https = httpsCert && httpsKey
+  ? { cert: fs.readFileSync(httpsCert), key: fs.readFileSync(httpsKey) }
+  : undefined;
+
 export default defineConfig({
   base: './',
   plugins: [terrainEditsDevSavePlugin()],
+  server: https ? { https } : {},
   build: {
     // three.js alone is ~590 kB minified even tree-shaken, so the vendor chunk
     // is expected to sit above Rollup's default 500 kB warning line.

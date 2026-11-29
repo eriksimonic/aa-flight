@@ -8,11 +8,13 @@ import { loadVipavaLanduse } from '../world/dem/surface_masks.js';
 import { STREET_MESH_RANGE } from '../world/buildings/constants.js';
 import { loadVipavaFootprints } from '../world/dem/footprints_bin.js';
 import { clearSettlementCaches } from '../world/settlements.js';
+import { tunePresetForPhone } from '../ui/touch_controls.js';
 
 export class AppTheaterMethods {
   setQuality(name) {
-    const q = QUALITY[name];
-    if (!q) return;
+    const base = QUALITY[name];
+    if (!base) return;
+    const q = this.isTouch ? tunePresetForPhone(base) : base;
     this.preset = q;
     // PERF-19: a quality switch starts fresh at full dynamic scale.
     this._dynScale = 1.0;

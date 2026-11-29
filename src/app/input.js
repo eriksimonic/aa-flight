@@ -201,10 +201,13 @@ export class AppInputMethods {
     const alt = i.anyDown('AltLeft', 'AltRight');
     const up = i.anyDown('ShiftLeft', 'ShiftRight') || (!alt && i.isDown('ArrowUp'));
     const down = i.anyDown('ControlLeft', 'ControlRight') || (!alt && i.isDown('ArrowDown'));
+    const t = i.touch;
+    const tp = t ? t.pitch : 0;
+    const tr = t ? t.roll : 0;
     return {
-      pitch: (i.isDown('KeyS') ? 1 : 0) - (i.isDown('KeyW') ? 1 : 0),
-      roll: (i.isDown('KeyA') ? 1 : 0) - (i.isDown('KeyD') ? 1 : 0),
-      yaw: (i.isDown('KeyQ') ? 1 : 0) - (i.isDown('KeyE') ? 1 : 0),
+      pitch: Math.max(-1, Math.min(1, (i.isDown('KeyS') ? 1 : 0) - (i.isDown('KeyW') ? 1 : 0) + tp)),
+      roll: Math.max(-1, Math.min(1, (i.isDown('KeyA') ? 1 : 0) - (i.isDown('KeyD') ? 1 : 0) + tr)),
+      yaw: Math.max(-1, Math.min(1, (i.isDown('KeyQ') ? 1 : 0) - (i.isDown('KeyE') ? 1 : 0) + (t ? t.yaw || 0 : 0))),
       throttleDelta: (up ? 1 : 0) - (down ? 1 : 0),
       gearToggle: i.wasPressed('KeyG'),
       flapsToggle: i.wasPressed('KeyF'),

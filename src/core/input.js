@@ -19,6 +19,9 @@ export class Input {
     this.mouse = { buttons: 0, dx: 0, dy: 0, wheel: 0, x: 0, y: 0 };
     this.pointerLocked = false;
     this.captured = null;
+    // Analog stick from the touch overlay (src/ui/touch_controls.js), merged
+    // into the flight command alongside the keys. Stays 0 on desktop.
+    this.touch = { pitch: 0, roll: 0, yaw: 0 };
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onMouseDown = this._onMouseDown.bind(this);

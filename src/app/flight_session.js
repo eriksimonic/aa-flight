@@ -1,6 +1,6 @@
 // Flight session lifecycle and spawn methods of App.
 // Split from src/main.js (class App); behaviour unchanged.
-import { CONFIG } from '../config.js';
+import { CONFIG, WEATHER } from '../config.js';
 import { MISSIONS } from '../combat/missions.js';
 import { spawnPoint, airportNear, airportsNear } from '../world/terrain.js';
 import { settlementsNear } from '../world/settlements.js';

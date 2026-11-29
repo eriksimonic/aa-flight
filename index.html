@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <!-- iPhone has no element fullscreen: "Add to Home Screen" launches chrome-less. -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Falcon" />
+  <meta name="theme-color" content="#050807" />
+  <link rel="manifest" href="./manifest.webmanifest" />
   <title>FALCON / INFINITE — F-16 Flight Simulator</title>
   <meta name="description" content="An infinite procedural F-16 flight simulator: airports, cities, weather, day and night." />
 </head>

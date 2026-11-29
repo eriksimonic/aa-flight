@@ -170,8 +170,12 @@ export class TacticalOverlay {
     this._drawTargets(ctx, width, height, s, st);
     this._drawWeapons(ctx, width, height, s, st);
     this._drawSteerpoint(ctx, width, height, s, st);
-    this._drawRWR(ctx, width, height, s, st);
-    this._drawWeaponStrip(ctx, width, height, s, st);
+    // Compact (phones): RWR scope only while something is painting us; the
+    // stores strip lives on the touch WPN button instead.
+    if (!this.compact || (Array.isArray(st.rwrContacts) && st.rwrContacts.length > 0)) {
+      this._drawRWR(ctx, width, height, s, st);
+    }
+    if (!this.compact) this._drawWeaponStrip(ctx, width, height, s, st);
     this._drawRadioFeed(ctx, width, height, s, st);
     if (this.nvg) this._drawNVGFinish(ctx, width, height, s);
 

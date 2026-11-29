@@ -54,6 +54,9 @@ export class HUD {
     this._fonts = null;
     this.extS = 1;
     this.cptS = 1;
+    // Phones (touch overlay active): drop the secondary readouts so the small
+    // screen keeps only the flight-critical symbology.
+    this.compact = false;
     this.resize();
     if (typeof window !== 'undefined' && window.addEventListener) {
       window.addEventListener('resize', () => this.resize());
@@ -280,53 +283,55 @@ export class HUD {
     // 1c. Instant replay badge, tucked below the compass strip --------------
     this._drawReplayBanner(ctx, t, s, f, cy + ch + 42 * s);
 
-    // 2. Top-right camera mode badge ----------------------------------------
-    const modeLabel = 'EXT · ' + (t.mode || 'CHASE').toUpperCase();
-    const hintLabel = 'V COCKPIT  ·  C CAM  ·  F1 HIDE';
-    const badgeW = 196 * s;
-    const badgeH = 38 * s;
-    const bx = w - badgeW - 20 * s;
-    const by = 14 * s;
-    roundRect(ctx, bx, by, badgeW, badgeH, 6 * s);
-    ctx.fillStyle = 'rgba(5, 11, 8, 0.50)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(141, 255, 180, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    if (!this.compact) {
+      // 2. Top-right camera mode badge ----------------------------------------
+      const modeLabel = 'EXT · ' + (t.mode || 'CHASE').toUpperCase();
+      const hintLabel = 'V COCKPIT  ·  C CAM  ·  F1 HIDE';
+      const badgeW = 196 * s;
+      const badgeH = 38 * s;
+      const bx = w - badgeW - 20 * s;
+      const by = 14 * s;
+      roundRect(ctx, bx, by, badgeW, badgeH, 6 * s);
+      ctx.fillStyle = 'rgba(5, 11, 8, 0.50)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(141, 255, 180, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = accent;
-    this._setFont(ctx, f.badgeMode);
-    ctx.fillText(modeLabel, bx + badgeW - 11 * s, by + 13 * s);
-    ctx.fillStyle = MUTED;
-    this._setFont(ctx, f.hint);
-    ctx.fillText(hintLabel, bx + badgeW - 11 * s, by + 27 * s);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = accent;
+      this._setFont(ctx, f.badgeMode);
+      ctx.fillText(modeLabel, bx + badgeW - 11 * s, by + 13 * s);
+      ctx.fillStyle = MUTED;
+      this._setFont(ctx, f.hint);
+      ctx.fillText(hintLabel, bx + badgeW - 11 * s, by + 27 * s);
 
-    // 2b. Compact live wind indicator pill tucked below camera badge
-    const windKts = Math.round(t.windKts ?? 0);
-    const windDir = Math.round(t.windDir ?? 0) % 360;
-    const wPillW = 148 * s;
-    const wPillH = 26 * s;
-    const wPillX = w - wPillW - 20 * s;
-    const wPillY = by + badgeH + 7 * s;
-    roundRect(ctx, wPillX, wPillY, wPillW, wPillH, 5 * s);
-    ctx.fillStyle = 'rgba(5, 11, 8, 0.50)';
-    ctx.fill();
-    ctx.strokeStyle = windKts >= 25 ? 'rgba(255, 196, 107, 0.35)' : 'rgba(141, 255, 180, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+      // 2b. Compact live wind indicator pill tucked below camera badge
+      const windKts = Math.round(t.windKts ?? 0);
+      const windDir = Math.round(t.windDir ?? 0) % 360;
+      const wPillW = 148 * s;
+      const wPillH = 26 * s;
+      const wPillX = w - wPillW - 20 * s;
+      const wPillY = by + badgeH + 7 * s;
+      roundRect(ctx, wPillX, wPillY, wPillW, wPillH, 5 * s);
+      ctx.fillStyle = 'rgba(5, 11, 8, 0.50)';
+      ctx.fill();
+      ctx.strokeStyle = windKts >= 25 ? 'rgba(255, 196, 107, 0.35)' : 'rgba(141, 255, 180, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
 
-    // Relative wind arrow (direction wind blows TO relative to aircraft nose)
-    const relWindRad = (((windDir + 180) - hdg) * Math.PI) / 180;
-    this._drawWindArrow(ctx, wPillX + 16 * s, wPillY + wPillH * 0.5, 7.5 * s, relWindRad, windKts >= 25 ? AMBER : accent);
+      // Relative wind arrow (direction wind blows TO relative to aircraft nose)
+      const relWindRad = (((windDir + 180) - hdg) * Math.PI) / 180;
+      this._drawWindArrow(ctx, wPillX + 16 * s, wPillY + wPillH * 0.5, 7.5 * s, relWindRad, windKts >= 25 ? AMBER : accent);
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = MUTED;
-    this._setFont(ctx, f.label);
-    ctx.fillText('WND', wPillX + 54 * s, wPillY + wPillH * 0.5 + 0.5);
-    ctx.fillStyle = windKts >= 25 ? AMBER : INK;
-    this._setFont(ctx, f.windValue);
-    ctx.fillText(`${String(windDir).padStart(3, '0')}°/${String(windKts).padStart(2, '0')}KT`, wPillX + wPillW - 10 * s, wPillY + wPillH * 0.5 + 0.5);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = MUTED;
+      this._setFont(ctx, f.label);
+      ctx.fillText('WND', wPillX + 54 * s, wPillY + wPillH * 0.5 + 0.5);
+      ctx.fillStyle = windKts >= 25 ? AMBER : INK;
+      this._setFont(ctx, f.windValue);
+      ctx.fillText(`${String(windDir).padStart(3, '0')}°/${String(windKts).padStart(2, '0')}KT`, wPillX + wPillW - 10 * s, wPillY + wPillH * 0.5 + 0.5);
+    }
 
     // 3. Warnings banner (compact, tucked below compass — never over jet!) --
     const warnings = [];
@@ -812,83 +817,85 @@ export class HUD {
     ctx.restore();
     this._lastFont = null;
 
-    // ------------------------------------------------------------- data column
-    ctx.globalAlpha = 0.92;
-    this._setFont(ctx, f.data);
-    ctx.textAlign = 'left';
-    const dx = cx + 360 * s;
-    const dy = cy - 44 * s;
-    const lines = [
-      ['M', t.mach.toFixed(2)],
-      ['G', t.g.toFixed(1)],
-      ['AOA', (t.aoa * 57.3).toFixed(1)],
-      ['VS', (t.vsFpm >= 0 ? '+' : '') + Math.round(t.vsFpm / 10) * 10],
-      ['AGL', String(Math.max(0, Math.round(t.aglFt / 10) * 10))],
-    ];
-    lines.forEach(([k, v], i) => {
-      ctx.fillStyle = GREEN_DIM;
-      ctx.fillText(k, dx, dy + i * 18 * s);
-      ctx.fillStyle = color;
-      ctx.textAlign = 'right';
-      ctx.fillText(v, dx + 66 * s, dy + i * 18 * s);
+    if (!this.compact) {
+      // ------------------------------------------------------------- data column
+      ctx.globalAlpha = 0.92;
+      this._setFont(ctx, f.data);
       ctx.textAlign = 'left';
-    });
+      const dx = cx + 360 * s;
+      const dy = cy - 44 * s;
+      const lines = [
+        ['M', t.mach.toFixed(2)],
+        ['G', t.g.toFixed(1)],
+        ['AOA', (t.aoa * 57.3).toFixed(1)],
+        ['VS', (t.vsFpm >= 0 ? '+' : '') + Math.round(t.vsFpm / 10) * 10],
+        ['AGL', String(Math.max(0, Math.round(t.aglFt / 10) * 10))],
+      ];
+      lines.forEach(([k, v], i) => {
+        ctx.fillStyle = GREEN_DIM;
+        ctx.fillText(k, dx, dy + i * 18 * s);
+        ctx.fillStyle = color;
+        ctx.textAlign = 'right';
+        ctx.fillText(v, dx + 66 * s, dy + i * 18 * s);
+        ctx.textAlign = 'left';
+      });
 
-    // AERO-2: CAT I / CAT III stores-mode badge under the G & AOA column.
-    const catY = dy + 5 * 18 * s + 6 * s;
-    const catIII = (t.catMode || 'CAT I') === 'CAT III';
-    this._setFont(ctx, f.data);
-    ctx.fillStyle = catIII ? AMBER : color;
-    ctx.fillText(t.catMode || 'CAT I', dx, catY);
-    // Rollout aids: only advertise while anti-skid / aero-braking is working.
-    if (t.antiSkid || t.aerobraking) {
-      ctx.fillStyle = t.aerobraking ? '#6fe3ff' : AMBER;
-      ctx.fillText(t.aerobraking ? 'AERO' : 'A-SKID', dx, catY + 16 * s);
-    }
+      // AERO-2: CAT I / CAT III stores-mode badge under the G & AOA column.
+      const catY = dy + 5 * 18 * s + 6 * s;
+      const catIII = (t.catMode || 'CAT I') === 'CAT III';
+      this._setFont(ctx, f.data);
+      ctx.fillStyle = catIII ? AMBER : color;
+      ctx.fillText(t.catMode || 'CAT I', dx, catY);
+      // Rollout aids: only advertise while anti-skid / aero-braking is working.
+      if (t.antiSkid || t.aerobraking) {
+        ctx.fillStyle = t.aerobraking ? '#6fe3ff' : AMBER;
+        ctx.fillText(t.aerobraking ? 'AERO' : 'A-SKID', dx, catY + 16 * s);
+      }
 
-    // throttle bar
-    const tx = cx - 350 * s;
-    const ty = cy + 54 * s;
-    ctx.globalAlpha = 0.82;
-    ctx.strokeStyle = GREEN_DIM;
-    ctx.strokeRect(tx, ty, 7 * s, 90 * s);
-    ctx.fillStyle = t.afterburner ? AMBER : color;
-    const th = 90 * s * t.throttle;
-    ctx.fillRect(tx, ty + 90 * s - th, 7 * s, th);
-    ctx.fillStyle = GREEN_DIM;
-    this._setFont(ctx, f.thrLabel);
-    ctx.save();
-    ctx.translate(tx - 8 * s, ty + 90 * s);
-    ctx.rotate(-Math.PI / 2);
-    ctx.textAlign = 'left';
-    ctx.fillText('THR', 0, 0);
-    ctx.restore();
-    if (t.afterburner) {
-      ctx.fillStyle = AMBER;
-      ctx.fillText('AB', tx - 2 * s, ty - 8 * s);
-    }
+      // throttle bar
+      const tx = cx - 350 * s;
+      const ty = cy + 54 * s;
+      ctx.globalAlpha = 0.82;
+      ctx.strokeStyle = GREEN_DIM;
+      ctx.strokeRect(tx, ty, 7 * s, 90 * s);
+      ctx.fillStyle = t.afterburner ? AMBER : color;
+      const th = 90 * s * t.throttle;
+      ctx.fillRect(tx, ty + 90 * s - th, 7 * s, th);
+      ctx.fillStyle = GREEN_DIM;
+      this._setFont(ctx, f.thrLabel);
+      ctx.save();
+      ctx.translate(tx - 8 * s, ty + 90 * s);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'left';
+      ctx.fillText('THR', 0, 0);
+      ctx.restore();
+      if (t.afterburner) {
+        ctx.fillStyle = AMBER;
+        ctx.fillText('AB', tx - 2 * s, ty - 8 * s);
+      }
 
-    // gear / flaps / brake / live wind vector (placed cleanly above glare shield)
-    ctx.textAlign = 'left';
-    const gx = cx - 350 * s;
-    const gy = cy - 90 * s;
-    ctx.fillStyle = t.gear ? GREEN : AMBER;
-    ctx.fillText(t.gear ? 'GEAR DN' : 'GEAR UP', gx, gy);
-    ctx.fillStyle = GREEN_DIM;
-    ctx.fillText('FLAPS ' + t.flaps, gx, gy + 16 * s);
-    if (t.brake) {
-      ctx.fillStyle = AMBER;
-      ctx.fillText('BRAKE', gx, gy + 32 * s);
+      // gear / flaps / brake / live wind vector (placed cleanly above glare shield)
+      ctx.textAlign = 'left';
+      const gx = cx - 350 * s;
+      const gy = cy - 90 * s;
+      ctx.fillStyle = t.gear ? GREEN : AMBER;
+      ctx.fillText(t.gear ? 'GEAR DN' : 'GEAR UP', gx, gy);
+      ctx.fillStyle = GREEN_DIM;
+      ctx.fillText('FLAPS ' + t.flaps, gx, gy + 16 * s);
+      if (t.brake) {
+        ctx.fillStyle = AMBER;
+        ctx.fillText('BRAKE', gx, gy + 32 * s);
+      }
+      const cWindKts = Math.round(t.windKts ?? 0);
+      const cWindDir = Math.round(t.windDir ?? 0) % 360;
+      const cRelRad = (((cWindDir + 180) - t.heading) * Math.PI) / 180;
+      const wy = gy + 54 * s;
+      this._drawWindArrow(ctx, gx + 7 * s, wy, 7 * s, cRelRad, cWindKts >= 25 ? AMBER : color);
+      ctx.fillStyle = cWindKts >= 25 ? AMBER : color;
+      this._setFont(ctx, f.tick);
+      ctx.textAlign = 'left';
+      ctx.fillText(`${String(cWindDir).padStart(3, '0')}/${String(cWindKts).padStart(2, '0')}K`, gx + 19 * s, wy + 1);
     }
-    const cWindKts = Math.round(t.windKts ?? 0);
-    const cWindDir = Math.round(t.windDir ?? 0) % 360;
-    const cRelRad = (((cWindDir + 180) - t.heading) * Math.PI) / 180;
-    const wy = gy + 54 * s;
-    this._drawWindArrow(ctx, gx + 7 * s, wy, 7 * s, cRelRad, cWindKts >= 25 ? AMBER : color);
-    ctx.fillStyle = cWindKts >= 25 ? AMBER : color;
-    this._setFont(ctx, f.tick);
-    ctx.textAlign = 'left';
-    ctx.fillText(`${String(cWindDir).padStart(3, '0')}/${String(cWindKts).padStart(2, '0')}K`, gx + 19 * s, wy + 1);
 
     // ------------------------------------------------------------- warnings
     const flash = Math.sin(this._t * 12) > 0;
