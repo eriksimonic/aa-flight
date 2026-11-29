@@ -236,13 +236,16 @@ export function makeBuildingMaterial() {
                              h21(cell * 2.13 + instCell + swRoll * 7.7 + 31.7));
           float rollB = step(1.0 - occupancy,
                              h21(cell * 2.13 + instCell + (swRoll + 1.0) * 7.7 + 31.7));
-          float lit = mix(rollA, rollB, swFade) * glass;
+          // Anti-sparkle: a window cell near pixel size would pick on/off per
+          // pixel and flicker as the camera moves; fade to the expectation.
+          float nyqLit = smoothstep(0.12, 0.45, max(fw.x, fw.y));
+          float lit = mix(mix(rollA, rollB, swFade), occupancy, nyqLit) * glass;
           // Palette in shares: ~46% tungsten, ~28% amber, ~14% cool LED/office and
           // ~12% television blue.
           float tone = h21(cell * 2.71 + instCell + 5.9);
           vec3 winColor = mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.62, 0.25), step(0.46, tone));
           winColor = mix(winColor, vec3(0.78, 0.90, 1.0), step(0.74, tone));
-          float isTV = step(0.88, tone);
+          float isTV = step(0.88, tone) * (1.0 - nyqLit);
           float rndTv = h21(cell * 3.83 + instCell + 47.9);
           // Two incommensurate sines give an organic living-room screen flicker
           // (never a hard strobe), and the glow drifts to cool cyan as it brightens.
@@ -257,7 +260,7 @@ export function makeBuildingMaterial() {
           // Wide per-room intensity spread: a dim bedside lamp (0.38) up to a
           // bright kitchen/living room (1.05). Overall emission sits ~20% below the
           // old 1.45x so facades read as lived-in, not floodlit.
-          float brightness = 0.38 + 0.60 * h21(cell * 3.17 + instCell + 7.1) + 0.07 * rnd;
+          float brightness = mix(0.38 + 0.60 * h21(cell * 3.17 + instCell + 7.1), 0.68, nyqLit) + 0.07 * rnd * (1.0 - nyqLit);
           col += winColor * lit * uNight * 1.15 * brightness;
           // Softer transition out of every lit room: a dim halo bleeds just past
           // the crisp cutout (light does not stop dead at the frame) and a faint

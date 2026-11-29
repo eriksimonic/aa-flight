@@ -22,7 +22,10 @@ const VERT = /* glsl */`
   varying vec3 vWorld;
   varying vec3 vN;
   varying vec2 vUv;
-  varying vec4 vBld;
+  // flat: per-building seed/code/centroid must arrive bit-exact. Interpolated,
+  // 137.0 can arrive as 136.99998 and the chaotic hashes (window presence, lit
+  // rooms) then decorrelate per pixel: facade speckle that shimmers at night.
+  flat varying vec4 vBld;
   varying vec3 vCol;
   varying vec2 vAux;
   #include <fog_pars_vertex>
@@ -53,7 +56,10 @@ const FRAG = /* glsl */`
   varying vec3 vWorld;
   varying vec3 vN;
   varying vec2 vUv;
-  varying vec4 vBld;
+  // flat: per-building seed/code/centroid must arrive bit-exact. Interpolated,
+  // 137.0 can arrive as 136.99998 and the chaotic hashes (window presence, lit
+  // rooms) then decorrelate per pixel: facade speckle that shimmers at night.
+  flat varying vec4 vBld;
   varying vec3 vCol;
   varying vec2 vAux;
   #include <common>
@@ -115,7 +121,12 @@ const FRAG = /* glsl */`
       // ---- walls: u = metres along the facade, v = metres above local ground.
       // u comes from world position, not the per-segment run: a footprint with a
       // repeated edge then gets identical window grids on both copies (no z-fight).
-      float u = dot(vWorld.xz, vec2(-n.z, n.x));
+      // Measured from the building centroid, not the world origin: the tangent
+      // comes from the interpolated normal, and its last-bit jitter times a
+      // 30 km world coordinate moved u by metres per pixel (window cells picked
+      // per pixel = facade speckle that shimmered with every camera move).
+      // Copies of a repeated edge share the centroid, so their grids still match.
+      float u = dot(vWorld.xz - bc, vec2(-n.z, n.x));
       float v = vUv.y;
       // Facade grammar: floor height 2.8-3.2 m, bay 2.9-4.1 m, per building.
       float fh = mix(2.8, 3.2, hA);
@@ -194,9 +205,13 @@ const FRAG = /* glsl */`
         float sws = floor(swT);
         float rollA = step(1.0 - occ, h21(cell * 2.13 + vec2(hH * 31.0, sws * 7.7 + 31.7)));
         float rollB = step(1.0 - occ, h21(cell * 2.13 + vec2(hH * 31.0, (sws + 1.0) * 7.7 + 31.7)));
-        float lit = mix(rollA, rollB, smoothstep(0.0, 0.015, fract(swT))) * win;
-        vec3 winCol = mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.62, 0.25), step(0.5, cs));
-        float bright = 0.38 + 0.60 * h21(cell * 3.17 + vec2(hH * 13.0, 7.1));
+        // Anti-sparkle: once a window cell nears pixel size the per-cell on/off
+        // pick jumps from pixel to pixel as the camera moves (night flicker), so
+        // it fades into its expectation (occupancy, mean brightness).
+        float nyqLit = smoothstep(0.12, 0.45, max(fw.x, fw.y));
+        float lit = mix(mix(rollA, rollB, smoothstep(0.0, 0.015, fract(swT))), occ, nyqLit) * win;
+        vec3 winCol = mix(mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.62, 0.25), step(0.5, cs)), vec3(1.0, 0.70, 0.33), nyqLit);
+        float bright = mix(0.38 + 0.60 * h21(cell * 3.17 + vec2(hH * 13.0, 7.1)), 0.68, nyqLit);
         emis += winCol * lit * uNight * 1.10 * bright;
         emis += vec3(1.0, 0.55, 0.18) * lit * uNight * 0.05 * bright;
       }
@@ -221,7 +236,7 @@ const FRAG = /* glsl */`
       vec2 nh = n.xz;
       float nl = length(nh);
       vec2 dd = nl > 1e-3 ? nh / nl : vec2(1.0, 0.0);
-      float across = dot(vWorld.xz, vec2(-dd.y, dd.x));
+      float across = dot(vWorld.xz - bc, vec2(-dd.y, dd.x)); // centroid-relative: see walls
       float sc = across * 3.2;
       float sN = h21(vec2(floor(sc), seed * 2.7 + 0.5));
       float sFade = 1.0 - smoothstep(0.35, 0.8, fwidth(sc));
@@ -235,7 +250,7 @@ const FRAG = /* glsl */`
       tiles = mix(tiles, tiles * (0.85 + 0.3 * rowLine), isRidge);
       // Flat roofs: bitumen and gravel with lighter patches; speckle Nyquist-faded.
       float gFade = 1.0 - smoothstep(0.25, 0.7, fwidth(vWorld.x) * 6.0);
-      float gr = h21(floor(vWorld.xz * 6.0) + seed * 0.3);
+      float gr = h21(floor((vWorld.xz - bc) * 6.0) + seed * 0.3);
       vec3 flatR = vCol * (0.85 + 0.25 * h21(floor(vUv * 0.5) + seed * 0.3)) * mix(1.0, 0.85 + 0.3 * gr, gFade);
       alb = mix(tiles, flatR, isFlat);
     }
