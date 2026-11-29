@@ -89,14 +89,18 @@ export const DETAIL_WATER = /* glsl */`
   // land pixel that happens to fall inside it (or gets warped into it) must
   // never read as sea. Above ~2.5 m the coast is over; peaks such as the
   // Dolomites at 2000 m can not turn into moving water.
-  swSeaBlend *= ( 1.0 - smoothstep( 0.8, 2.5, vTerrWorld.y ) );
+  // Inside the coast box the OSM SDF is authoritative and the gate is skipped:
+  // far terrain LODs are coarse, so a triangle spanning the shore interpolates
+  // land heights over real sea and the gate cut the water along triangle edges
+  // (a stair-stepped coastline in the distance).
+  swSeaBlend *= mix( 1.0 - smoothstep( 0.8, 2.5, vTerrWorld.y ), 1.0, swCoW );
 
   // -- Wet sand / damp coastal shingle on the dry side of the waterline -----
   float swWetNear = max( smoothstep( 0.02, 0.22, swSeaMask ),
                          1.0 - smoothstep( 0.30, 0.65, vTerrWorld.y ) );
   // Coast box: the wet band hugs the land side of the SDF edge (0..8 m inland).
-  float swWetNearCo = max( 1.0 - smoothstep( 1.0, 8.0, max( swCoD, 0.0 ) ),
-                           1.0 - smoothstep( 0.30, 0.65, vTerrWorld.y ) );
+  // SDF only (no height term), for the same coarse-LOD reason as the gate above.
+  float swWetNearCo = 1.0 - smoothstep( 1.0, 8.0, max( swCoD, 0.0 ) );
   swWetNear = mix( swWetNear, swWetNearCo, swCoW );
   float swWetSand = ( 1.0 - smoothstep( 0.55, 0.95, swSeaBlend ) )
                   * ( 1.0 - smoothstep( 0.65, 1.20, vTerrWorld.y ) )
