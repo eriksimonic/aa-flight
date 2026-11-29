@@ -22,10 +22,18 @@
 // a third of them, a brick chimney box on the slope.
 
 import {
-  distanceToBoundary, earcut, minAreaRect, offsetPolygon, outlinesOverlap, pointInPolygon,
+  distanceToBoundary, earcut, offsetPolygon, outlinesOverlap, pointInPolygon,
   polygonArea, subdivideTriangles,
 } from './poly.js';
 import { hash01, planRoof } from './roof_rules.js';
+import {
+  CONCRETE_PALETTE, FLAT_PALETTE, INDUSTRIAL_PALETTE, TILE_PALETTE, WALL_PALETTE,
+  analyseFootprint, footprintAppearance,
+} from './appearance.js';
+
+export {
+  CONCRETE_PALETTE, FLAT_PALETTE, INDUSTRIAL_PALETTE, TILE_PALETTE, WALL_PALETTE, analyseFootprint,
+};
 
 // Wall samples: gables need fine samples for the triangular ends; other walls
 // have a constant top, so only terrain-following needs sampling.
@@ -55,63 +63,14 @@ export const CODE_ROOF = 8;
 export const CODE_FLAT = 16;
 export const CODE_RIDGE = 32;
 export const CODE_CHIMNEY = 64;
+/** Glazed (tall commercial) building: the spare bit above the chimney flag. */
+export const CODE_GLASS = 128;
 
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 export const hexLin = (hex) => [
   srgbToLinear(((hex >> 16) & 255) / 255),
   srgbToLinear(((hex >> 8) & 255) / 255),
   srgbToLinear((hex & 255) / 255),
-];
-
-// Linear albedo, Slovenian / Goriska stock. Walls 0.30-0.60 (plaster, render,
-// pastel), roofs 0.10-0.30 (aged clay tile, dark slate, grey concrete tile).
-// Terracotta is kept desaturated (R/G ratio about 2).
-export const WALL_PALETTE = [
-  [0.52, 0.49, 0.42], // off-white render
-  [0.55, 0.47, 0.34], // cream
-  [0.47, 0.36, 0.22], // pale ochre
-  [0.36, 0.37, 0.36], // light grey render
-  [0.50, 0.44, 0.30], // pastel yellow
-  [0.48, 0.35, 0.30], // faded peach
-  [0.37, 0.40, 0.34], // pale sage
-  [0.42, 0.39, 0.32], // beige render
-  [0.56, 0.53, 0.46], // off-white, bright
-  [0.50, 0.46, 0.37], // cream, bright
-  [0.42, 0.31, 0.19], // dark ochre
-  [0.33, 0.33, 0.32], // grey render
-];
-// Post-war blocks: concrete panels and beige render.
-export const CONCRETE_PALETTE = [
-  [0.40, 0.40, 0.38],
-  [0.44, 0.41, 0.34],
-  [0.34, 0.34, 0.33],
-  [0.46, 0.44, 0.40],
-];
-// Aged clay tile (brighter brick to dark brown), then grey concrete tile and
-// dark slate (2 of 10, about 20%).
-export const TILE_PALETTE = [
-  [0.38, 0.15, 0.085], // aged terracotta (Goriška coppo)
-  [0.34, 0.14, 0.080],
-  [0.31, 0.13, 0.080], // weathered brick-red
-  [0.36, 0.17, 0.110], // faded, dusty
-  [0.27, 0.12, 0.075], // brown-red
-  [0.33, 0.16, 0.100], // desaturated
-  [0.29, 0.14, 0.095], // mauve-brown
-  [0.40, 0.18, 0.100], // newer tile
-  [0.20, 0.19, 0.18],  // grey concrete tile
-  [0.12, 0.125, 0.13], // dark slate
-];
-// Flat roofs: bitumen and gravel greys with lighter patches.
-export const FLAT_PALETTE = [
-  [0.11, 0.11, 0.105],
-  [0.16, 0.155, 0.15],
-  [0.075, 0.072, 0.07],
-  [0.20, 0.19, 0.17],
-];
-export const INDUSTRIAL_PALETTE = [
-  [0.30, 0.30, 0.285],
-  [0.33, 0.325, 0.31],
-  [0.26, 0.26, 0.25],
 ];
 
 /** Growable, non-indexed vertex buffer (Float32 per attribute group). */
@@ -155,21 +114,6 @@ export class GeomBuf {
  */
 export function eaveLift(rec) {
   return 0.12 + 0.35 * hash01(rec.colorSeed & 255, Math.round(rec.cx * 10), Math.round(rec.cz * 10) + 3);
-}
-
-/** Footprint analysis shared by roof planning and emission. */
-export function analyseFootprint(pts) {
-  const area = Math.abs(polygonArea(pts));
-  const rect = minAreaRect(pts);
-  const rectangularity = rect.rectArea > 0 ? Math.min(1, area / rect.rectArea) : 0;
-  return { area, rect, rectangularity };
-}
-
-/** Per-building colour jitter: value +-13 %, a few percent hue shift. */
-function jitterCol(c, seed, cx, cz) {
-  const v = 0.87 + 0.26 * hash01(seed, Math.round(cx), Math.round(cz) + 11);
-  const h = hash01(seed, Math.round(cz), Math.round(cx) + 5) - 0.5;
-  return [c[0] * v * (1 + 0.06 * h), c[1] * v, c[2] * v * (1 - 0.06 * h)];
 }
 
 const NO_AUX = [0, 0];
@@ -241,8 +185,9 @@ export function emitBuilding(out, rec, an, plan, ground) {
   const cx = rec.cx, cz = rec.cz;
   const kind = rec.kind & 7;
   const isFlat = plan.shape === 'flat';
-  const isIndustrialLarge = kind === 2 && an.area >= 400;
-  const isBlock = kind === 1 || kind === 3;
+  // Colours and glazing come from the shared appearance (box LOD reads the same).
+  const app = footprintAppearance(rec, an);
+  const kindCode = kind + (app.isGlass ? CODE_GLASS : 0);
 
   const g = new Float64Array(n);
   let gMin = Infinity, gMax = -Infinity;
@@ -259,15 +204,8 @@ export function emitBuilding(out, rec, an, plan, ground) {
   const lowY = rec.minH > 0 ? eaveBase + rec.minH : null;
   const rise = isFlat ? null : makeRise(plan, an);
   const hipShape = plan.shape === 'hip';
-  const wallPal = isBlock ? CONCRETE_PALETTE : WALL_PALETTE;
-  const wallCol = jitterCol(wallPal[seedCol % wallPal.length], seedCol, cx, cz);
-  let roofCol;
-  if (isFlat) {
-    const pal = isIndustrialLarge ? INDUSTRIAL_PALETTE : FLAT_PALETTE;
-    roofCol = jitterCol(pal[seedCol % pal.length], seedCol, cx, cz);
-  } else {
-    roofCol = jitterCol(TILE_PALETTE[seedCol % TILE_PALETTE.length], seedCol, cx, cz);
-  }
+  const wallCol = app.wallLinear;
+  const roofCol = app.roofLinear;
 
   // Walls. Top height per sample = eave + roof rise on the boundary (0 for hips).
   const wallTop = (x, z) => topY + (isFlat ? plan.parapet
@@ -302,8 +240,8 @@ export function emitBuilding(out, rec, an, plan, ground) {
       const u = runU + t * L;
       const cur = { b: [x, yb, z, u, yb - gy, yt, 0], t: [x, yt, z, u, yt - gy, yt, 0] };
       if (prev) {
-        emitTri(out, prev.b, prev.t, cur.t, want, cx, cz, seedCol, kind, wallCol);
-        emitTri(out, prev.b, cur.t, cur.b, want, cx, cz, seedCol, kind, wallCol);
+        emitTri(out, prev.b, prev.t, cur.t, want, cx, cz, seedCol, kindCode, wallCol);
+        emitTri(out, prev.b, cur.t, cur.b, want, cx, cz, seedCol, kindCode, wallCol);
       }
       prev = cur;
     }
@@ -311,7 +249,7 @@ export function emitBuilding(out, rec, an, plan, ground) {
   }
 
   // Roof cap.
-  const roofCode = kind + CODE_ROOF + (isFlat ? CODE_FLAT : 0);
+  const roofCode = kindCode + CODE_ROOF + (isFlat ? CODE_FLAT : 0);
   if (isFlat) {
     const roofAux = [topY, 0];
     const tris = earcut(pts);
@@ -419,7 +357,7 @@ function emitRectRoof(out, rect, plan, topY, cx, cz, seedCol, roofCode, roofCol,
     const s = sSign * Math.max(0, Math.min(0.3 * L0, L0 - 0.7));
     const t = tSign * 0.42 * W0;
     const roofY = topY + tanP * (plan.shape === 'hip' ? Math.min(W0 - Math.abs(t), L0 - Math.abs(s)) : W0 - Math.abs(t));
-    emitChimney(out, rect, s, t, roofY, cx, cz, seedCol, kind, roofCol);
+    emitChimney(out, rect, s, t, roofY, cx, cz, seedCol, kind + (roofCode & CODE_GLASS), roofCol);
   }
 }
 

@@ -83,9 +83,18 @@ export function makeBuildingMaterial() {
       // Exact per-building identity straight off the instance translation: two
       // identical-looking houses in a row never share a window pattern.
       varying vec2 vInstXZ;
+      // 1 only for a box whose shared footprint appearance is glazed (tall
+      // commercial). Everything else keeps warm window frames, never blue glass.
+      attribute float aGlass;
+      varying float vGlass;
+      // Shared footprint roof albedo (linear); r < 0 = unmatched box.
+      attribute vec3 aRoof;
+      varying vec3 vRoof;
       #include <fog_pars_vertex>
       void main() {
         vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vGlass = aGlass;
+        vRoof = aRoof;
         vWorld = wp.xyz;
         vN = normalize(mat3(instanceMatrix) * normal);
         vLocalN = normal;
@@ -119,6 +128,8 @@ export function makeBuildingMaterial() {
       varying vec3 vScale;
       varying vec3 vCol;
       varying vec2 vInstXZ;
+      varying float vGlass;
+      varying vec3 vRoof;
       #include <common>
       #include <fog_pars_fragment>
 
@@ -185,7 +196,9 @@ export function makeBuildingMaterial() {
         // office glazing.
         vec3 skyGlass = mix(vec3(0.16, 0.20, 0.25), vec3(0.42, 0.50, 0.60),
                             clamp(wrap, 0.0, 1.0));
-        col = mix(col, skyGlass, glass * 0.42 * day);
+        // Non-glazed buildings: warm dark window frames (same tone as the footprint LOD).
+        vec3 frameDark = vec3(0.085, 0.080, 0.072);
+        col = mix(col, mix(frameDark, skyGlass, vGlass), glass * 0.42 * day);
 
         // Sun-behind-pilot glint: only when the sun is behind the camera and
         // shining straight onto the facade in front do sun-facing windows
@@ -195,7 +208,7 @@ export function makeBuildingMaterial() {
         // Sub-pixel windows would otherwise fire a single-pixel specular flare
         // that reads as a shimmering firefly wall across a distant facade.
         float glintAA = 1.0 - max(nyqX, nyqY) * 0.80;
-        col += uSunColor * glass * ndl * sunBehind * day * 0.95 * glintAA;
+        col += uSunColor * glass * ndl * sunBehind * day * 0.95 * glintAA * vGlass;
 
         // Night: unlit glass reads as a dark hole, lit rooms glow. Each building
         // hashes a stable seed off its own world translation, so neighbouring
@@ -321,10 +334,15 @@ export function makeBuildingMaterial() {
         industrial *= 1.0 - parapet * 0.18;
 
         vec3 roofBase = mix(flatRoof, industrial, isLarge);
+        // A box matched to a footprint takes that footprint's roof albedo, so
+        // the same building's roof keeps its colour across the LOD hand-off.
+        float fpRoof = step(0.0, vRoof.r);
+        vec3 fpRoofCol = vRoof * mix(1.0, 0.96 + 0.08 * mottle, roofDetailAA) * (1.0 - parapet * 0.12);
+        roofBase = mix(roofBase, fpRoofCol, fpRoof);
         vec3 roofCol = roofBase * (uAmbient * 1.12 + uSunColor * (ndl * 0.72 + wrap * 0.22));
         // Lift the big slabs slightly so the corrugation and gravel stay
         // legible in oblique views under ACES tone mapping.
-        roofCol *= mix(1.0, 1.08, isLarge);
+        roofCol *= mix(1.0, 1.08, isLarge * (1.0 - fpRoof));
         // Softer night roof/wall contrast: after dusk a moonlit block should read
         // as one soft mass, so the dark cap keeps a share of the wall radiance
         // (ambient + warm window bounce) instead of stamping a hard black lid on

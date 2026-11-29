@@ -172,6 +172,8 @@ export class BuildingStreamingMethods {
       urbanZones: zones,
       roads: [],
     };
+    this._fpIndex = null;
+    this._matchFootprintLooks();
     this._needsRebuild = true;
     return this.customSettlement;
   }

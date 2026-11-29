@@ -5,6 +5,11 @@ import { clamp, hash2 } from '../noise.js';
 import { terrainHeight } from '../terrain.js';
 import * as THREE from 'three';
 
+const srgbByteToLinear = (v) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+};
+
 // Instanced rebuild, silhouette and street-ribbon methods for BuildingSystem.
 export class BuildingRebuildMethods {
   // -------------------------------------------------------------------------
@@ -97,6 +102,10 @@ export class BuildingRebuildMethods {
     const ruinLimit = this.ruinMesh ? this.ruinMesh.instanceMatrix.count : 0;
     const lightLimit = this.lightMesh.instanceMatrix.count;
 
+    // Glazing flag of the building being written (1 only for glazed footprints).
+    let curGlass = 0;
+    // Linear roof albedo of the building being written (r < 0: none matched).
+    let curRoofR = -1, curRoofG = -1, curRoofB = -1;
     const addBox = (x, baseY, z, w, h, d, rot, color, tiltX = 0, tiltZ = 0) => {
       if (n >= limit || !(h > 0) || !(w > 0) || !(d > 0)) return false;
       _p.set(x, baseY, z);
@@ -107,6 +116,8 @@ export class BuildingRebuildMethods {
       this.mesh.setMatrixAt(n, _m);
       _c.setHex(color).convertSRGBToLinear();
       this.mesh.setColorAt(n, _c);
+      if (this._glassAttr) this._glassAttr.setX(n, curGlass);
+      if (this._roofAttr) this._roofAttr.setXYZ(n, curRoofR, curRoofG, curRoofB);
       n++;
       colorDirty = true;
       return true;
@@ -247,6 +258,18 @@ export class BuildingRebuildMethods {
         const ratio = clamp(hp / this._hpFor(b), 0, 1);
         tint = 0.58 + 0.42 * ratio;
       }
+      curGlass = b.glass ? 1 : 0;
+      if (b.fpMatched && b.roofColor !== undefined) {
+        // True linear albedo (one sRGB decode), the same value the footprint LOD
+        // renders; the box wall path's setHex().convertSRGBToLinear() decodes
+        // twice and would crush a 0.12 roof to ~0.013 (near black).
+        const rh = tint >= 0.999 ? b.roofColor : shade(b.roofColor, tint);
+        curRoofR = srgbByteToLinear((rh >> 16) & 255);
+        curRoofG = srgbByteToLinear((rh >> 8) & 255);
+        curRoofB = srgbByteToLinear(rh & 255);
+      } else {
+        curRoofR = curRoofG = curRoofB = -1;
+      }
       this._addSilhouette(builders, b, placeG, lodLevel, tint);
     };
 
@@ -291,6 +314,16 @@ export class BuildingRebuildMethods {
 
     this.mesh.count = n;
     this._uploadInstances('mesh', this.mesh, n, colorDirty);
+    if (this._glassAttr) {
+      this._glassAttr.clearUpdateRanges();
+      this._glassAttr.addUpdateRange(0, n);
+      this._glassAttr.needsUpdate = true;
+    }
+    if (this._roofAttr) {
+      this._roofAttr.clearUpdateRanges();
+      this._roofAttr.addUpdateRange(0, n * 3);
+      this._roofAttr.needsUpdate = true;
+    }
 
     this.plinthMesh.count = pn;
     this._uploadInstances('plinth', this.plinthMesh, pn, plinthColorDirty);
@@ -417,7 +450,8 @@ export class BuildingRebuildMethods {
     // Natural regional mix: ~58% weathered sun-baked clay/terracotta,
     // ~26% muted taupe/grey-brown tiles, ~16% dark slate.
     const roofRoll = seed % 19;
-    const roofRaw = roofRoll < 11
+    // A footprint match sets the shared roof colour; otherwise the seeded palette.
+    const roofRaw = b.roofColor !== undefined ? b.roofColor : roofRoll < 11
       ? ROOF_TERRACOTTA[seed % ROOF_TERRACOTTA.length]
       : roofRoll < 16
         ? ROOF_TAUPE[seed % ROOF_TAUPE.length]
@@ -483,6 +517,11 @@ export class BuildingRebuildMethods {
       }
       case 'industrial': {
         addBox(b.x, floorY, b.z, b.w, wallH, b.d, b.rot, body);
+        if (b.fpMatched && roofCode === 2) {
+          // Footprint says flat: parapet cap like the footprint LOD, no gable.
+          addBox(b.x, top, b.z, b.w * 0.92, 0.6, b.d * 0.92, b.rot, roofCol);
+          break;
+        }
         const indRaw = ROOF_INDUSTRIAL[seed % ROOF_INDUSTRIAL.length];
         const indRoof = tint >= 0.999 ? indRaw : shade(indRaw, tint);
         const rise = Math.min(5.5, Math.max(1.1, minSpan * 0.14));
@@ -516,7 +555,7 @@ export class BuildingRebuildMethods {
         if (roofCode === 1) {
           addHipRoof(b.x, top - 0.1, b.z, b.w, rise, b.d, b.rot, roofCol);
         } else if (roofCode === 2) {
-          addBox(b.x, top, b.z, b.w * 0.9, 0.9, b.d * 0.9, b.rot, shade(body, 0.78));
+          addBox(b.x, top, b.z, b.w * 0.9, 0.9, b.d * 0.9, b.rot, b.fpMatched ? roofCol : shade(body, 0.78));
         } else {
           addGableRoof(b.x, top - 0.1, b.z, b.w, rise, b.d, b.rot, roofCol);
         }

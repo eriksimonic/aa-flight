@@ -21,6 +21,7 @@ import { BuildingDamageMethods } from './buildings/damage.js';
 import { BuildingStreamingMethods } from './buildings/streaming.js';
 import { BuildingRebuildMethods } from './buildings/rebuild.js';
 import { FootprintCity } from './footprint_city/system.js';
+import { applyFootprintMatch, buildFootprintIndex, resetFootprintMatch } from './footprint_city/box_match.js';
 import { applyMixin } from '../core/mixin.js';
 
 export { SHADOW_NEAR_R } from './buildings/constants.js';
@@ -107,6 +108,18 @@ export class BuildingSystem {
     const geo = new THREE.BoxGeometry(1, 1, 1);
     geo.translate(0, 0.5, 0);
     this.material = makeBuildingMaterial();
+    // Per-instance glazing flag (materials.js aGlass): 1 only where the shared
+    // footprint appearance is a glazed tall block.
+    this._glassAttr = new THREE.InstancedBufferAttribute(new Float32Array(poolCap), 1);
+    this._glassAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aGlass', this._glassAttr);
+    // Per-instance roof albedo (linear) from the matched footprint appearance;
+    // r < 0 = no footprint, the shader keeps its own seeded roof palette. Flat
+    // box tops would otherwise ignore the shared roof colour and read as pale
+    // concrete from afar while the footprint LOD draws terracotta or bitumen.
+    this._roofAttr = new THREE.InstancedBufferAttribute(new Float32Array(poolCap * 3).fill(-1), 3);
+    this._roofAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aRoof', this._roofAttr);
     this.mesh = new THREE.InstancedMesh(geo, this.material, poolCap);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
@@ -206,6 +219,9 @@ export class BuildingSystem {
     // now rebuilt once when the collapse starts and once when it ends, while the
     // burning block animates inside this small pool.
     const collapseCap = 512;
+    // Shares the wall geometry (perf rule, buildings_perf_test). Its pieces read
+    // aGlass at their own index, so a collapsing glazed block may briefly carry
+    // glass for its ~2-4 s fall; standing buildings are unaffected.
     this.collapseMesh = new THREE.InstancedMesh(geo, this.material, collapseCap);
     this.collapseMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.collapseMesh.instanceColor = new THREE.InstancedBufferAttribute(
@@ -320,7 +336,27 @@ export class BuildingSystem {
   setFootprints(parsed) {
     if (!this.footprintCity) return;
     this.footprintCity.setData(parsed || null);
+    this._fpIndex = null;
+    this._matchFootprintLooks();
     this._needsRebuild = true;
+  }
+
+  /**
+   * Give every baked box the shared appearance of its OSM footprint (colour,
+   * roof shape and colour, height, OBB, glazing), or undo it when footprints
+   * are removed. Boxes keep their centre, so damage keys and streaming hold.
+   */
+  _matchFootprintLooks() {
+    const buildings = this.customSettlement?.buildings;
+    if (!buildings) return;
+    const data = this.footprintCity?.data || null;
+    if (!data) {
+      for (const b of buildings) resetFootprintMatch(b);
+    } else {
+      if (!this._fpIndex) this._fpIndex = buildFootprintIndex(data);
+      for (const b of buildings) applyFootprintMatch(b, this._fpIndex);
+    }
+    this._groundCache = new WeakMap();
   }
 
   update(dt, camera, sky) {

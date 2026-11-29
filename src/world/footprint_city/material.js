@@ -84,6 +84,10 @@ const FRAG = /* glsl */`
     vec3 n = normalize(vN);
     // vBld.w = kind + 8 * isRoof + 16 * isFlat + 32 * isRidge + 64 * isChimney (geometry.js)
     float code = vBld.w;
+    // bit 128: glazed tall building (shared appearance, isGlass). Only glazed
+    // buildings get blue-grey glass; everything else gets warm dark window frames.
+    float isGlassB = step(128.0, code);
+    code = mod(code, 128.0);
     float isChimney = step(64.0, code);
     float isRidge = step(32.0, mod(code, 64.0)) * (1.0 - isChimney);
     float isFlat = step(16.0, mod(code, 32.0));
@@ -184,7 +188,9 @@ const FRAG = /* glsl */`
       plaster *= mix(1.0, 0.78, plinth);
 
       // Glass: dark, with a per-building tone; shop glass a little lighter.
-      vec3 glass = mix(vec3(0.045, 0.058, 0.07), vec3(0.11, 0.135, 0.16), hH);
+      vec3 glassTone = mix(vec3(0.045, 0.058, 0.07), vec3(0.11, 0.135, 0.16), hH);
+      vec3 frameTone = mix(vec3(0.085, 0.080, 0.072), vec3(0.12, 0.112, 0.10), hH);
+      vec3 glass = mix(frameTone, glassTone, isGlassB);
       glass = mix(glass, vec3(0.16, 0.19, 0.22), shopM * 0.85);
       alb = mix(plaster, glass, win);
       alb = mix(alb, shutCol, shutter);
