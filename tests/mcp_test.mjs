@@ -382,6 +382,29 @@ function makeApp(overrides = {}) {
   const nearest = await bridge.execute('set_environment', { timeScale: 45 });
   ok(nearest.applied.timeScale === 20 || nearest.applied.timeScale === 60,
     'non-listed time scale snaps to nearest preset', JSON.stringify(nearest.applied));
+
+  // quality: calls setQuality only when the preset differs
+  const qCalls = [];
+  const qApp = makeApp({
+    preset: { name: 'medium' },
+    setQuality(name) { qCalls.push(name); this.preset = { name }; },
+  });
+  const qBridge = new McpBridge(qApp, { autoConnect: false });
+  const qRes = await qBridge.execute('set_environment', { quality: 'high' });
+  ok(qCalls.length === 1 && qCalls[0] === 'high', 'quality change calls setQuality once', JSON.stringify(qCalls));
+  ok(qRes.applied.quality === 'high', 'quality applied in response', JSON.stringify(qRes.applied));
+
+  const qSame = await qBridge.execute('set_environment', { quality: 'high' });
+  ok(qCalls.length === 1, 'quality unchanged does not call setQuality again');
+  ok(qSame.applied.quality === 'high', 'unchanged quality still reported as applied');
+
+  let qErr = null;
+  try {
+    await qBridge.execute('set_environment', { quality: 'ultra' });
+  } catch (e) {
+    qErr = e;
+  }
+  ok(qErr && qErr.code === 'INVALID_ARGUMENT', 'unknown quality rejected with INVALID_ARGUMENT');
 }
 
 {

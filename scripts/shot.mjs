@@ -3,6 +3,7 @@
 //
 //   node scripts/shot.mjs --views scripts/shots/views_baseline.json --out /tmp/shots/run1 [--only a,b]
 //   node scripts/shot.mjs --out DIR --name foo --place ajdovscina --agl 400 --heading 90 --pitch -25
+//   add --quality low|medium|high to either form (a view's own "quality" overrides it)
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,14 +15,22 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_URL = 'http://127.0.0.1:5173/';
 const CAMERA_KEYS = ['place', 'x', 'z', 'y', 'agl', 'heading', 'pitch', 'fov'];
 const NAME_RE = /^[\w.-]+$/;
+const QUALITY_LEVELS = ['low', 'medium', 'high'];
 
 const USAGE = `Usage:
   node scripts/shot.mjs --views FILE --out DIR [--only a,b] [--url URL]
-                        [--width 1600] [--height 900] [--keep-open]
+                        [--width 1600] [--height 900] [--quality low|medium|high] [--keep-open]
   node scripts/shot.mjs --out DIR --name NAME [--place P] [--x N] [--z N] [--y N]
                         [--agl N] [--heading DEG=0] [--pitch DEG=-20] [--fov N]
-                        [--hour N] [--weather W] [--url URL] [--keep-open]
+                        [--hour N] [--weather W] [--quality low|medium|high] [--url URL] [--keep-open]
 `;
+
+function checkQuality(q, where) {
+  if (q === undefined || q === null) return;
+  if (!QUALITY_LEVELS.includes(q)) {
+    throw new Error(`${where}: quality must be one of ${QUALITY_LEVELS.join(', ')}, got ${JSON.stringify(q)}`);
+  }
+}
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -82,6 +91,7 @@ function loadViews(path) {
     if (typeof v.heading !== 'number' || typeof v.pitch !== 'number') {
       throw new Error(`${path}: view ${v.name} needs numeric heading and pitch`);
     }
+    checkQuality(v.quality, `${path}: view ${v.name}`);
   }
   return data;
 }
@@ -300,7 +310,7 @@ async function waitReady(cdp, timeoutMs = 120000) {
   }
 }
 
-async function runViews(cdp, views, outDir, width, height, url) {
+async function runViews(cdp, views, outDir, width, height, url, globalQuality = null) {
   const call = makeCall(cdp);
   const manifest = { url, width, height, generatedAt: new Date().toISOString(), views: [] };
   let failures = 0;
@@ -314,8 +324,11 @@ async function runViews(cdp, views, outDir, width, height, url) {
 
   for (const v of views) {
     const t0 = Date.now();
+    const quality = v.quality ?? globalQuality ?? null;
     try {
-      await call('set_environment', { hour: v.hour ?? 13, weather: v.weather ?? 'clear' });
+      const env = { hour: v.hour ?? 13, weather: v.weather ?? 'clear' };
+      if (quality !== null) env.quality = quality;
+      await call('set_environment', env);
       const cam = {};
       for (const k of CAMERA_KEYS) if (v[k] !== undefined && v[k] !== null) cam[k] = v[k];
       const camera = await call('set_camera', cam);
@@ -326,12 +339,12 @@ async function runViews(cdp, views, outDir, width, height, url) {
       const file = `${v.name}.png`;
       writeFileSync(join(outDir, file), Buffer.from(shot.png, 'base64'));
       const ms = Date.now() - t0;
-      manifest.views.push({ name: v.name, file, camera, idle, ms });
+      manifest.views.push({ name: v.name, file, quality, camera, idle, ms });
       process.stdout.write(`${v.name}\tidle=${idle?.idle}\t${ms} ms\n`);
     } catch (e) {
       failures++;
       const ms = Date.now() - t0;
-      manifest.views.push({ name: v.name, file: null, error: e.message, ms });
+      manifest.views.push({ name: v.name, file: null, quality, error: e.message, ms });
       log(`view ${v.name} FAILED: ${e.message}`);
     }
   }
@@ -350,6 +363,8 @@ async function main() {
   const height = numArg('height', args.height) ?? 900;
   const url = args.url ?? DEFAULT_URL;
   res.keepOpen = !!args['keep-open'];
+  const globalQuality = args.quality ?? null;
+  checkQuality(globalQuality, '--quality');
 
   let views;
   if (args.name) {
@@ -380,7 +395,7 @@ async function main() {
     if (nav.errorText) throw new Error(`navigate failed: ${nav.errorText}`);
     await waitReady(cdp);
     log('app ready');
-    const failures = await runViews(cdp, views, outDir, width, height, url);
+    const failures = await runViews(cdp, views, outDir, width, height, url, globalQuality);
     return failures > 0 ? 1 : 0;
   } finally {
     cdp.close();

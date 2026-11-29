@@ -17,6 +17,7 @@ node scripts/shot.mjs --out /tmp/shots/one --name foo --place ajdovscina --agl 4
 Options: `--url` (default `http://127.0.0.1:5173/`), `--width`/`--height` (1600x900),
 `--keep-open` (leave chrome and any vite it started running for inspection).
 Single-view defaults: heading 0, pitch -20. `CHROME_BIN` overrides the `google-chrome` binary.
+`--quality low|medium|high` sets render quality for every view (batch or single); a view's own `"quality"` field overrides it. Unset means the app's current quality is left alone. The effective value is recorded per view in `manifest.json` (`null` when unset).
 
 GPU flags used: `--headless=new --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist --enable-gpu`.
 Each run uses a fresh profile in a temp dir, which is removed on exit.

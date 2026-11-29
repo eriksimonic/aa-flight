@@ -163,11 +163,12 @@ const TOOLS = [
     title: 'Set environment',
     description:
       'Switch weather (clear/few/scattered/overcast/storm), wind (auto/calm/breeze/windy/gale), ' +
-      'theater (temperate/desert), time of day (hour 0..24), time scale (1/5/20/60/300), ' +
-      'or camera (cockpit/chase/wing/orbit/flyby).',
+      'theater (temperate/desert), render quality (low/medium/high), time of day (hour 0..24), ' +
+      'time scale (1/5/20/60/300), or camera (cockpit/chase/wing/orbit/flyby).',
     inputSchema: {
       type: 'object',
       properties: {
+        quality: { type: 'string', enum: ['low', 'medium', 'high'] },
         weather: { type: 'string', enum: ['clear', 'few', 'scattered', 'overcast', 'storm'] },
         wind: { type: 'string', enum: ['auto', 'calm', 'breeze', 'windy', 'gale'] },
         theater: { type: 'string', enum: ['temperate', 'desert', 'vipava'] },

@@ -15,7 +15,7 @@
 // or import it anywhere with the page opened as.../?mcp=1 (or in Vite dev
 // mode) and it self-installs once window.__falcon exists.
 
-import { CONFIG, WEATHER, WIND, THEATERS } from '../config.js';
+import { CONFIG, WEATHER, WIND, THEATERS, QUALITY } from '../config.js';
 
 export const BRIDGE_URL = 'http://127.0.0.1:5179';
 export const BRIDGE_VERSION = '1.0.0';
@@ -941,6 +941,21 @@ export class McpBridge {
     const applied = {};
     const unsupported = [];
     const has = (key) => Object.prototype.hasOwnProperty.call(args, key) && args[key] !== null && args[key] !== undefined;
+
+    if (has('quality')) {
+      const key = String(args.quality).toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(QUALITY, key)) {
+        throw new BridgeError('INVALID_ARGUMENT', 'Unknown quality: ' + args.quality);
+      }
+      if (this.app && typeof this.app.setQuality === 'function') {
+        if (!this.app.preset || this.app.preset.name !== key) {
+          await this.app.setQuality(key);
+        }
+        applied.quality = key;
+      } else {
+        unsupported.push('quality');
+      }
+    }
 
     if (has('weather')) {
       const key = String(args.weather).toLowerCase();
