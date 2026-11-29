@@ -47,6 +47,7 @@ export class TerrainView {
     this._landuseMetaUrl = LANDUSE_META_URL;
     this._landuseBind = null;    // last bound { hd, reg, meta }
     this._nightLights = null;    // single THREE.Points urban glow cloud
+    this._glowVol = null;        // volumetric glow over the bright towns (town_glow_volume.js)
     this.detailUniforms = createDetailUniforms(this);
     this.material = createDetailMaterial(this.detailUniforms);
 
@@ -164,9 +165,11 @@ export class TerrainView {
       this._nightLights.material.uniforms.uNight.value = night;
       this._nightLights.visible = night > 0.01;
     }
+    if (sunDir && this._glowVol) this._glowVol.setNight(smoothstep(0.06, -0.06, sunDir.y));
   }
 
   dispose() {
+    this._glowVol?.dispose();
     for (const mesh of this.tiles.values()) this._releaseMesh(mesh);
     this.tiles.clear();
     for (const mesh of this._staleTiles.values()) this._releaseMesh(mesh);

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { TERRAIN_DETAILS } from './palettes.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, LAKE_META_URL, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { buildUrbanNightLights, buildTownGlowSources } from './night_lights.js';
+import { TownGlowVolume, findBrightTowns } from './town_glow_volume.js';
 
 // Sprite budget for the urban night-light Points cloud (one draw call).
 const NIGHT_LIGHT_BUDGET = 30000;
@@ -245,6 +246,7 @@ export class TerrainTextureMethods {
     if (cityNightHd && !cityNight) u.uCityBounds.value.copy(u.uCityHdBounds.value);
     u.uHasRoadMap.value = (roadsHd || roadsReg) ? 1 : 0;
     u.uHasCityNight.value = cityNight ? 1 : 0;
+    this._syncGlowVolume?.();
     u.uHasCityHd.value = cityNightHd ? 1 : 0;
 
     const any = roadsHd || roadsReg || cityNight || cityNightHd;
@@ -320,6 +322,11 @@ export class TerrainTextureMethods {
     this.clearNightLightSources();
     // Town glow sources feed the sky's light-pollution dome (see bindNightSky).
     this._townGlow = buildTownGlowSources(zones, 8);
+    // Volumetric glow over the bright towns only (building-density peaks), its
+    // shape read per step from the baked town-light map.
+    if (!this._glowVol) this._glowVol = new TownGlowVolume(this.group);
+    this._glowVol.setTowns(findBrightTowns(buildings));
+    this._syncGlowVolume();
     const points = buildUrbanNightLights(zones, NIGHT_LIGHT_BUDGET, buildings, streets);
     if (!points) { this._applyNightSky(); return 0; }
     this._nightLights = points;
@@ -347,6 +354,16 @@ export class TerrainTextureMethods {
       u.uTime = sky.nightUniforms.uTime;
     }
     if (sky && typeof sky.setTownGlow === 'function') sky.setTownGlow(this._townGlow || []);
+    if (sky && sky.nightUniforms && this._glowVol) this._glowVol.bindHaze(sky.nightUniforms.uHaze);
+  }
+
+  /** Hand the town glow volume the current city/night map and its bounds. */
+  _syncGlowVolume() {
+    if (!this._glowVol) return;
+    const u = this.detailUniforms;
+    const tex = u.uHasCityNight.value > 0.5 ? u.uCityNight.value : null;
+    this._glowVol.setCityTexture(tex, u.uCityBounds.value);
+    if (this._nightSky?.nightUniforms) this._glowVol.bindHaze(this._nightSky.nightUniforms.uHaze);
   }
 
   /** Remove the urban night-light sprite layer from the scene. */
