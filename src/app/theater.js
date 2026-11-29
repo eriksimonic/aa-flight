@@ -5,6 +5,7 @@ import { TerrainEdits, setActiveTerrainEdits } from '../world/terrain_edits.js';
 import { setActiveDEM, setCustomAirports, terrainHeight } from '../world/terrain.js';
 import { loadVipavaDEM, loadVipavaOSM, loadVipavaBuildings, loadVipavaStreets, loadVipavaWater, loadVipavaSurfaceMasks } from '../world/dem.js';
 import { STREET_MESH_RANGE } from '../world/buildings/constants.js';
+import { loadVipavaFootprints } from '../world/dem/footprints_bin.js';
 import { clearSettlementCaches } from '../world/settlements.js';
 
 export class AppTheaterMethods {
@@ -53,8 +54,9 @@ export class AppTheaterMethods {
       let buildingsBin = null;
       let water = null;
       let streets = null;
+      let footprints = null;
       try {
-        [dem, osm, buildingsBin, water, streets] = await Promise.all([
+        [dem, osm, buildingsBin, water, streets, footprints] = await Promise.all([
           loadVipavaDEM(
             th.demUrl || './media/vipava_dem.png',
             th.metaUrl || './media/vipava_meta.json',
@@ -66,6 +68,7 @@ export class AppTheaterMethods {
           loadVipavaBuildings().catch(() => null),
           loadVipavaWater().catch(() => null),
           loadVipavaStreets().catch(() => null),
+          loadVipavaFootprints().catch(() => null),
         ]);
       } catch (err) {
         console.warn('VIPAVA · dataset load failed, keeping procedural terrain', err);
@@ -91,6 +94,9 @@ export class AppTheaterMethods {
         // no ribbons, no fade).
         this.world.buildings.setCustomStreets(streets || null);
         this.world.terrain.setStreetMeshRange(streets ? STREET_MESH_RANGE : 0);
+        // Real OSM footprints (walls + roofs) stream near the camera; null
+        // keeps the box-only look.
+        this.world.buildings.setFootprints(footprints);
         // Distant 3D night-light sprites: one additive THREE.Points cloud built
         // from the same OSM urban zones plus the individual building records,
         // so far towns have real parallax depth at night where the 3D houses
@@ -203,6 +209,7 @@ export class AppTheaterMethods {
         this.world.buildings.setCustomBuildings(null);
         this.world.buildings.setCustomStreets(null);
         this.world.terrain.setStreetMeshRange(0);
+        this.world.buildings.setFootprints(null);
         this.world.roads.setCustomRoads(null);
         this.world.roadTraffic.clear();
         this.world.setWaterData(null);
@@ -220,6 +227,7 @@ export class AppTheaterMethods {
       this.world.buildings.setCustomBuildings(null);
       this.world.buildings.setCustomStreets(null);
       this.world.terrain.setStreetMeshRange(0);
+      this.world.buildings.setFootprints(null);
       this.world.roads.setCustomRoads(null);
       this.world.roadTraffic.clear();
       this.world.setWaterData(null);

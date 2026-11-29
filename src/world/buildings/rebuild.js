@@ -197,6 +197,15 @@ export class BuildingRebuildMethods {
 
     const writeBuilding = (s, b, lodLevel) => {
       if (n >= limit) return;
+      // Real OSM footprints replace the box while they are streamed in around
+      // the camera. A destroyed or collapsing box keeps its ruin / collapse
+      // piece, and the footprints under it are hidden instead.
+      const fp = this.footprintCity;
+      if (fp) {
+        const bKey = buildingKey(s, b);
+        if (this.destroyed.has(bKey) || this.collapsing.has(bKey)) fp.suppressBox(b);
+        else if (fp.isCovered(b.x, b.z)) return;
+      }
       const g = this._ground(b);
       // g.ground is the minimum elevation across the center and all four
       // rotated footprint corners. Anything truly stranded in deep open water

@@ -25,7 +25,7 @@ const BAYER_GLSL = /* glsl */`
 // fog / tonemapping / colorspace includes).
 // NOTE: at night `update()` copies the moon direction into uSunDir, so the
 // daylight gate is `(1.0 - uNight)` rather than the sun elevation alone.
-const AERIAL_HAZE_GLSL = /* glsl */`
+export const AERIAL_HAZE_GLSL = /* glsl */`
   {
     float bDist = length(vWorld - cameraPosition);
     vec3 bViewDir = normalize(vWorld - cameraPosition);

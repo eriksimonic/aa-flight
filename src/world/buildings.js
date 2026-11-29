@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { BuildingDamageMethods } from './buildings/damage.js';
 import { BuildingStreamingMethods } from './buildings/streaming.js';
 import { BuildingRebuildMethods } from './buildings/rebuild.js';
+import { FootprintCity } from './footprint_city/system.js';
 import { applyMixin } from '../core/mixin.js';
 
 export { SHADOW_NEAR_R } from './buildings/constants.js';
@@ -65,6 +66,9 @@ export class BuildingSystem {
     };
 
     // Everything below needs a scene; in Node we stop here (headless-safe).
+    this.footprintCity = null;
+    this._fpDirty = false;
+    this._fpWait = 0;
     this.mesh = null;
     this.plinthMesh = null;
     this.gableRoofMesh = null;
@@ -302,10 +306,21 @@ export class BuildingSystem {
     this.craterMesh.visible = false;
     this.scene.add(this.craterMesh);
 
+    // Real OSM footprints (3D walls + roofs) near the camera; boxes take over
+    // beyond the ring. Empty until setFootprints() installs the baked payload.
+    this.footprintCity = new FootprintCity(this.scene);
+
     this._lastX = Infinity;
     this._lastZ = Infinity;
     this._lastAlt = Infinity;
     this._colorInit = false;
+  }
+
+  /** Install the baked footprint payload (or null for procedural / tests). */
+  setFootprints(parsed) {
+    if (!this.footprintCity) return;
+    this.footprintCity.setData(parsed || null);
+    this._needsRebuild = true;
   }
 
   update(dt, camera, sky) {
@@ -315,6 +330,9 @@ export class BuildingSystem {
     // a clock that advances even headlessly (no camera, no sky, no scene).
     if (this.material && this.material.uniforms.uTime) {
       this.material.uniforms.uTime.value += step;
+    }
+    if (this.footprintCity?.material) {
+      this.footprintCity.material.uniforms.uTime.value += step;
     }
 
     // Smouldering ruins age first, so a building that finishes collapsing in
@@ -353,6 +371,18 @@ export class BuildingSystem {
     // (cheap) crater mesh on its own instead of re-instancing every building.
     if (this._cratersDirty && !this._needsRebuild) this._rebuildCraters();
     if (!camera) return;
+    // Footprint tiles stream every frame. Coverage changes coalesce into one
+    // box rebuild per 0.35 s, so a burst of tile builds costs one rebuild.
+    if (this.footprintCity && this.footprintCity.update(camera)) this._fpDirty = true;
+    if (this._fpDirty) {
+      this._fpWait += step;
+      if (this._fpWait >= 0.35) {
+        this._fpDirty = false;
+        this._fpWait = 0;
+        this._needsRebuild = true;
+      }
+    }
+    if (this.footprintCity) this.stats.footprints = this.footprintCity.stats.buildings;
     if (sky) {
       // The sunlight colour in sky.js stays saturated orange-red even after the
       // sun drops below the horizon (only the DirectionalLight intensity dies),
@@ -365,7 +395,7 @@ export class BuildingSystem {
       const moonElev = sky.moonDir ? sky.moonDir.y : 0.4;
       const tMoon = clamp((moonElev + 0.05) / 0.30, 0, 1);
       const moonVis = night * (1 - sunVis) * (tMoon * tMoon * (3 - 2 * tMoon));
-      for (const mat of [this.material, this.plinthMaterial, this.roofMaterial]) {
+      for (const mat of [this.material, this.plinthMaterial, this.roofMaterial, this.footprintCity?.material]) {
         if (!mat) continue;
         if (sunVis > 0.005) {
           mat.uniforms.uSunDir.value.copy(sky.sunDir);
@@ -402,6 +432,8 @@ export class BuildingSystem {
   }
 
   dispose() {
+    this.footprintCity?.dispose();
+    this.footprintCity = null;
     for (const g of this.grounds.values()) {
       this.scene.remove(g);
       g.geometry.dispose();

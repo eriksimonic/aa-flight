@@ -301,6 +301,7 @@ export class BuildingDamageMethods {
   resetDamage() {
     this.destroyed.clear();
     this.collapsing.clear();
+    this.footprintCity?.clearSuppression();
     this._updateCollapseMesh(); // drops the collapse pool back to 0 instances
     this.buildingHp.clear();
     this.ruinFires.length = 0;
