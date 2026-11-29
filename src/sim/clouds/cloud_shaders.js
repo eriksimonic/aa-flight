@@ -54,6 +54,7 @@ const COMMON = /* glsl */`
   // has risen (convective churn). uLean = downwind lean of the column top,
   // uShear = accumulated drift of the top relative to the base (wind shear).
   uniform float uLife, uLifeAmp, uRise, uRiseDetail;
+  uniform float uDensMul;   // density contrast: crisp cumulus boundaries
   uniform vec2 uLean, uShear;
   // Ground-fixed orographic forcing (clouds/orography.js).
   uniform sampler2D uOro;
@@ -207,7 +208,7 @@ const COMMON = /* glsl */`
     float n = remap(s.r, lowFbm - 1.0, 1.0, 0.0, 1.0);
     float dens = clamp(remap(n, 1.0 - dim, 1.0, 0.0, 1.0), 0.0, 1.0);
     if (dens <= 0.0) return 0.0;
-    if (cheap) return dens;
+    if (cheap) return dens * uDensMul;
 
     // Detail erosion: wispy, torn base; billowy cauliflower near the top.
     vec3 dp = vec3(q.x + uWind.x * 1.15 + sh.x, alt - uRiseDetail, q.y + uWind.y * 1.15 + sh.y) * uDetailScale;
@@ -219,7 +220,7 @@ const COMMON = /* glsl */`
     // Distant clouds keep smoother edges for the same reason.
     float erode = uErode * (0.75 + 0.5 * w.z + 0.3 * w.w) * (1.0 - 0.45 * farLod(p.xz));
     dens = remap(dens, dMod * erode, 1.0, 0.0, 1.0);
-    return max(dens, 0.0) * (1.0 - 0.6 * w.w);
+    return max(dens, 0.0) * (1.0 - 0.6 * w.w) * uDensMul;
   }
 `;
 

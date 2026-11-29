@@ -269,6 +269,10 @@ class App {
     });
     if (this.clouds.pass) this.postfx.setCloudPass(this.clouds.pass);
     this.clouds.setTerrain((x, z) => this.world.heightAt(x, z));
+    // The player's afterburner and nav-light halos draw after the clouds.
+    const ud = this.aircraft?.model?.userData;
+    if (ud?.burnerGroup) this.clouds.addLateObject(ud.burnerGroup);
+    for (const h of ud?.navLights?.halos || []) this.clouds.addLateObject(h);
     this.juice = new FlightJuiceSystem();
     this.weaponCam = new WeaponCamSystem();
     this.photoMode = new PhotoModeController();

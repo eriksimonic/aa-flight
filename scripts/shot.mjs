@@ -88,7 +88,7 @@ function loadViews(path) {
     if (typeof v.name !== 'string' || !NAME_RE.test(v.name)) throw new Error(`${path}: bad view name ${JSON.stringify(v.name)}`);
     if (seen.has(v.name)) throw new Error(`${path}: duplicate view name ${v.name}`);
     seen.add(v.name);
-    if (typeof v.heading !== 'number' || typeof v.pitch !== 'number') {
+    if (!v.flight && (typeof v.heading !== 'number' || typeof v.pitch !== 'number')) {
       throw new Error(`${path}: view ${v.name} needs numeric heading and pitch`);
     }
     checkQuality(v.quality, `${path}: view ${v.name}`);
@@ -338,9 +338,21 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
       const env = { hour: v.hour ?? 13, weather: v.weather ?? 'clear' };
       if (quality !== null) env.quality = quality;
       await call('set_environment', env);
-      const cam = {};
-      for (const k of CAMERA_KEYS) if (v[k] !== undefined && v[k] !== null) cam[k] = v[k];
-      const camera = await call('set_camera', cam);
+      let camera;
+      if (v.flight) {
+        // In-flight view (chase camera): set_flight_state args, e.g.
+        // {"altitudeFt": 7000, "heading": 90, "throttle": 1}.
+        // The first call may only start the flight (spawn on the runway), so
+        // apply it again once flying, then pick the camera mode.
+        await call('set_flight_state', v.flight);
+        await sleep(1500);
+        camera = await call('set_flight_state', v.flight);
+        await evaluate(cdp, `window.__falcon.aircraft && window.__falcon.aircraft.setMode(${JSON.stringify(v.camMode || 'chase')})`);
+      } else {
+        const cam = {};
+        for (const k of CAMERA_KEYS) if (v[k] !== undefined && v[k] !== null) cam[k] = v[k];
+        camera = await call('set_camera', cam);
+      }
       const idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
       await sleep(v.settleMs ?? 1500);
       const shot = await call('capture_screenshot', { hud: false });

@@ -404,14 +404,14 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(near(o.chroma, 0.0015), 'cockpit CA baseline is 0.0015', `got ${o.chroma}`);
   ok(near(o.blur, 0.0016), 'cockpit peripheral bokeh baseline is 0.0016', `got ${o.blur}`);
   ok(near(o.vignette, 0.26), 'cockpit vignette is 0.26', `got ${o.vignette}`);
-  ok(near(o.grain, 0.042), 'cockpit daytime grain is ASA 200 0.042', `got ${o.grain}`);
+  ok(near(o.grain, 0), 'cockpit daytime grain is off (film grain disabled)', `got ${o.grain}`);
   ok(near(o.canopyGlint, 0.065), 'cockpit daytime canopy sheen is 0.065', `got ${o.canopyGlint}`);
 
   // -- Cockpit at night: sheen off, ASA 200 pushed up in low light.
   fx.setOptics({ cockpitView: true, night: 1, gLoad: 1 });
   o = settle(fx);
   ok(o.canopyGlint < 1e-3, 'canopy sheen is disabled at night', `got ${o.canopyGlint}`);
-  ok(near(o.grain, 0.062), 'cockpit night grain is pushed to 0.062', `got ${o.grain}`);
+  ok(near(o.grain, 0), 'cockpit night grain is off', `got ${o.grain}`);
 
   // -- External chase view: full GoPro fisheye on the wider 66 deg lens.
   fx.setOptics({
@@ -425,14 +425,14 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(near(o.blur, 0.0015), 'external bokeh baseline is 0.0015', `got ${o.blur}`);
   ok(near(o.vignette, 0.22), 'external vignette is 0.22', `got ${o.vignette}`);
   ok(o.canopyGlint < 1e-3, 'external views have no canopy sheen', `got ${o.canopyGlint}`);
-  ok(near(o.grain, 0.042), 'external daytime grain is ASA 200 0.042', `got ${o.grain}`);
+  ok(near(o.grain, 0), 'external daytime grain is off', `got ${o.grain}`);
 
   // External at night pushes the same ASA 200 stock one stop.
   fx.setOptics({
     cockpitView: false, speedNorm: 0, gLoad: 1, freeCam: false, night: 1,
   });
   o = settle(fx);
-  ok(near(o.grain, 0.062), 'external night grain is 0.062', `got ${o.grain}`);
+  ok(near(o.grain, 0), 'external night grain is off', `got ${o.grain}`);
 
   // -- High-G + Mach 1 + afterburner surge (cockpit).
   fx.setOptics({
@@ -477,14 +477,14 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(o.sunFlare < 1e-3, 'Free Cam decays the sun flare to ~0', `got ${o.sunFlare}`);
   ok(near(o.chroma, 0.0003, 1e-4), 'Free Cam keeps only 0.0003 CA', `got ${o.chroma}`);
   ok(near(o.vignette, 0.06, 1e-2), 'Free Cam vignette is 0.06', `got ${o.vignette}`);
-  ok(near(o.grain, 0.022), 'Free Cam daytime grain is the lighter ASA 200 0.022', `got ${o.grain}`);
+  ok(near(o.grain, 0), 'Free Cam daytime grain is off', `got ${o.grain}`);
   ok(o.canopyGlint < 1e-3, 'Free Cam has no canopy sheen', `got ${o.canopyGlint}`);
 
   // Free Cam at night keeps the same inspection grain, pushed one stop.
   fx.setOptics({ freeCam: true, night: 1 });
-  ok(near(fx._optGrain, 0.036), 'Free Cam night grain target is 0.036', `got ${fx._optGrain}`);
+  ok(near(fx._optGrain, 0), 'Free Cam night grain target is off', `got ${fx._optGrain}`);
   o = settle(fx, 8);
-  ok(near(o.grain, 0.036), 'Free Cam night grain eases to 0.036', `got ${o.grain}`);
+  ok(near(o.grain, 0), 'Free Cam night grain stays off', `got ${o.grain}`);
 
   // -- Night: same geometry, but the sun is below the horizon so no flare.
   fx.setOptics({

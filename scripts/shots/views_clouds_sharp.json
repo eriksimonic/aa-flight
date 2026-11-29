@@ -1,0 +1,6 @@
+[
+  {"name": "sharp_few_level", "x": -12873.4, "z": -1768.1, "y": 1850, "heading": 95.8, "pitch": 0, "fov": 60, "hour": 14.0, "weather": "few", "quality": "high"},
+  {"name": "sharp_few_above", "x": -14000, "z": 6000, "y": 3200, "heading": 60, "pitch": -25, "fov": 60, "hour": 14.0, "weather": "few", "quality": "high"},
+  {"name": "sharp_sct_below", "x": -12873.4, "z": -1768.1, "y": 900, "heading": 200, "pitch": 12, "fov": 60, "hour": 14.0, "weather": "scattered", "quality": "high"},
+  {"name": "sharp_sct_level", "x": -12873.4, "z": -1768.1, "y": 2600, "heading": 300, "pitch": 2, "fov": 60, "hour": 16.0, "weather": "scattered", "quality": "high"}
+]

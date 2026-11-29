@@ -18,7 +18,15 @@ import { Orography, ORO_N } from './clouds/orography.js';
 
 const WEATHER_PERIOD = 36000; // metres per weather-map tile
 const SHAPE_PERIOD = 2600;
-const DETAIL_PERIOD = 700;
+const DETAIL_PERIOD = 700; // fallback; per cloud type in the climatology
+const DENS_MUL = 3.5;
+const DENS_MUL_DECK = 1.6;
+const ERODE = 0.7;
+// Share of the sky light reaching a cloud's surface: the hemisphere a cloud
+// face sees is half cloud, and the shaded side must stay clearly darker than
+// the sunlit one (photos: sunlit faces 3-5x brighter than shaded bases).
+const AMBIENT = 0.45;
+const AMBIENT_DECK = 0.8;
 const PI = Math.PI;
 
 const QUALITY_MARCH = {
@@ -59,6 +67,8 @@ export class CloudSystem {
     this._windLo = null;
     this._windHi = null;
     this.oro = new Orography();
+    // Look-dev multipliers (1 = shipped look).
+    this.tune = { densMul: 1, ambient: 1, ms: 1, detail: 1, erode: 1 };
 
     this.uniforms = {
       uShape: { value: null },
@@ -99,6 +109,7 @@ export class CloudSystem {
       uSunColor: { value: new THREE.Color(1, 1, 1) },
       uSkyZenith: { value: new THREE.Color(0.2, 0.4, 0.7) },
       uLife: { value: 0 },
+      uDensMul: { value: 1 },
       uLifeAmp: { value: 1 },
       uRise: { value: 0 },
       uRiseDetail: { value: 0 },
@@ -177,8 +188,17 @@ export class CloudSystem {
     this.pass.setSteps(q.steps);
   }
 
+  /**
+   * Draw a subtree of transparent effects (afterburner, light halos) after
+   * the clouds so the cloud deck never paints over them.
+   */
+  addLateObject(root) {
+    if (this.pass && root) this.pass.addLateRoot(root);
+  }
+
   /** Move the overlay between the main scene and the post-cloud overlay. */
   _routeOverlay(passLive) {
+    if (this.pass) this.pass.routeLate(passLive);
     const want = passLive ? this.overlayScene : this.group;
     if (this.overlayGroup.parent !== want) want.add(this.overlayGroup);
     const use = passLive ? 1 : 0;
@@ -224,6 +244,7 @@ export class CloudSystem {
     L.lifeAmp = clamp(c.lifeAmp, 0, 1);
     L.rise = c.rise;
     L.conv = c.conv;
+    L.detailPeriod = c.detail || DETAIL_PERIOD;
     return L;
   }
 
@@ -317,6 +338,15 @@ export class CloudSystem {
     u.uShapeScale.value = 1 / L.shapePeriod;
     u.uWind.value.set(-this._driftX, -this._driftZ);
     u.uLifeAmp.value = L.lifeAmp;
+    const T = this.tune;
+    // Real cumulus have hard boundaries: the density field ramps up within a
+    // few tens of metres, so the edge is crisp and the turrets self-shadow.
+    // Stratiform decks are lit mostly by light diffusing through them: keep
+    // them softer and brighter underneath than heaped cumulus.
+    u.uDensMul.value = (DENS_MUL_DECK + (DENS_MUL - DENS_MUL_DECK) * L.cumulus) * T.densMul;
+    u.uMs.value = 1.6 * T.ms;
+    u.uErode.value = ERODE * T.erode;
+    u.uDetailScale.value = 1 / (L.detailPeriod * T.detail);
     u.uFlash.value = clamp(weather.flash || 0, 0, 1.5);
 
     this._updateLighting(sky, L);
@@ -470,6 +500,9 @@ export class CloudSystem {
     );
     // Bases are lit mostly by light diffusing down through the cloud itself.
     u.uAmbBottom.value.addScaledVector(u.uAmbTop.value, 0.3);
+    const amb = (AMBIENT_DECK + (AMBIENT - AMBIENT_DECK) * L.cumulus) * this.tune.ambient;
+    u.uAmbTop.value.multiplyScalar(amb);
+    u.uAmbBottom.value.multiplyScalar(amb);
     // Town light pollution warms night cloud bases a touch.
     const glow = (sky.cityGlow ?? 0) * night;
     u.uAmbBottom.value.x += 0.030 * glow;

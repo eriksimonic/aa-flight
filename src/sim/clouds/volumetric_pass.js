@@ -9,6 +9,20 @@ import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { FULLSCREEN_VERT, MARCH_FRAG, COMPOSITE_FRAG } from './cloud_shaders.js';
 
+// Layer for near-camera transparents that must draw AFTER the clouds (the
+// player's afterburner, nav-light halos): they write no depth, so the cloud
+// march would otherwise see straight through them and paint the cloud over.
+export const LATE_LAYER = 7;
+
+const LATE_DEPTH_GLSL = /* glsl */`
+uniform sampler2D uLateSceneDepth;
+uniform float uLateUseDepth;
+bool lateBehindScene() {
+  if (uLateUseDepth < 0.5) return false;
+  return gl_FragCoord.z > texelFetch(uLateSceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+}
+`;
+
 export class VolumetricCloudPass extends Pass {
   /**
    * @param {object} uniforms shared march uniforms (owned by CloudSystem)
@@ -21,6 +35,11 @@ export class VolumetricCloudPass extends Pass {
     this.steps = opts.steps ?? 96;
     this.camera = null;
     this.overlay = null; // THREE.Scene of near-camera transparents
+    this.lateRoots = []; // subtrees on LATE_LAYER, drawn after the composite
+    this.lateUniforms = {
+      uLateSceneDepth: { value: null },
+      uLateUseDepth: { value: 0 },
+    };
     this.active = true;
     this.temporal = true;
 
@@ -110,6 +129,73 @@ export class VolumetricCloudPass extends Pass {
 
   setSize() { /* sized lazily from the read buffer each frame */ }
 
+  /**
+   * Register a subtree of transparent, non-depth-writing meshes / sprites to
+   * be drawn after the clouds. Their materials get a manual depth test
+   * against the scene depth so solid geometry (the airframe) still hides them.
+   */
+  addLateRoot(root) {
+    if (!root || this.lateRoots.includes(root)) return;
+    const lu = this.lateUniforms;
+    root.traverse((o) => {
+      const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      for (const m of mats) {
+        if (m.userData.lateDepth) continue;
+        m.userData.lateDepth = true;
+        const prev = m.onBeforeCompile;
+        m.onBeforeCompile = (sh, r) => {
+          if (prev) prev.call(m, sh, r);
+          Object.assign(sh.uniforms, lu);
+          sh.fragmentShader = LATE_DEPTH_GLSL + sh.fragmentShader.replace(
+            'void main() {', 'void main() {\n  if (lateBehindScene()) discard;');
+        };
+        const prevKey = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
+        m.customProgramCacheKey = () => prevKey() + '|lateDepth';
+        m.needsUpdate = true;
+      }
+    });
+    this.lateRoots.push(root);
+  }
+
+  /** Put late roots on LATE_LAYER (pass live) or back in the main pass. */
+  routeLate(live) {
+    this.lateUniforms.uLateUseDepth.value = live ? 1 : 0;
+    for (const r of this.lateRoots) {
+      r.traverse((o) => {
+        if (live) o.layers.set(LATE_LAYER);
+        else o.layers.set(0);
+      });
+    }
+  }
+
+  /** Near-camera overlays (rain, streaks) and late roots, after the clouds. */
+  _renderOverlays(renderer, cam, depth, fw, fh) {
+    const prevShadow = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    if (this.overlay && this.overlay.visible !== false) {
+      this.overlay.traverse((o) => {
+        const u = o.material && o.material.uniforms;
+        if (u && u.uSceneDepth) {
+          u.uSceneDepth.value = depth;
+          u.uDepthSize.value.set(fw, fh);
+        }
+      });
+      renderer.render(this.overlay, cam);
+    }
+    if (this.lateRoots.length) {
+      this.lateUniforms.uLateSceneDepth.value = depth;
+      const mask = cam.layers.mask;
+      cam.layers.set(LATE_LAYER);
+      for (const r of this.lateRoots) {
+        let vis = !!r.parent;
+        for (let o = r; o && vis; o = o.parent) vis = o.visible !== false;
+        if (vis) renderer.render(r, cam);
+      }
+      cam.layers.mask = mask;
+    }
+    renderer.shadowMap.autoUpdate = prevShadow;
+  }
+
   render(renderer, writeBuffer, readBuffer) {
     const cam = this.camera;
     const depth = readBuffer.depthTexture;
@@ -119,6 +205,14 @@ export class VolumetricCloudPass extends Pass {
       this.quad.material = this.copyMat;
       renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
       this.quad.render(renderer);
+      // Overlays still belong on top when the sky is clear (wind streaks,
+      // the afterburner) — they are routed out of the main pass.
+      if (cam && depth) {
+        const prevAuto = renderer.autoClear;
+        renderer.autoClear = false;
+        this._renderOverlays(renderer, cam, depth, readBuffer.width, readBuffer.height);
+        renderer.autoClear = prevAuto;
+      }
       return;
     }
     const fw = readBuffer.width, fh = readBuffer.height;
@@ -171,20 +265,8 @@ export class VolumetricCloudPass extends Pass {
     renderer.setRenderTarget(out);
     this.quad.render(renderer);
 
-    // Near-camera transparents (rain, wind streaks) on top of the clouds.
-    if (this.overlay && this.overlay.visible !== false) {
-      const prevShadow = renderer.shadowMap.autoUpdate;
-      renderer.shadowMap.autoUpdate = false;
-      this.overlay.traverse((o) => {
-        const u = o.material && o.material.uniforms;
-        if (u && u.uSceneDepth) {
-          u.uSceneDepth.value = depth;
-          u.uDepthSize.value.set(fw, fh);
-        }
-      });
-      renderer.render(this.overlay, cam);
-      renderer.shadowMap.autoUpdate = prevShadow;
-    }
+    // Near-camera transparents (rain, wind streaks, afterburner) on top.
+    this._renderOverlays(renderer, cam, depth, fw, fh);
     renderer.autoClear = prevAuto;
   }
 

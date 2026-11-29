@@ -77,6 +77,9 @@ const OPTICS_BLEND_RATE = 5.5;
 // softening in 3D from terrainview.js. HUD, flares, grain and starbursts —
 // drawn at native resolution — stay crisp.
 const INTERNAL_RENDER_SCALE = 0.90;
+// Film grain disabled by request (2026-11-29); the shader path stays, set
+// back to 1 to re-enable the ASA 200 emulsion grain.
+const FILM_GRAIN = 0;
 const RENDER_SCALE_MIN = 0.5;
 const RENDER_SCALE_MAX = 1.0;
 
@@ -943,7 +946,7 @@ export class PostFXSystem {
       this._optBlur = 0;
       this._optVignette = 0.06;
       // ASA 200 inspection grain: lighter than flight, still real film.
-      this._optGrain = lerp(0.022, 0.036, night);
+      this._optGrain = (lerp(0.022, 0.036, night)) * FILM_GRAIN;
       this._optCanopyGlint = 0;
       this._optSoftness = 0;
       return this;
@@ -963,7 +966,7 @@ export class PostFXSystem {
       this._optBlur = clamp(0.0016 + speedBlur, 0, 0.0046);
       this._optVignette = 0.26;
       // ASA 200 colour negative, pushed a little in low light: cinema grain.
-      this._optGrain = lerp(0.042, 0.062, night);
+      this._optGrain = (lerp(0.042, 0.062, night)) * FILM_GRAIN;
       this._optCanopyGlint = 0.065 * (1 - night);
       return this;
     }
@@ -978,7 +981,7 @@ export class PostFXSystem {
     this._optBlur = clamp(0.0015 + speedBlur * 0.9, 0, 0.0046);
     this._optVignette = 0.22;
     // ASA 200 colour negative, pushed a little in low light: cinema grain.
-    this._optGrain = lerp(0.042, 0.062, night);
+    this._optGrain = (lerp(0.042, 0.062, night)) * FILM_GRAIN;
     this._optCanopyGlint = 0;
     return this;
   }
