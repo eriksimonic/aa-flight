@@ -41,6 +41,20 @@ A worker launched this way IS the worker — it edits files itself and must not
 try to delegate further. Keep each task small enough for 100k context (one
 module or one split at a time).
 
+**Parallel workers** — give each one its own git worktree so half-finished edits never leak
+into another worker's tests:
+
+```bash
+scripts/agents/haiku_task.sh --worktree <name> .temp/tasks/<task>.md .temp/tasks/<task>.out 70 &
+# … more workers, each owning DIFFERENT files …
+scripts/agents/wt_finish.sh <name> "commit message"   # gate in worktree, commit, rebase, ff-merge, cleanup
+```
+
+Worktrees live in `.temp/wt/<name>` on branch `agent/<name>`; `node_modules`, bake caches and
+`.temp/shader_hashes_baseline.txt` are symlinked in. `wt_finish.sh` refuses on gate failure,
+changed shader hashes (pass `--no-hash-check` for intended shader changes) or rebase conflicts.
+After landing a batch, the primary agent re-runs the full gate + screenshot diff on main.
+
 Scratch and cache files (task prompts, worker logs, screenshot runs, shader-hash baselines) go
 in the project-local, gitignored **`.temp/`** directory, never `/tmp` (wiped on reboot/crash).
 

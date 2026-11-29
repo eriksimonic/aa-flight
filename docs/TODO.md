@@ -37,7 +37,7 @@ mean diff < 0.2 vs baseline. Target: no source file > ~800 lines.
    - `terrainview.js` keeps `TerrainView` only, re-exports the old public names
    - ⚠ `tests/living_vipava_test.mjs` and other tests grep shader substrings — the assembled
      shader strings must stay byte-identical
-2. [ ] `src/world/buildings.js` (2948) → materials (building/plinth/roof + GLSL), roof geometry,
+2. [x] `src/world/buildings.js` (2948 → 416; `buildings/` helpers + damage/streaming/rebuild mixins) → materials (building/plinth/roof + GLSL), roof geometry,
    procedural textures, LOD/streaming, destruction/craters, quays
 3. [ ] `src/main.js` (2959) → `app/boot.js`, `app/theater.js`, `app/freecam_mode.js`,
    `app/settings_persist.js`, `app/flight_loop.js`, input bindings
