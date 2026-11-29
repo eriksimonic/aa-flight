@@ -3,7 +3,10 @@
 import * as THREE from 'three';
 import { TERRAIN_DETAILS } from './palettes.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, LAKE_META_URL, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
-import { buildUrbanNightLights } from './night_lights.js';
+import { buildUrbanNightLights, buildTownGlowSources } from './night_lights.js';
+
+// Sprite budget for the urban night-light Points cloud (one draw call).
+const NIGHT_LIGHT_BUDGET = 10000;
 
 export class TerrainTextureMethods {
   /**
@@ -310,17 +313,40 @@ export class TerrainTextureMethods {
    * active towns also get scattered facade/window pinpoints. Lights sit 3-7 m
    * above the terrain, fade in beyond ~800 m (where the 3D houses recede) and
    * are only visible at night. The whole layer is one THREE.Points cloud
-   * capped at ~2000 sprites.
+   * capped at NIGHT_LIGHT_BUDGET sprites (one draw call).
    * Returns the number of sprites placed (0 when there is nothing to draw).
    */
-  setNightLightSources(zones, buildings = null) {
+  setNightLightSources(zones, buildings = null, streets = null) {
     this.clearNightLightSources();
-    const points = buildUrbanNightLights(zones, 2000, buildings);
-    if (!points) return 0;
+    // Town glow sources feed the sky's light-pollution dome (see bindNightSky).
+    this._townGlow = buildTownGlowSources(zones, 8);
+    const points = buildUrbanNightLights(zones, NIGHT_LIGHT_BUDGET, buildings, streets);
+    if (!points) { this._applyNightSky(); return 0; }
     this._nightLights = points;
     points.userData.count = points.userData.lightCount;
     this.group.add(points);
+    this._applyNightSky();
     return points.userData.lightCount;
+  }
+
+  /**
+   * Share the sky's weather haze and clock with the night-light sprites and
+   * hand the sky the town glow sources. Safe to call before or after
+   * setNightLightSources (the link is re-applied to every new cloud).
+   */
+  bindNightSky(sky) {
+    this._nightSky = sky || null;
+    this._applyNightSky();
+  }
+
+  _applyNightSky() {
+    const sky = this._nightSky;
+    if (sky && sky.nightUniforms && this._nightLights) {
+      const u = this._nightLights.material.uniforms;
+      u.uHaze = sky.nightUniforms.uHaze;
+      u.uTime = sky.nightUniforms.uTime;
+    }
+    if (sky && typeof sky.setTownGlow === 'function') sky.setTownGlow(this._townGlow || []);
   }
 
   /** Remove the urban night-light sprite layer from the scene. */

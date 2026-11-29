@@ -1,0 +1,13 @@
+[
+  { "name": "night_user_live", "x": 4187.2, "z": 7222, "y": 1265.3, "heading": 329.3, "pitch": -11.7, "fov": 66, "hour": 2.4, "weather": "few", "quality": "high" },
+  { "name": "night_user_town", "x": -29912.3, "z": 6770.8, "y": 101.4, "heading": 272.7, "pitch": -24.6, "fov": 60, "hour": 22.05, "weather": "few", "quality": "high" },
+  { "name": "night_user_valley", "x": -9000, "z": -3000, "y": 700, "heading": 285, "pitch": -8, "fov": 60, "hour": 22, "weather": "few", "quality": "high" },
+  { "name": "night_ng_overview_few", "x": -20500, "z": -7000, "y": 1500, "heading": 225, "pitch": -20, "fov": 60, "hour": 22, "weather": "few", "quality": "high" },
+  { "name": "night_ng_overview_clear", "x": -20500, "z": -7000, "y": 1500, "heading": 225, "pitch": -20, "fov": 60, "hour": 22, "weather": "clear", "quality": "high" },
+  { "name": "night_ng_overview_overcast", "x": -20500, "z": -7000, "y": 1500, "heading": 225, "pitch": -20, "fov": 60, "hour": 22, "weather": "overcast", "quality": "high" },
+  { "name": "night_ng_overview_storm", "x": -20500, "z": -7000, "y": 1500, "heading": 225, "pitch": -20, "fov": 60, "hour": 22, "weather": "storm", "quality": "high" },
+  { "name": "night_ajd_800", "place": "ajdovscina", "agl": 800, "heading": 0, "pitch": -30, "hour": 22, "weather": "few", "quality": "high" },
+  { "name": "night_ajd_low_300", "place": "ajdovscina", "agl": 300, "heading": 90, "pitch": -10, "hour": 22, "weather": "few", "quality": "high" },
+  { "name": "night_ng_twinkle_a", "x": -20500, "z": -7000, "y": 1500, "heading": 225, "pitch": -20, "fov": 60, "hour": 22, "weather": "few", "quality": "high" },
+  { "name": "night_ng_twinkle_b", "x": -20500, "z": -7000, "y": 1500, "heading": 225, "pitch": -20, "fov": 60, "hour": 22, "weather": "few", "quality": "high", "settleMs": 1000 }
+]

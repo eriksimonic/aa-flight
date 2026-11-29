@@ -30,6 +30,9 @@ const _hor = new THREE.Color();
 const _amb = new THREE.Color();
 const _groundAmb = new THREE.Color();
 const _fogCol = new THREE.Color();
+// Light-pollution dome: up to 8 town glow sources as unit bearings + strength.
+const TOWN_MAX = 8;
+const _townVec = Array.from({ length: TOWN_MAX }, () => new THREE.Vector4());
 const _thTint = new THREE.Color();
 const _result = {
   sunDir: _sun,
@@ -38,6 +41,8 @@ const _result = {
   skyColor: _zen,
   horizonColor: _hor,
   night: 0,
+  cityGlow: 0,
+  haze: 0,
 };
 
 function sunDirection(hour, out) {
@@ -60,6 +65,9 @@ export class SkySystem {
     this.skyColor = new THREE.Color(0x8fb8d8);
     this.horizonColor = new THREE.Color(0xbcd4e4);
     this.night = 0;
+    this.cityGlow = 0;   // 0..1 town light-pollution energy (clouds may read it)
+    this.haze = 0;       // 0 clear .. 1 storm, from fog density + rain
+    this._town = [];
     this.sunElevation = 1;
 
     this.hemi = new THREE.HemisphereLight(0xbcd8f0, 0x3d4432, 1.1);
@@ -145,7 +153,12 @@ export class SkySystem {
       uOvercast: { value: 0 },
       uTime: { value: 0 },
       uFlash: { value: 0 },
+      uTown: { value: _townVec },
+      uDomeGain: { value: 0 },
+      uDomeFall: { value: 0.052 },
     };
+    // Shared with the urban night-light sprites (haze halo + twinkle clock).
+    this.nightUniforms = { uHaze: { value: 0 }, uTime: this.uniforms.uTime };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       side: THREE.BackSide,
@@ -168,6 +181,8 @@ export class SkySystem {
         precision highp float;
         uniform vec3 uSunDir, uMoonDir, uSunColor, uZenith, uHorizon, uGround;
         uniform float uNight, uOvercast, uTime, uFlash;
+        uniform vec4 uTown[8];
+        uniform float uDomeGain, uDomeFall;
         varying vec3 vDir;
 
         float hash21(vec2 p) {
@@ -217,6 +232,33 @@ export class SkySystem {
             float mag = 0.35 + pow(rnd, 9.0) * 2.2;
             sky += vec3(0.85, 0.92, 1.0) * star * twinkle * mag * uNight * smoothstep(0.0, 0.2, up) * (1.0 - uOvercast);
           }
+
+          // Light-pollution dome over the live towns: a warm sodium blob on each
+          // town's bearing (angular Gaussian, wider and stronger in haze/overcast,
+          // gently flickering in storms). Lightning is added after it, untouched.
+          // Each town is a broad AZIMUTH lobe (Gaussian in bearing, sigma from
+          // the town's angular radius) that is multiplied by an ELEVATION decay
+          // from the horizon line: it hugs the horizon and never forms a disc.
+          float dirAz = atan(dir.x, dir.z);
+          float townSum = 0.0;
+          for (int i = 0; i < 8; i++) {
+            vec4 tw = uTown[i];
+            if (tw.w <= 0.0) continue;
+            float dAz = dirAz - atan(tw.x, tw.y);
+            dAz = atan(sin(dAz), cos(dAz));
+            float sig = tw.z;
+            townSum += tw.w * exp(-0.5 * (dAz * dAz) / (sig * sig));
+          }
+          townSum = 1.0 - exp(-townSum);
+          float elev = asin(clamp(h, 0.0, 1.0));
+          // e-fold of elevation: ~3 deg clear, ~8 deg in haze / overcast.
+          float domeFall = exp(-elev / uDomeFall);
+          float domeAbove = smoothstep(-0.01, 0.02, h);
+          // Warm sodium at the horizon, drifting to pinkish grey as it weakens.
+          vec3 sodium = vec3(1.0, 0.56, 0.24);
+          vec3 pinkGrey = vec3(0.70, 0.62, 0.60);
+          vec3 domeCol = mix(sodium, pinkGrey, smoothstep(0.0, 0.14, elev));
+          sky += domeCol * townSum * uDomeGain * 0.05 * domeFall * domeAbove;
 
           // lightning flash
           sky += vec3(0.75, 0.82, 1.0) * uFlash * 1.4;
@@ -285,6 +327,7 @@ export class SkySystem {
     this.uniforms.uOvercast.value = overcast;
     this.uniforms.uTime.value += dt;
     this.uniforms.uFlash.value = stormFlash;
+    this._updateCityGlow(camera, weather);
 
     // lighting
     this.sun.color.copy(_sunCol);
@@ -364,6 +407,65 @@ export class SkySystem {
     }
 
     _result.night = this.night;
+    _result.cityGlow = this.cityGlow;
+    _result.haze = this.haze;
     return _result;
+  }
+
+  /**
+   * Town glow sources for the light-pollution dome: [{x, z, strength}] in world
+   * metres (strength 0..1). Set once per theater from the baked urban zones.
+   */
+  setTownGlow(list) {
+    this._town = Array.isArray(list) ? list.slice(0, TOWN_MAX) : [];
+  }
+
+  /**
+   * Weather + town glow. Haze (fog density) and rain lift the dome gain and
+   * widen it: clear = faint, haze/overcast = much stronger and wider, storm =
+   * strong and flickering. Writes the per-frame uniforms and this.cityGlow
+   * (0..1), which clouds can read later.
+   */
+  _updateCityGlow(camera, weather) {
+    const st = weather && weather.state ? weather.state : null;
+    const fog = st && Number.isFinite(st.fog) ? st.fog : 0;
+    const rain = st && Number.isFinite(st.rain) ? Math.min(1, Math.max(0, st.rain)) : 0;
+    const fogN = Math.min(1, Math.max(0, (fog - 8e-6) / 6e-5));
+    const haze = Math.min(1, Math.max(0, fogN * 0.9 + rain * 0.6));
+    this.haze = haze;
+    this.nightUniforms.uHaze.value = haze;
+
+    const t = this.uniforms.uTime.value;
+    const flicker = 1 + rain * 0.16
+      * (0.5 * Math.sin(t * 2.7) + 0.3 * Math.sin(t * 6.1 + 0.6) + 0.2 * Math.sin(t * 13.3 + 2.0));
+    const gain = (0.4 + 1.6 * Math.pow(haze, 0.6)) * this.night * flicker;
+    this.uniforms.uDomeGain.value = gain;
+    // Elevation e-fold: ~3 deg clear, ~8 deg in haze and overcast.
+    this.uniforms.uDomeFall.value = 0.052 + 0.08 * haze;
+
+    const camPos = camera && camera.position ? camera.position : _zeroPos;
+    let sumW = 0;
+    for (let i = 0; i < TOWN_MAX; i++) {
+      const v = _townVec[i];
+      const src = this._town && this._town[i];
+      if (!src || this.night <= 0.001) { v.set(0, 0, 0, 0); continue; }
+      const dx = src.x - camPos.x;
+      const dz = src.z - camPos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      // Fade with distance; ease off right inside a town so the dome never
+      // swamps the sky when the camera is over the lights.
+      const fall = (1 - 0.85 * smoothstep(50000, 130000, d))
+        * (0.35 + 0.65 * smoothstep(500, 4000, d));
+      const w = src.strength * fall;
+      // Bearing as (sin, cos) and the lobe's azimuth sigma: the town's own
+      // angular radius, a little wider with haze so the glow spreads.
+      const sinAz = dx / d;
+      const cosAz = dz / d;
+      const r = Number.isFinite(src.r) && src.r > 0 ? src.r : 2000;
+      const sig = Math.min(0.5, Math.max(0.05, Math.atan2(r, d) * 1.1 + 0.03)) * (1 + 0.5 * haze);
+      v.set(sinAz, cosAz, sig, w);
+      sumW += w;
+    }
+    this.cityGlow = Math.min(1, Math.max(0, sumW * gain / 2.4));
   }
 }

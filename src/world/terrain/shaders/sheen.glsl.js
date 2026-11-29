@@ -73,14 +73,27 @@ export const DETAIL_SHEEN = /* glsl */`
     // horizon so distant towns stack into a faint dome), and multiplied by a
     // block-scale dark-pocket mask: parks, yards and unlit blocks stay black
     // ground while lit roofs and 3D windows read clearly brighter than it.
+    // Light follows the streets: the area haze pools along the baked road
+    // centrelines (16 m e-fold from the kerb). Away from any road it keeps only
+    // a very weak floor, so distant towns still stack into a faint glow and
+    // yards/fields between streets stay dark instead of blotchy.
+    float streetPool = uHasRoadMap > 0.5 ? exp( -abs( roadEdgeM ) / 16.0 ) : 0.0;
+    float areaFloor = mix( 0.10, 0.45, smoothstep( 4000.0, 18000.0, terrDist ) );
+    float areaGate = mix( areaFloor, 1.0, streetPool );
+
     if ( uHasCityNight > 0.5 && nightUrban > 0.02 && nightGlow > 0.01 ) {
       float hazeAmp = mix( 0.040, 0.062,
                            smoothstep( 4000.0, 18000.0, terrDist ) );
-      float darkPocket = smoothstep( 0.30, 0.72,
-                                     thNoise( vTerrWorld.xz * 0.012, 193.0 ).x );
+      // Dark-pocket contrast fades with distance: at 3-8 km an 80 m noise cell
+      // is sub-pixel, so full contrast only aliased into brown blotches with
+      // black holes. Far towns average out to a soft even field instead.
+      float darkPocketRaw = smoothstep( 0.30, 0.72,
+                                        thNoise( vTerrWorld.xz * 0.012, 193.0 ).x );
+      float darkPocket = mix( darkPocketRaw, 0.62,
+                              smoothstep( 2500.0, 8000.0, terrDist ) );
       float coreGlow = clamp( nightUrban * nightGlow, 0.0, 1.0 );
       nightEmis += vec3( 1.0, 0.48, 0.12 )
-                 * ( pow( coreGlow, 1.10 ) * hazeAmp * darkPocket
+                 * ( pow( coreGlow, 1.10 ) * hazeAmp * darkPocket * areaGate
                      * ( 1.0 + cityBump * 0.45 ) * ( 1.0 - terrWaterW ) );
 
       // B) Sparse, very sharp 1-2 m plaza / courtyard / window pinpoints inside
@@ -91,6 +104,7 @@ export const DETAIL_SHEEN = /* glsl */`
       float plazaGate = smoothstep( 0.14, 0.34, nightUrban )
                       * smoothstep( 0.10, 0.26, nightGlow )
                       * ( 1.0 - smoothstep( 0.0, 0.55, roadMask ) )
+                      * ( 0.08 + 0.92 * streetPool )
                       * twNyquist( 30.0, pxL );
       if ( plazaGate > 0.002 ) {
         vec2 plCell = floor( vTerrWorld.xz * ( 1.0 / 30.0 ) );

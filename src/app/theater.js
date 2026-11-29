@@ -103,10 +103,14 @@ export class AppTheaterMethods {
         // so far towns have real parallax depth at night where the 3D houses
         // have already faded out (~800 m+) and each active building scatters
         // pinpoint window lights instead of a uniform glow disc.
+        // Lamps ride the baked street centrelines inside urban zones and window
+        // lights sit on in-town facades; the sky gets the town glow sources.
         this.world.terrain.setNightLightSources(
           osm?.urbanZones || null,
           buildingsBin?.records || osm?.buildings || null,
+          streets || null,
         );
+        this.world.terrain.bindNightSky(this.sky);
         this.world.roads.setCustomRoads(osm?.roads || null);
         // Feature 31/33/40: hand the H4 + valley arteries (with bridge tags)
         // to the traffic pools so head/tail-light streaks ride over viaducts.
