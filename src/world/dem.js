@@ -24,3 +24,4 @@ export {
 } from './dem/loaders.js';
 export { loadVipavaSurfaceMasks, _resetVipavaSurfaceMasksCache } from './dem/surface_masks.js';
 export { parseBuildingsBinary, loadVipavaBuildings, _resetVipavaBuildingsCache } from './dem/buildings_bin.js';
+export { parseFootprintsBinary, loadVipavaFootprints, _resetVipavaFootprintsCache } from './dem/footprints_bin.js';

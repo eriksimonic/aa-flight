@@ -1,0 +1,65 @@
+{
+  "bbox": {
+    "maxX": 27329.5,
+    "maxZ": 43094.3,
+    "minX": -39711.4,
+    "minZ": -34687.2
+  },
+  "buildingCount": 113984,
+  "fbldComparison": {
+    "Ajdovscina (0,0)": {
+      "fbld": 203,
+      "footprints": 246
+    },
+    "Nova Gorica (-18700,-7500)": {
+      "fbld": 905,
+      "footprints": 1490
+    }
+  },
+  "file": "vipava_footprints.bin",
+  "footprintsWithInnerRings": 661,
+  "format": "FPRT v1",
+  "innerRingsIgnored": 17837,
+  "maxVertices": 48,
+  "origin": {
+    "x": -40000.0,
+    "z": -35000.0
+  },
+  "perKind": {
+    "apartments": 3234,
+    "church": 250,
+    "industrial": 2525,
+    "other": 78080,
+    "shed": 28794,
+    "tall": 1101
+  },
+  "perRegion": {
+    "Grado": 2151,
+    "Idrija": 1723,
+    "Izola": 4261,
+    "Koper": 5074,
+    "Monfalcone+Ronchi": 11434,
+    "Piran+Portoroz": 4905,
+    "Postojna": 1993,
+    "Sezana+Divaca": 4779,
+    "Tolmin+MostNaSoci": 3396,
+    "Trieste": 20662,
+    "core": 53606
+  },
+  "perRoofCode": {
+    "0": 111848,
+    "1": 301,
+    "2": 1513,
+    "3": 158,
+    "4": 35,
+    "5": 40,
+    "6": 2,
+    "7": 87
+  },
+  "projection": "x=(lon-13.8869)*111412.84*cos(45.8878), z=-(lat-45.8878)*111132.92",
+  "selfIntersecting": 0,
+  "source": "OpenStreetMap (Geofabrik extracts: slovenia, nord-est)",
+  "tileCount": 2854,
+  "tileSizeM": 500.0,
+  "winding": "shoelace A=1/2*sum(x_i*z_{i+1}-x_{i+1}*z_i) > 0 (CCW in stored x/z)"
+}
