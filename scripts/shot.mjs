@@ -391,7 +391,11 @@ async function main() {
   const cdp = await connectPage(port);
   try {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    const nav = await cdp.send('Page.navigate', { url });
+    // nobridge: the page must not poll the shared MCP bridge (grab_view.mjs
+    // would otherwise capture this headless page instead of the user's tab).
+    const navUrl = new URL(url);
+    navUrl.searchParams.set('nobridge', '1');
+    const nav = await cdp.send('Page.navigate', { url: navUrl.toString() });
     if (nav.errorText) throw new Error(`navigate failed: ${nav.errorText}`);
     await waitReady(cdp);
     log('app ready');

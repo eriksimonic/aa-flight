@@ -1489,7 +1489,13 @@ export function attachMcpBridge(app, options = {}) {
   const bridge = new McpBridge(app, options);
   app.__mcpBridge = bridge;
   if (typeof window !== 'undefined') window.__falconMcp = bridge;
-  if (options.autoConnect !== false) bridge.start();
+  // Headless/automated pages (shot.mjs, workers' screenshot runs) keep the
+  // in-page API (window.__falconMcp.execute) but never poll the shared bridge:
+  // otherwise grab_view.mjs could capture a worker's page instead of the user's.
+  const automated = typeof navigator !== 'undefined' && navigator.webdriver === true;
+  const noBridge = typeof window !== 'undefined' && window.location
+    && /[?&]nobridge(=1)?(&|$)/.test(window.location.search || '');
+  if (options.autoConnect !== false && !automated && !noBridge) bridge.start();
   return bridge;
 }
 
