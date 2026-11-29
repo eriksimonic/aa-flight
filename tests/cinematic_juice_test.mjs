@@ -5,7 +5,7 @@
 // No WebGL, no DOM: every system must construct, update and degrade to a
 // passthrough without a renderer, exactly as it does on a dedicated server.
 import * as THREE from 'three';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { FlightJuiceSystem } from '../src/sim/juice.js';
@@ -22,6 +22,11 @@ function ok(cond, msg, detail = '') {
 }
 
 const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+// App is split: src/main.js holds the constructor/bootstrap, src/app/*.js holds the mixin methods.
+const readApp = () => {
+  const appDir = fileURLToPath(new URL('../src/app/', import.meta.url));
+  return [read('../src/main.js'), ...readdirSync(appDir).filter((f) => f.endsWith('.js')).sort().map((f) => read('../src/app/' + f))].join('\n');
+};
 
 function step(system, seconds, state, dt = 1 / 60) {
   let last = null;
@@ -500,7 +505,7 @@ function proj(id, type, x, y, z, vx, vy, vz) {
 {
   // main.js owns the browser bootstrap, so its contract is asserted statically
   // (it cannot be imported headlessly: it pulls CSS and builds a WebGL context).
-  const mainSrc = read('../src/main.js');
+  const mainSrc = readApp();
   ok(/const LAST_VIEW_KEY = 'falcon\.lastView\.v1'/.test(mainSrc),
     'last view persists under falcon.lastView.v1');
   ok(/\n  _saveLastView\(\) \{/.test(mainSrc), 'main defines _saveLastView()');
@@ -649,7 +654,7 @@ function proj(id, type, x, y, z, vx, vy, vz) {
 //    survive a page reload (falcon.settings.v1)
 // ---------------------------------------------------------------------------
 {
-  const mainSrc = read('../src/main.js');
+  const mainSrc = readApp();
   const menuSrc = read('../src/ui/menu.js');
 
   ok(/const SETTINGS_KEY = 'falcon\.settings\.v1'/.test(mainSrc),
@@ -804,7 +809,7 @@ function proj(id, type, x, y, z, vx, vy, vz) {
   }
 
   // main.js wiring (browser-only module, asserted statically).
-  const mainSrc = read('../src/main.js');
+  const mainSrc = readApp();
   ok(/const MAP_SPAWN_ALT_M = 5000 \* 0\.3048;/.test(mainSrc),
     'main defines MAP_SPAWN_ALT_M as 5,000 ft in metres');
   ok(/const MAP_SPAWN_SPEED_MS = 300 \* 0\.514444444;/.test(mainSrc),

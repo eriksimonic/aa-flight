@@ -10,7 +10,7 @@
 //     EffectComposer chain build in Node so the pass/target wiring (PERF-04)
 //     is asserted on live objects, not just on source text.
 import * as THREE from 'three';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -771,7 +771,10 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
     DAY_STRENGTH === 0.14 && NIGHT_STRENGTH === 0.19,
     'bloom contract constants are unchanged');
 
-  const main = read('../src/main.js');
+  // main.js is split into src/app/*.js mixins: assert over the whole App source.
+  const appDir = fileURLToPath(new URL('../src/app/', import.meta.url));
+  const main = [read('../src/main.js'),
+    ...readdirSync(appDir).filter((f) => f.endsWith('.js')).sort().map((f) => read('../src/app/' + f))].join('\n');
   ok(/this\._opticsScratch = \{/.test(main), 'main.js preallocates _opticsScratch once');
   for (const key of ['cockpitView', 'speedNorm', 'gLoad', 'afterburner', 'machPulse',
     'aglNorm', 'freeCam', 'night', 'sunScreenX', 'sunScreenY', 'sunFlare', 'sunColor']) {
@@ -806,7 +809,7 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(/1 - smoothstep\(15, 220, agl\)/.test(main),
     'low altitude ramps the ground-rush blur');
   ok(/this\.freeCam && this\.freeCam\.active/.test(main), 'Free Cam is detected for the lens');
-  ok(/import \{ clamp, smoothstep \} from '\.\/world\/noise\.js'/.test(main),
+  ok(/import \{ clamp, smoothstep \} from '\.\.?\/world\/noise\.js'/.test(main),
     'main.js imports smoothstep for the AGL ramp');
 
   // The sun handoff must land before the flight model integrates.
