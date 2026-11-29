@@ -43,6 +43,8 @@ const TOOL_NAMES = [
   'start_mission',
   'send_radio',
   'capture_screenshot',
+  'set_camera',
+  'wait_for_idle',
 ];
 
 export class BridgeError extends Error {
@@ -599,6 +601,10 @@ export class McpBridge {
         return this.sendRadio(args);
       case 'capture_screenshot':
         return this.captureScreenshot(args);
+      case 'set_camera':
+        return this.setCamera(args);
+      case 'wait_for_idle':
+        return this.waitForIdle(args);
       default:
         throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     }
@@ -931,7 +937,7 @@ export class McpBridge {
   }
 
   // ------------------------------------------------ set_environment
-  setEnvironment(args = {}) {
+  async setEnvironment(args = {}) {
     const applied = {};
     const unsupported = [];
     const has = (key) => Object.prototype.hasOwnProperty.call(args, key) && args[key] !== null && args[key] !== undefined;
@@ -964,20 +970,29 @@ export class McpBridge {
 
     if (has('theater')) {
       const key = String(args.theater).toLowerCase();
-      if (!THEATERS[key]) throw new BridgeError('INVALID_ARGUMENT', 'Unknown theater: ' + args.theater);
-      let ok = false;
-      if (this.app && this.app.sky && typeof this.app.sky.setTheater === 'function') {
-        this.app.sky.setTheater(key);
-        ok = true;
+      const hasSetTheater = !!this.app && typeof this.app.setTheater === 'function';
+      if (!THEATERS[key] && !(hasSetTheater && key === 'vipava')) {
+        throw new BridgeError('INVALID_ARGUMENT', 'Unknown theater: ' + args.theater);
       }
-      const terrain = this.app && this.app.world && this.app.world.terrain;
-      if (terrain && typeof terrain.setTheater === 'function') {
-        terrain.setTheater(key);
+      let ok = false;
+      if (hasSetTheater) {
+        await this.app.setTheater(key);
         ok = true;
+      } else {
+        if (this.app && this.app.sky && typeof this.app.sky.setTheater === 'function') {
+          this.app.sky.setTheater(key);
+          ok = true;
+        }
+        const terrain = this.app && this.app.world && this.app.world.terrain;
+        if (terrain && typeof terrain.setTheater === 'function') {
+          terrain.setTheater(key);
+          ok = true;
+        }
       }
       if (ok) {
         applied.theater = key;
-        attempt(() => this.app.ui.toast('THEATER · ' + THEATERS[key].label));
+        const label = THEATERS[key] ? THEATERS[key].label : key;
+        attempt(() => this.app.ui.toast('THEATER · ' + label));
       } else {
         unsupported.push('theater');
       }
@@ -1159,6 +1174,104 @@ export class McpBridge {
     };
   }
 
+  // ------------------------------------------------ set_camera
+  setCamera(args = {}) {
+    const has = (key) => Object.prototype.hasOwnProperty.call(args, key) && args[key] !== null && args[key] !== undefined;
+    const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const numArg = (key) => {
+      const v = numberOr(args[key], null);
+      if (has(key) && v === null) throw new BridgeError('INVALID_ARGUMENT', key + ' must be a number');
+      return v;
+    };
+
+    let x = numArg('x');
+    let z = numArg('z');
+    const hasPlace = has('place');
+    if (hasPlace) {
+      const want = fold(args.place).trim();
+      const places = (this.app && Array.isArray(this.app._vipavaPlaces)) ? this.app._vipavaPlaces : [];
+      const place = places.find((p) => p && fold(p.name).trim() === want);
+      if (!place) throw new BridgeError('INVALID_ARGUMENT', 'Unknown place: ' + args.place);
+      x = place.x + (x === null ? 0 : x);
+      z = place.z + (z === null ? 0 : z);
+    } else if (x === null || z === null) {
+      throw new BridgeError('INVALID_ARGUMENT', 'set_camera requires place, or both x and z');
+    }
+
+    const app = this.app;
+    if (!app || !app.ready) throw new BridgeError('UNAVAILABLE', 'Game is not ready');
+    if (!app.freeCam) throw new BridgeError('UNAVAILABLE', 'Free camera is not integrated (window.__falcon.freeCam)');
+
+    if (!app.freeCam.active) attempt(() => app.toggleFreeCam());
+    attempt(() => app.ui.showFreeCamBar(false));
+    attempt(() => app.hud.setVisible(false));
+
+    const ground = attempt(() => app.world.heightAt(x, z), null);
+    const agl = numArg('agl');
+    const heading = numArg('heading') ?? 0;
+    const pitch = numArg('pitch') ?? -20;
+    const fovArg = numArg('fov');
+    const y = has('y') ? numArg('y') : (ground === null ? 0 : ground) + (agl === null ? 300 : agl);
+
+    app.freeCam.teleport(x, y, z, -heading * DEG, pitch * DEG);
+
+    let fov = null;
+    if (fovArg !== null) {
+      fov = clamp(fovArg, 20, 100);
+      app.freeCam.fov = fov;
+      if (app.camera) {
+        app.camera.fov = fov;
+        attempt(() => app.camera.updateProjectionMatrix());
+      }
+    }
+
+    return { ok: true, x, y, z, ground, heading, pitch, fov };
+  }
+
+  // ------------------------------------------------ wait_for_idle
+  async waitForIdle(args = {}) {
+    if (typeof requestAnimationFrame !== 'function') return { idle: true, frames: 0, ms: 0 };
+    const timeoutMs = clamp(numberOr(args.timeoutMs, 20000), 500, 120000);
+    const settleFrames = clamp(Math.round(numberOr(args.settleFrames, 20)), 1, 600);
+    const app = this.app;
+    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const terrain = () => (app && app.world && app.world.terrain) || {};
+    const buildings = () => (app && app.world && app.world.buildings) || {};
+    const isBusy = () => {
+      const t = terrain();
+      const b = buildings();
+      return (t.pending?.length ?? 0) > 0 || (t._stale?.size ?? 0) > 0 || b._needsRebuild === true;
+    };
+
+    const start = now();
+    let frames = 0;
+    let settled = 0;
+    let idle = false;
+    while (true) {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      frames++;
+      if (isBusy()) {
+        settled = 0;
+      } else {
+        settled++;
+      }
+      if (settled >= settleFrames) {
+        idle = true;
+        break;
+      }
+      if (now() - start >= timeoutMs) break;
+    }
+
+    const t = terrain();
+    return {
+      idle,
+      ms: Math.round(now() - start),
+      frames,
+      pending: t.pending?.length ?? 0,
+      tiles: t.tiles?.size ?? 0,
+    };
+  }
+
   // ------------------------------------------------ capture_screenshot
   captureScreenshot(args = {}) {
     if (typeof document === 'undefined') {
@@ -1189,11 +1302,12 @@ export class McpBridge {
     if (!ctx) throw new BridgeError('UNAVAILABLE', 'Could not create a 2D capture context');
 
     attempt(() => ctx.drawImage(source, 0, 0, width, height));
-    const hud = document.getElementById('hud') || (app && app.hud && app.hud.canvas);
+    const includeHud = args.hud !== false;
+    const hud = includeHud && (document.getElementById('hud') || (app && app.hud && app.hud.canvas));
     if (hud && hud.width && hud.height) {
       attempt(() => ctx.drawImage(hud, 0, 0, width, height));
     }
-    const tactical = document.getElementById('tactical');
+    const tactical = includeHud && document.getElementById('tactical');
     if (tactical && tactical.width && tactical.height) {
       attempt(() => ctx.drawImage(tactical, 0, 0, width, height));
     }

@@ -27,6 +27,28 @@ EOF
 - Scope each Hermes task to a narrow set of files and require it to verify its own changes (e.g. relevant `node tests/...` suite + `npm run build`) before finishing.
 - After Hermes completes, inspect `git diff` and run full verification (`npm test && npm run build`) from the primary agent before reporting back.
 
+### 1b. Claude Code sessions — Haiku workers instead of Hermes
+
+When the primary agent is **Claude Code**, the implementation worker is a
+**Claude Haiku subagent** (`claude-haiku-5-5`, max-turns capped, 100k-token
+auto-compact window), not Hermes:
+
+```bash
+scripts/agents/haiku_task.sh /tmp/falcon-tasks/<task>.md [out.log] [max_turns]
+```
+
+A worker launched this way IS the worker — it edits files itself and must not
+try to delegate further. Keep each task small enough for 100k context (one
+module or one split at a time).
+
+### 1c. Visual verification
+
+`node scripts/shot.mjs --views scripts/shots/views_baseline.json --out /tmp/shots/<run>`
+renders fixed camera views in headless Chrome on the real GPU (see
+`scripts/shots/README.md`); `python3 scripts/img_diff.py A B --out DIFF` compares
+two runs. Measured noise floor between identical runs is ~0.04 mean; a refactor
+must stay pixel-equivalent (every view mean diff < 0.2, changed px < 0.2%).
+
 ## 2. Project Verification & Invariants
 
 - **Full test + build gate**: `npm test && npm run build` (must pass with 0 failures across all test suites and a clean Vite production bundle).

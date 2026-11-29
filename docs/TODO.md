@@ -1,0 +1,76 @@
+# Falcon Infinite — TODO
+
+Ordered. Do not start a phase until the previous one is green
+(`npm test && npm run build` + screenshot diff where noted).
+Implementation goes to Haiku workers (`scripts/agents/haiku_task.sh`, AGENTS.md §1b);
+the primary agent plans, reviews `git diff`, runs the gate and looks at shots.
+
+## Phase 0 — Tooling ✅ (2026-11-29)
+- [x] MCP bridge: `set_camera` (place / x,z / agl / heading / pitch / fov), `wait_for_idle`,
+      `capture_screenshot {hud:false}`, `set_environment {theater:'vipava'}`
+- [x] `scripts/shot.mjs` headless-Chrome (NVIDIA via ANGLE/Vulkan) view runner + `views_baseline.json` (11 views)
+- [x] `scripts/img_diff.py` (Pillow) — noise floor between identical runs ≈ 0.04 mean
+- [x] `scripts/agents/haiku_task.sh` worker launcher
+- [ ] Capture the full 11-view **pre-refactor baseline**:
+      `node scripts/shot.mjs --views scripts/shots/views_baseline.json --out /tmp/shots/baseline`
+      (keep it — every refactor step diffs against it; /tmp is wiped on reboot, re-capture from the
+      Phase-0 commit if needed)
+- [ ] Check the quality preset the user flies with vs. the headless default (the user's screenshots
+      show diagonal stripes that the headless "village_branik_low" shot does not) — add a `quality`
+      field to views / `set_environment` if they differ
+
+## Phase 1 — Refactor into small modules (pure moves, zero visual change)
+Rule per step: one file per worker, no behaviour change, tests + build green, all 11 views
+mean diff < 0.2 vs baseline. Target: no source file > ~800 lines.
+
+1. [ ] `src/world/terrainview.js` (4157) →
+   - `src/world/terrain/shaders/` — one module per GLSL chunk: `vertex.glsl.js` (DETAIL_VERTEX_*),
+     `fragment_pars.glsl.js` (108–492), `water.glsl.js` (493–775), `albedo/*.glsl.js`
+     (DETAIL_ALBEDO 776–1934 is itself ~1150 lines — split by its numbered passes: base/ortho,
+     fields, urban, roads/gravel, rivers, open-land splat, edits/chroma guard), `normal.glsl.js`,
+     `sheen.glsl.js`
+   - `terrain/palettes.js` (PALETTES, TERRAIN_DETAILS, vertexColor)
+   - `terrain/textures.js` (tier tables, *_META_URL, neutral*Texture, bounds helpers)
+   - `terrain/night_lights.js` (buildUrbanNightLights)
+   - `terrain/water_surface.js` (WaterSurface)
+   - `terrainview.js` keeps `TerrainView` only, re-exports the old public names
+   - ⚠ `tests/living_vipava_test.mjs` and other tests grep shader substrings — the assembled
+     shader strings must stay byte-identical
+2. [ ] `src/world/buildings.js` (2948) → materials (building/plinth/roof + GLSL), roof geometry,
+   procedural textures, LOD/streaming, destruction/craters, quays
+3. [ ] `src/main.js` (2959) → `app/boot.js`, `app/theater.js`, `app/freecam_mode.js`,
+   `app/settings_persist.js`, `app/flight_loop.js`, input bindings
+4. [ ] `scripts/bake_road_sdf.py` (2823) → `scripts/bake/` package: config/constants, OSM loading,
+   SDF raster, flatten, city/night bake, CLI
+5. [ ] Then, as needed: `cockpit.js`, `vfx.js`, `vegetation.js`, `f16.js`, `tactical.js`, `hud.js`,
+   `mcp_bridge.js`, `terrain_editor.js`, `bake_river_sdf.py`, `dem.js`, `settlements.js`
+
+## Phase 2 — Visual realism (each item: before/after shots from views_baseline + new views)
+Target: as photoreal as possible, cinematic, mostly low level; 8 GB GPU / WebGL2 budget.
+
+1. [ ] **Kill the global pattern artifacts** (cheapest, biggest win)
+   - diagonal stripe lattice over everything (field-row / vine-row pass not masked, or aliasing)
+   - cobblestone-like cellular pattern on meadows/forest floor (visible in `village_branik_low`)
+   - pale blotches on hillsides
+2. [ ] **Towns** — remove the pink tiled-roof grid stamped on the urban mask; urban ground =
+   ortho + asphalt/courtyard/garden mix driven by building + road SDF; better building
+   materials (wall/roof variation, real roof shapes per footprint, LiDAR heights later)
+3. [ ] **Roads** — near-black ribbons → real asphalt albedo / wear / verge blending
+4. [ ] **Imagery** — fetch Slovenian GURS DOF orthophoto (0.25–0.5 m) for the HD tier, Italian
+   AGEA/Regione FVG ortho for the west; cache in `theaters/.bake_cache/` (gitignored);
+   harmonize seams (existing `harmonize_vipava_ortho.py` / planned CIELAB pass)
+5. [ ] **Farmland** — per-parcel detail from OSM landuse + ortho: furrow direction per parcel,
+   crop-type colour, field edges/hedgerows, no global lattice
+6. [ ] **Trees** — no black-dot billboards at distance (lighting/alpha/LOD), canopy height
+   from ARSO LiDAR CHM (cached), species/colour variation, forest-edge transition
+7. [ ] **Night** — street-light networks along roads, warm/cool town mix, light pools on
+   ground, distant town glow, moonlit terrain readability (current: very dark ground,
+   bluish urban wash)
+8. [ ] **Volumetric clouds redesign** (`src/sim/clouds.js`) — user: "the design is bad";
+   evaluate a true raymarched volumetric layer (low-res + temporal upscale) vs current puffs
+
+## Backlog carried over from previous handoffs
+- [ ] 3D overpass/viaduct fixes (`roadnet.js`): 5.5 m clearance, deck fascia, abutment ramps
+- [ ] Progressive 2K→4K→8K road SDF streaming (guard `maxTextureSize >= 8192`)
+- [ ] 500×500 km 5×5 grid bake once centre tile is tuned
+- [ ] Shoreline foam, harbour boats; river/gorge water contact; canopy rain

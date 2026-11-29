@@ -1,0 +1,13 @@
+[
+  { "name": "town_ajdovscina_top", "place": "ajdovscina", "agl": 1400, "heading": 0, "pitch": -85 },
+  { "name": "town_ajdovscina_oblique", "place": "ajdovscina", "x": 0, "z": 1800, "agl": 450, "heading": 0, "pitch": -18 },
+  { "name": "village_branik_low", "place": "branik", "z": 1500, "agl": 250, "heading": 0, "pitch": -14 },
+  { "name": "farmland_valley_mid", "place": "crnice", "agl": 900, "heading": 270, "pitch": -30 },
+  { "name": "forest_trnovo_low", "x": -6000, "z": -9000, "agl": 200, "heading": 0, "pitch": -12 },
+  { "name": "karst_stanjel", "place": "stanjel", "agl": 600, "heading": 200, "pitch": -22 },
+  { "name": "valley_cinematic_high", "place": "vipava", "z": 6000, "agl": 2500, "heading": 300, "pitch": -10 },
+  { "name": "coast_trieste", "place": "trieste", "agl": 1200, "heading": 250, "pitch": -20 },
+  { "name": "night_ajdovscina", "place": "ajdovscina", "x": 0, "z": 1800, "agl": 450, "heading": 0, "pitch": -18, "hour": 22 },
+  { "name": "night_valley_high", "place": "vipava", "z": 6000, "agl": 2500, "heading": 300, "pitch": -10, "hour": 22.5 },
+  { "name": "clouds_scattered", "place": "vipava", "agl": 1500, "heading": 300, "pitch": 5, "weather": "scattered" }
+]

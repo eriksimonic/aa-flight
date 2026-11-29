@@ -385,6 +385,51 @@ function makeApp(overrides = {}) {
 }
 
 {
+  // ------------------------------------------------------- set_camera / wait_for_idle
+  let err = null;
+  const noCoords = new McpBridge(makeApp(), { autoConnect: false });
+  try {
+    await noCoords.execute('set_camera', {});
+  } catch (e) {
+    err = e;
+  }
+  ok(err && err.code === 'INVALID_ARGUMENT', 'set_camera without place or x/z rejected');
+  err = null;
+  try {
+    await noCoords.execute('set_camera', { x: 1 });
+  } catch (e) {
+    err = e;
+  }
+  ok(err && err.code === 'INVALID_ARGUMENT', 'set_camera with x only rejected');
+
+  const calls = [];
+  const fakeApp = {
+    ready: true,
+    mode: 'fly',
+    freeCam: {
+      active: true,
+      fov: 60,
+      teleport(x, y, z, yaw, pitch) {
+        calls.push([x, y, z, yaw, pitch]);
+      },
+    },
+    world: { heightAt: () => 100 },
+    ui: { showFreeCamBar() {} },
+    hud: { setVisible() {} },
+  };
+  const camBridge = new McpBridge(fakeApp, { autoConnect: false });
+  const cam = await camBridge.execute('set_camera', { x: 10, z: 20, heading: 90, agl: 300 });
+  ok(cam.ok === true, 'set_camera returns ok');
+  ok(calls.length === 1 && calls[0][0] === 10 && calls[0][2] === 20, 'set_camera teleports to x/z');
+  ok(calls.length === 1 && calls[0][1] === 400, 'set_camera uses ground + agl for height', String(calls[0] && calls[0][1]));
+  ok(calls.length === 1 && Math.abs(calls[0][3] + Math.PI / 2) < 1e-9, 'set_camera yaw = -heading (rad)', String(calls[0] && calls[0][3]));
+  ok(calls.length === 1 && Math.abs(calls[0][4] - (-20 * Math.PI / 180)) < 1e-9, 'set_camera default pitch is -20 deg');
+
+  const idle = await camBridge.execute('wait_for_idle', {});
+  ok(idle.idle === true && idle.frames === 0, 'wait_for_idle resolves idle in Node', JSON.stringify(idle));
+}
+
+{
   // ------------------------------------------------------- set_flight_state
   const app = makeApp();
   const bridge = new McpBridge(app, { autoConnect: false, telemetryMs: 0 });
@@ -784,10 +829,11 @@ try {
   // -------------------------------------------------------------- tools/list
   const list = await rpc('tools/list', {});
   const tools = list.result && list.result.tools;
-  ok(Array.isArray(tools) && tools.length === 8, 'tools/list returns 8 tools', String(tools && tools.length));
+  ok(Array.isArray(tools) && tools.length === 10, 'tools/list returns 10 tools', String(tools && tools.length));
   const expected = [
     'get_telemetry', 'set_flight_state', 'set_controls', 'combat_action',
     'set_environment', 'start_mission', 'send_radio', 'capture_screenshot',
+    'set_camera', 'wait_for_idle',
   ];
   ok(deepEqual(tools.map((t) => t.name).sort(), [...expected].sort()), 'tool names match the feature contract');
   for (const tool of tools) {

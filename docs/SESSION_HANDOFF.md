@@ -1,5 +1,66 @@
 # Session Handoff — Falcon Infinite
 
+## 2026-11-29 (evening) — Discovery, screenshot tooling, Haiku worker setup
+
+**Agent:** Claude Code (Opus 5.5) · **Base:** `448de96` · **Gate:** `npm test && npm run build` green
+**Plan of record:** [`docs/TODO.md`](TODO.md) — start at Phase 0's last unchecked item.
+
+### User direction (decisions already made — do not re-ask)
+- Look: **as photoreal as possible**, cinematic, mostly low-level flying, sometimes high.
+- Budget: whatever an **8 GB dedicated GPU** handles in WebGL2 (dev box: RTX 4070 Ti SUPER 16 GB).
+- New data sources (GURS ortho, ARSO LiDAR, Italian ortho …) are fine **if downloads are cached**
+  (`theaters/.bake_cache/`, gitignored).
+- **Refactor first:** split the multi-thousand-line files into small modules before any visual
+  work. Refactor + implementation are done by **Haiku workers** (AGENTS.md §1b), not Hermes.
+- Commits are OK when the gate is green.
+
+### Problems reported (with user screenshots)
+1. Towns: a **pink tiled-roof grid** is stamped over the whole urban mask; buildings are flat grey
+   boxes; roads are near-black ribbons.
+2. Farmland: blurry ortho + a **regular diagonal stripe lattice** over everything (fields, forest,
+   villages).
+3. Trees: canopies OK, could be better; distant trees read as **black dots**.
+4. Night landscape weak (headless shot confirms: very dark ground, bluish urban wash).
+5. **Volumetric clouds** design is bad.
+
+Discovery notes: all ground colour is one giant shader in `src/world/terrainview.js`
+(`DETAIL_ALBEDO` alone ≈ 1150 lines of GLSL) layering ortho, baked land-use
+(`vipava_landuse*.png`), road/river SDFs, `city_night` (R roof bump, G urban mask, B lights) and
+procedural passes (field parcels ~L951, open-land splat ~L1507, land-use classes ~L1664). The
+stripes are very likely the field/vine row passes; the pink grid the urban roof pass.
+The headless `village_branik_low` shot shows **no stripes** but a **cobblestone cellular
+pattern** on meadows — check which quality preset the user runs (TODO Phase 0).
+
+### Built this session (uncommitted until the commit below)
+| Path | What |
+|---|---|
+| `src/core/mcp_bridge.js`, `mcp/server.mjs` | New tools `set_camera` (place/x,z/y/agl/heading/pitch/fov; enters Free Cam, hides HUD), `wait_for_idle` (terrain pending/stale + building rebuild settled N frames), `capture_screenshot {hud:false}`, `set_environment {theater:'vipava'}` via `app.setTheater`. 10 tools total. |
+| `tests/mcp_test.mjs` | Updated tool list + headless checks for the new tools. |
+| `scripts/shot.mjs` | Headless Chrome (`--headless=new --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist` → real NVIDIA WebGL2) driven over raw CDP; reuses or starts Vite; batch `--views` or single-view flags; writes PNGs + `manifest.json`. ~4 s/view. |
+| `scripts/shots/views_baseline.json` | 11 fixed views: town top/oblique, Branik low, farmland, forest, karst, high cinematic, coast, 2× night, clouds. |
+| `scripts/img_diff.py` | Pillow-only per-image mean/max diff, %px>threshold, amplified diff PNGs. **Noise floor between identical runs: 0.04 mean.** |
+| `scripts/agents/haiku_task.sh` | Launch a Haiku worker: `claude -p --model claude-haiku-5-5 --max-turns N --autocompact 100000 --permission-mode acceptEdits --allowedTools <comma list>`. |
+| `AGENTS.md` | §1b Haiku workers for Claude Code sessions, §1c visual verification thresholds. |
+| `docs/TODO.md` | Phased plan: tooling → refactor (with concrete split plan) → realism. |
+
+### Lessons
+- Pass `--allowedTools` as **one comma-separated quoted string**; an unquoted space list gets
+  word-split and the worker hits permission prompts (it then silently does the work itself).
+- Workers read AGENTS.md and tried to delegate to Hermes — the launcher preamble now tells them
+  they *are* the worker.
+- Headless shots are deterministic enough (0.04 mean) to gate refactors by pixel diff.
+
+### Resume here
+```bash
+cd /home/erik/Desktop/falcon-infinite
+npm run dev &                                  # or let shot.mjs start it
+node scripts/shot.mjs --views scripts/shots/views_baseline.json --out /tmp/shots/baseline
+# then TODO.md Phase 1.1: split terrainview.js with Haiku workers, diff every step:
+python3 scripts/img_diff.py /tmp/shots/baseline /tmp/shots/<step> --out /tmp/shots/<step>_diff
+```
+
+---
+
 ## 2026-11-29 — Terrain Bake Overhaul, Offline OSM PBF Pipeline, Gravel Roads & 2D Inspector
 
 **Branch:** `main` → `origin/main`

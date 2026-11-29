@@ -170,7 +170,7 @@ const TOOLS = [
       properties: {
         weather: { type: 'string', enum: ['clear', 'few', 'scattered', 'overcast', 'storm'] },
         wind: { type: 'string', enum: ['auto', 'calm', 'breeze', 'windy', 'gale'] },
-        theater: { type: 'string', enum: ['temperate', 'desert'] },
+        theater: { type: 'string', enum: ['temperate', 'desert', 'vipava'] },
         hour: { type: 'number', minimum: 0, maximum: 24, description: 'Simulated local hour; 24 wraps to 0.' },
         timeScale: { type: 'number', enum: [1, 5, 20, 60, 300] },
         camera: { type: 'string', enum: ['cockpit', 'chase', 'wing', 'orbit', 'flyby'] },
@@ -219,6 +219,44 @@ const TOOLS = [
       type: 'object',
       properties: {
         maxWidth: { type: 'integer', minimum: 320, maximum: 3840, description: 'Optional downscale width in pixels.' },
+        hud: { type: 'boolean', default: true, description: 'Composite the HUD and tactical overlays (false = raw 3D scene).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'set_camera',
+    title: 'Set free camera',
+    description:
+      'Enter free camera (if needed), hide HUD, and place the camera at a world position (x/z metres, or a named ' +
+      'Vipava place plus optional x/z offsets). Height is y, or agl metres above ground (default 300). ' +
+      'heading is degrees clockwise from north, pitch degrees (negative looks down), fov 20..100.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number', description: 'World X in metres (absolute, or offset when place is given).' },
+        z: { type: 'number', description: 'World Z in metres (absolute, or offset when place is given).' },
+        place: { type: 'string', minLength: 1, maxLength: 64, description: 'Named place, e.g. Ajdovscina.' },
+        y: { type: 'number', description: 'Absolute camera height in metres.' },
+        agl: { type: 'number', minimum: 0, maximum: 20000, default: 300, description: 'Metres above ground when y is absent.' },
+        heading: { type: 'number', default: 0, description: 'Degrees clockwise from north.' },
+        pitch: { type: 'number', minimum: -89, maximum: 89, default: -20, description: 'Degrees; negative looks down.' },
+        fov: { type: 'number', minimum: 20, maximum: 100 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'wait_for_idle',
+    title: 'Wait for terrain idle',
+    description:
+      'Wait until terrain tiles and building meshes have finished streaming and stayed settled for settleFrames ' +
+      'animation frames, or until timeoutMs elapses. Returns idle, frames, ms, pending and tiles.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        timeoutMs: { type: 'integer', minimum: 500, maximum: 120000, default: 20000 },
+        settleFrames: { type: 'integer', minimum: 1, maximum: 600, default: 20 },
       },
       additionalProperties: false,
     },
@@ -726,7 +764,12 @@ class McpServer {
           throw err;
         }
       }
-      const timeout = name === 'capture_screenshot' ? this.bridge.screenshotTimeoutMs : this.bridge.resultTimeoutMs;
+      let timeout = name === 'capture_screenshot' ? this.bridge.screenshotTimeoutMs : this.bridge.resultTimeoutMs;
+      if (name === 'wait_for_idle') {
+        timeout = (Number(input && input.timeoutMs) || 20000) + 5000;
+      } else if (name === 'set_environment' && input && input.theater !== undefined) {
+        timeout = Math.max(timeout, 60000);
+      }
       const payload = await this.bridge.dispatch(name, input, timeout);
       return toolResult(name, payload);
     } catch (err) {
