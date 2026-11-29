@@ -1,0 +1,6 @@
+[
+  { "name": "roads_far_user", "x": -19938, "z": -8195.5, "y": 2435.4, "heading": 98.2, "pitch": -50, "fov": 60, "hour": 15.97, "weather": "few", "quality": "high" },
+  { "name": "roads_far_mid", "x": -19938, "z": -8195.5, "y": 1100, "heading": 98.2, "pitch": -35, "fov": 60, "hour": 15.97, "weather": "few", "quality": "high" },
+  { "name": "roads_far_sveta_gora", "x": -19737, "z": -13064.7, "y": 1464.4, "heading": 136.7, "pitch": -29.6, "fov": 60, "hour": 15.97, "weather": "few", "quality": "high" },
+  { "name": "roads_far_valley_high", "place": "ajdovscina", "z": 3000, "agl": 3000, "heading": 300, "pitch": -25, "hour": 15.0, "weather": "few", "quality": "high" }
+]
