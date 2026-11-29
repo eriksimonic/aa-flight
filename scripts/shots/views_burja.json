@@ -1,0 +1,6 @@
+[
+  {"name": "burja_ajdovscina_rim", "x": 0, "z": 2500, "y": 450, "heading": 355, "pitch": 9, "fov": 66, "hour": 11.0, "weather": "few", "wind": "burja", "quality": "high"},
+  {"name": "burja_podnanos_nanos", "x": 3500, "z": 8000, "y": 450, "heading": 110, "pitch": 7, "fov": 66, "hour": 11.0, "weather": "few", "wind": "burja", "quality": "high"},
+  {"name": "burja_above_rim", "x": -6000, "z": 6000, "y": 2600, "heading": 30, "pitch": -12, "fov": 66, "hour": 11.0, "weather": "few", "wind": "burja", "quality": "high"},
+  {"name": "burja_moist_rim", "x": 0, "z": 2500, "y": 450, "heading": 355, "pitch": 9, "fov": 66, "hour": 11.0, "weather": "overcast", "wind": "burja", "quality": "high"}
+]

@@ -38,6 +38,7 @@ const QUALITY_MARCH = {
 const _tmp = new THREE.Vector3();
 const _wind = { x: 0, y: 0, z: 0 };
 const _oro = [0, 0];
+const _cap = [0, 0];
 const fract = (x) => x - Math.floor(x);
 const _groundAlbedo = new THREE.Color(0.10, 0.10, 0.09);
 
@@ -67,6 +68,9 @@ export class CloudSystem {
     this._windLo = null;
     this._windHi = null;
     this.oro = new Orography();
+    // Burja cap cloud: strength eases in/out with the wind preset.
+    this._cap = 0;
+    this._capFlow = 0;
     // Look-dev multipliers (1 = shipped look).
     this.tune = { densMul: 1, ambient: 1, ms: 1, detail: 1, erode: 1 };
 
@@ -110,6 +114,12 @@ export class CloudSystem {
       uSkyZenith: { value: new THREE.Color(0.2, 0.4, 0.7) },
       uLife: { value: 0 },
       uDensMul: { value: 1 },
+      uCap: { value: 0 },
+      uCapLo: { value: 0 },
+      uCapHi: { value: 0 },
+      uCapFlow: { value: 0 },
+      uCapDir: { value: new THREE.Vector2(1, 0) },
+      uShellTop: { value: 3000 },
       uLifeAmp: { value: 1 },
       uRise: { value: 0 },
       uRiseDetail: { value: 0 },
@@ -123,6 +133,7 @@ export class CloudSystem {
       uOroConv: { value: 0 },
       uOroConvMean: { value: 0 },
       uOroLift: { value: 0 },
+      uOroLiftUp: { value: 0 },
     };
 
     // Near-camera overlay (rain + wind streaks), drawn after the cloud
@@ -234,7 +245,10 @@ export class CloudSystem {
     // Clouds spend part of their life small or gone, so a cumulus field needs
     // more potential area than its mean sky fraction.
     const lifeComp = 1 + 0.45 * clamp(c.lifeAmp, 0, 1) * L.cumulus;
-    L.thresh = coverageThreshold(this.map.cdf, clamp(c.coverage * 1.2 * lifeComp, 0, 0.995));
+    // Burja is a cold, dry downslope wind: the free cumulus field mostly
+    // clears (only the cap on the rim survives).
+    const dry = 1 - 0.97 * (this._cap || 0);
+    L.thresh = coverageThreshold(this.map.cdf, clamp(c.coverage * 1.2 * lifeComp * dry, 0, 0.995));
     L.soft = 0.12 + deck * 0.22;
     L.boost = 0.85 + deck * 0.35 + L.storm * 0.35;
     L.period = c.spacing * 14;
@@ -263,7 +277,7 @@ export class CloudSystem {
       + (sampleWeather(this.map, u * 0.23 + 0.37, v * 0.23 + 0.71, 2) - 0.5) * 0.18;
     const o = this.oro.sample(x, z, _oro);
     const U = this.uniforms;
-    r += o[0] * U.uOroConv.value + o[1] * U.uOroLift.value;
+    r += o[0] * U.uOroConv.value + o[1] * (o[1] > 0 ? U.uOroLiftUp.value : U.uOroLift.value);
     const ph = fract(this._life + sampleWeather(this.map, u, v, 3) * 2);
     const amp = L.lifeAmp ?? 0;
     let env = smoothstep(0, 0.35, ph) * (1 - smoothstep(0.6, 1, ph));
@@ -292,8 +306,21 @@ export class CloudSystem {
   getCloudDensity(pos, weather) {
     if (!pos) return 0;
     const st = weather && weather.state ? weather.state : null;
-    if (!st || (st.coverage ?? 0) <= 0.02) return 0;
-    return this._cpuDensity(pos.x || 0, pos.y || 0, pos.z || 0);
+    if (!st) return 0;
+    const cap = this._capCpu(pos.x || 0, pos.y || 0, pos.z || 0);
+    if ((st.coverage ?? 0) <= 0.02) return cap;
+    return Math.max(cap, this._cpuDensity(pos.x || 0, pos.y || 0, pos.z || 0));
+  }
+
+  // CPU twin of the cap cloud's vertical profile (no noise).
+  _capCpu(x, y, z) {
+    if (!(this._cap > 0.002) || !this.oro.cap) return 0;
+    const c = this.oro.sampleCap(x, z, _cap);
+    const thick = c[1] - c[0];
+    if (thick <= 20 || y < c[0] || y > c[1]) return 0;
+    const h = (y - c[0]) / thick;
+    const prof = smoothstep(0, 0.15, h) * (1 - smoothstep(0.6, 1, h));
+    return clamp(prof * smoothstep(20, 280, thick) * this._cap * 1.2, 0, 1);
   }
 
   /** Approximate transmittance from `pos` toward direction `dir` (unit). */
@@ -319,6 +346,7 @@ export class CloudSystem {
     if (camera?.position) (this._camPos || (this._camPos = new THREE.Vector3())).copy(camera.position);
     const L = this._layerFromWeather(st, weather, dt);
     this._updateMotion(dt, camera, weather, L);
+    this._updateCap(dt, weather, L);
     this._updateOrography(camera, sky, L);
 
     const u = this.uniforms;
@@ -333,6 +361,11 @@ export class CloudSystem {
     u.uScudBottom.value = L.scudBottom;
     u.uScudThick.value = L.scudThick;
     u.uShellBottom.value = L.scud > 0.001 ? Math.min(L.bottom, L.scudBottom) : L.bottom;
+    u.uShellTop.value = L.bottom + L.thick;
+    if (u.uCap.value > 0.001 && this.oro.capArea > 0) {
+      u.uShellBottom.value = Math.min(u.uShellBottom.value, this.oro.capLo);
+      u.uShellTop.value = Math.max(u.uShellTop.value, this.oro.capHi);
+    }
     u.uSigma.value = L.sigma;
     u.uWeatherScale.value = 1 / L.period;
     u.uShapeScale.value = 1 / L.shapePeriod;
@@ -355,7 +388,7 @@ export class CloudSystem {
 
     const live = !!(this.pass && this.pass.live);
     this._routeOverlay(live);
-    const visible = st.coverage > 0.015;
+    const visible = st.coverage > 0.015 || this.uniforms.uCap.value > 0.001;
     if (this.pass) this.pass.active = visible;
 
     if (camera && camera.position && sky && sky.sunDir) {
@@ -443,6 +476,32 @@ export class CloudSystem {
     u.uRiseDetail.value = this._riseDetail;
   }
 
+  /**
+   * Burja cap cloud: the NE katabatic flow rides up over the Trnovski gozd /
+   * Nanos rim and the air above its condensation level sits on the crest as
+   * a cloud wall, spilling a few hundred metres down the lee slope before it
+   * evaporates; the valley below stays clear. Moister air (more cloud in the
+   * preset) lowers the condensation level and deepens the cap.
+   */
+  _updateCap(dt, weather, L) {
+    const u = this.uniforms;
+    const st = weather.state;
+    const want = weather.windPresetName === 'burja' ? 1 : 0;
+    this._cap += (want - this._cap) * (1 - Math.exp(-dt / 6));
+    if (this._cap < 0.002) this._cap = want ? this._cap : 0;
+    const hum = clamp(this.clim?.coverage ?? 0.2, 0, 1);
+    this.oro.cap = this._cap > 0.002 ? { lcl: 1180 - 260 * hum, depth: 380 + 260 * hum } : null;
+    u.uCap.value = this._cap * (this.oro.capArea > 0 ? 1 : 0);
+    u.uCapLo.value = this.oro.capLo;
+    u.uCapHi.value = this.oro.capHi;
+    // Air streams through the stationary cloud at the (gusty) crest wind.
+    const wx = st.windX, wz = st.windZ;
+    const spd = Math.hypot(wx, wz);
+    if (spd > 0.1) u.uCapDir.value.set(wx / spd, wz / spd);
+    this._capFlow = (this._capFlow + spd * 1.3 * dt) % 3200;
+    u.uCapFlow.value = this._capFlow;
+  }
+
   _updateOrography(camera, sky, L) {
     const u = this.uniforms;
     const o = this.oro;
@@ -454,10 +513,14 @@ export class CloudSystem {
     // early afternoon, none at night or under a solid deck.
     const sunY = sky?.sunDir ? sky.sunDir.y : 0.5;
     const heat = smoothstep(0.08, 0.55, sunY);
-    u.uOroConv.value = 0.22 * L.conv * heat;
+    // In burja the cap cloud is the windward cloud; no thermals in the cold
+    // dry flow either. The lee subsidence (clearing) stays.
+    const noCap = 1 - (this._cap || 0);
+    u.uOroConv.value = 0.22 * L.conv * heat * noCap;
     u.uOroConvMean.value = o.convMean;
     // Forced lift works day and night, on cumulus and decks alike.
     u.uOroLift.value = 0.28;
+    u.uOroLiftUp.value = 0.28 * noCap;
   }
 
   _updateLighting(sky, L) {

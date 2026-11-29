@@ -55,11 +55,16 @@ const COMMON = /* glsl */`
   // uShear = accumulated drift of the top relative to the base (wind shear).
   uniform float uLife, uLifeAmp, uRise, uRiseDetail;
   uniform float uDensMul;   // density contrast: crisp cumulus boundaries
+  // Burja cap cloud (top/base in uOro .b/.a): strength, altitude range, flow
+  // direction (unit xz) and distance the air has streamed (wrapped 3200 m).
+  uniform float uCap, uCapLo, uCapHi, uCapFlow;
+  uniform vec2 uCapDir;
+  uniform float uShellTop;  // max(main top, cap top)
   uniform vec2 uLean, uShear;
   // Ground-fixed orographic forcing (clouds/orography.js).
   uniform sampler2D uOro;
   uniform vec2 uOroOrigin;
-  uniform float uOroSize, uOroN, uOroOn, uOroConv, uOroConvMean, uOroLift;
+  uniform float uOroSize, uOroN, uOroOn, uOroConv, uOroConvMean, uOroLift, uOroLiftUp;
 
   const float RE = 6360000.0;
   const float PI = 3.14159265;
@@ -114,7 +119,7 @@ const COMMON = /* glsl */`
     // The drifting field meets the fixed terrain: sunlit high ground triggers
     // cumulus, windward slopes lift (more cloud), lee slopes sink (less).
     vec2 o = oro(xz);
-    r += o.x * uOroConv + o.y * uOroLift;
+    r += o.x * uOroConv + o.y * (o.y > 0.0 ? uOroLiftUp : uOroLift);
     // Lifecycle: every cloud is born small, grows taller, matures, then
     // evaporates into wisps; its phase comes from the map so neighbours are
     // at different stages and total cover stays steady.
@@ -168,7 +173,62 @@ const COMMON = /* glsl */`
     return max(remap(dens, dF * 0.85, 1.0, 0.0, 1.0), 0.0) * 0.45;
   }
 
+  // Orographic cap cloud (burja): stationary on the crest, the air streams
+  // through it at wind speed, so the noise flows along uCapDir and is
+  // stretched along the flow (streaky, torn lee edge).
+  float capDensity(vec3 p, float alt, bool cheap, out float hl) {
+    hl = 0.5;
+    if (uOroOn < 0.5) return 0.0;
+    vec2 g = (p.xz - uOroOrigin) / uOroSize;
+    vec2 f = g * uOroN - 0.5;
+    float e = min(min(f.x, f.y), min(uOroN - 1.0 - f.x, uOroN - 1.0 - f.y));
+    if (e <= 0.0) return 0.0;
+    vec4 o = texture(uOro, g);
+    float base = o.a * 4000.0;
+    float top = base + (o.b * 4000.0 - base) * clamp(e / 8.0, 0.0, 1.0);
+    float thick = top - base;
+    if (thick <= 20.0 || alt < base || alt > top) return 0.0;
+    float h = (alt - base) / thick;
+    hl = 0.25 + 0.75 * h;
+    // Flat, smooth-topped layer (not cumulus domes): full until near the top.
+    float prof = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.75, 1.0, h));
+    float dim = prof * smoothstep(20.0, 280.0, thick) * uCap;
+    if (dim <= 0.0) return 0.0;
+    float along = dot(p.xz, uCapDir) - uCapFlow;
+    float crs = dot(p.xz, vec2(-uCapDir.y, uCapDir.x));
+    vec4 s = texture(uShape, vec3(along / 3200.0, alt / 1100.0, crs / 1400.0));
+    float lowFbm = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
+    float n = remap(s.r, lowFbm - 1.0, 1.0, 0.0, 1.0);
+    // Low-contrast noise: a cap is a smooth sheet with streaks, so the
+    // envelope (dim) dominates and the noise only modulates it.
+    n = mix(0.55, n, 0.55);
+    float dens = clamp(remap(n, 1.0 - dim * 1.25, 1.0, 0.0, 1.0), 0.0, 1.0);
+    if (dens <= 0.0) return 0.0;
+    float k = uDensMul * 0.55;
+    if (cheap) return dens * k;
+    vec3 d = texture(uDetail, vec3(along / 320.0, alt / 200.0, crs / 240.0)).rgb;
+    float dF = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
+    dens = remap(dens, dF * 0.35, 1.0, 0.0, 1.0);
+    return max(dens, 0.0) * k;
+  }
+
+  float mainDensity(vec3 p, bool cheap, out float hLocal);
+
   float density(vec3 p, bool cheap, out float hLocal) {
+    float d = mainDensity(p, cheap, hLocal);
+    if (uCap > 0.001) {
+      float alt = altitude(p);
+      if (alt > uCapLo && alt < uCapHi) {
+        float hc;
+        float c = capDensity(p, alt, cheap, hc);
+        if (c > d) hLocal = hc;
+        d = max(d, c);
+      }
+    }
+    return d;
+  }
+
+  float mainDensity(vec3 p, bool cheap, out float hLocal) {
     hLocal = 0.0;
     float alt = altitude(p);
     if (alt < uBottom) {
@@ -311,7 +371,7 @@ export const MARCH_FRAG = /* glsl */`
     }
 
     float hc = uCamPos.y;
-    float top = uBottom + uThick;
+    float top = uShellTop;
     vec2 inner = shell(ro, rd, uShellBottom);
     vec2 outer = shell(ro, rd, top);
     float t0, t1;
@@ -449,7 +509,7 @@ export const COMPOSITE_FRAG = /* glsl */`
     if (uLightDir.y < 0.04) return 1.0;
     float altP = P.y;
     float tA = max(0.0, (uShellBottom - altP) / uLightDir.y);
-    float tB = (uBottom + uThick - altP) / uLightDir.y;
+    float tB = (uShellTop - altP) / uLightDir.y;
     if (tB <= 0.0) return 1.0;
     float ds = (tB - tA) / 8.0;
     float od = 0.0;

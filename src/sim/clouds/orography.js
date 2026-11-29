@@ -8,7 +8,12 @@
 //       grows / forms on the windward side), wind blowing down it sinks and
 //       warms the air (cloud dissolves in the lee). Smeared downstream, since
 //       the sinking air keeps eroding clouds well past the foot of the slope.
-//   B = smoothed terrain height / 3000 m (for cap clouds later).
+//   B, A = top / base (m / 4000) of an orographic CAP CLOUD (burja): the
+//       flow rides up the windward slope, the part above its condensation
+//       level becomes cloud sitting on the crest, then the air plunges down
+//       the lee slope, the cloud tumbles a few hundred metres down with it and
+//       evaporates as the sinking air warms. top < base = no cloud (kept
+//       unclamped so bilinear filtering fades the edges smoothly).
 //
 // Heights are sampled incrementally (a slice per frame) into a back buffer and
 // swapped in when complete, so re-centring never hitches. The lift field is
@@ -50,6 +55,13 @@ export class Orography {
     // Mean of the convective trigger over the window: subtracted, so thermals
     // move cumulus from the valley onto the high ground rather than add more.
     this.convMean = 0;
+    // Cap cloud parameters (set by CloudSystem): condensation level and the
+    // depth of the flowing layer above the terrain. null = no cap.
+    this.cap = null;
+    this._capKey = '';
+    this.capLo = 0;   // lowest cap base / highest cap top in the window
+    this.capHi = 0;
+    this.capArea = 0; // fraction of texels with cap cloud
   }
 
   setHeightFn(fn) { this.heightFn = fn; }
@@ -81,6 +93,7 @@ export class Orography {
       }
       if (b.i >= ORO_N * ORO_N) {
         this.heights = blur(blur(b.raw));
+        this.heightsCap = blur(b.raw); // sharper crest for the cap cloud
         this.origin.x = b.ox;
         this.origin.z = b.oz;
         this._back = null;
@@ -89,9 +102,14 @@ export class Orography {
       }
     }
     if (!this.ready) return;
-    // Rebuild the lift field when the wind turns >~6 deg or changes >1.5 m/s.
-    const dw = Math.hypot(windX - this._wind.x, windZ - this._wind.z);
-    if (!(dw < 1.5)) {
+    // Rebuild when the wind turns > ~5 deg or its speed changes > 20 %, or
+    // the cap parameters move (burja gusts must not rebuild every frame).
+    const sp = Math.hypot(windX, windZ), sp0 = Math.hypot(this._wind.x, this._wind.z);
+    const turn = Math.abs(Math.atan2(windX * this._wind.z - windZ * this._wind.x,
+      windX * this._wind.x + windZ * this._wind.z));
+    const capKey = this.cap ? `${Math.round(this.cap.lcl / 25)}|${Math.round(this.cap.depth / 25)}` : '';
+    if (!(turn < 0.09) || Math.abs(sp - sp0) > Math.max(1.5, sp0 * 0.2) || capKey !== this._capKey) {
+      this._capKey = capKey;
       this._wind.x = windX;
       this._wind.z = windZ;
       this._buildFields(windX, windZ);
@@ -138,10 +156,97 @@ export class Orography {
       const lift = Math.max(-1, Math.min(1, smear[i] / 1.2)); // +-1.2 m/s = full
       this.data[i * 4] = Math.round(conv * 255);
       this.data[i * 4 + 1] = Math.round((0.5 + 0.5 * lift) * 255);
-      this.data[i * 4 + 2] = Math.round(clamp01(h / 3000) * 255);
     }
     this.convMean = convSum / (n * n);
+    this._buildCap(ux, uz);
     this.tex.needsUpdate = true;
+  }
+
+  /**
+   * Cap cloud: sweep the grid downwind, carrying along each streamline
+   *   S    = height of the flowing air surface (hugs the terrain, lags a
+   *          little on steep lee slopes so the cloud spills past the crest),
+   *   Smax = the highest that air has been lifted recently.
+   * base = condensation level on the windward side / crest; in the lee it
+   *        drops into the slope (hidden by the terrain), so the cloud hugs
+   *        the escarpment face like a waterfall instead of floating over it
+   *        (the 1 km grid cannot resolve the face itself).
+   * top  = S + depth (1 - drop / spill): the tongue thins from the top and
+   *        dies ~spill (450-550 m) below the crest as the sinking air warms.
+   */
+  _buildCap(ux, uz) {
+    const n = ORO_N, d = this.data;
+    const none = () => {
+      for (let i = 0; i < n * n; i++) { d[i * 4 + 2] = 0; d[i * 4 + 3] = 255; }
+      this.capLo = 0; this.capHi = 0; this.capArea = 0;
+    };
+    const c = this.cap;
+    if (!c || !this.heightsCap || Math.hypot(ux, uz) < 0.5) { none(); return; }
+    const H = this.heightsCap;
+    const S = new Float32Array(n * n), M = new Float32Array(n * n);
+    const order = Array.from({ length: n * n }, (_, i) => i);
+    const proj = (i) => (i % n) * ux + ((i / n) | 0) * uz;
+    order.sort((a, b) => proj(a) - proj(b));
+    const done = new Uint8Array(n * n);
+    const LAG = 260;   // m the flow may sink per km before re-attaching
+    const FORGET = 70; // m per km: old lifting is mixed away
+    const bil = (A, fx, fz) => {
+      const x0 = Math.floor(fx), z0 = Math.floor(fz);
+      let s = 0, w = 0;
+      for (let k = 0; k < 4; k++) {
+        const x = x0 + (k & 1), z = z0 + (k >> 1);
+        if (x < 0 || z < 0 || x >= n || z >= n || !done[z * n + x]) continue;
+        const wk = (1 - Math.abs(fx - x)) * (1 - Math.abs(fz - z));
+        s += A[z * n + x] * wk; w += wk;
+      }
+      return w > 1e-4 ? s / w : NaN;
+    };
+    let lo = Infinity, hi = 0, area = 0;
+    for (const i of order) {
+      const x = i % n, z = (i / n) | 0;
+      const h = H[i];
+      const sUp = bil(S, x - ux, z - uz);
+      const mUp = bil(M, x - ux, z - uz);
+      const s = Number.isFinite(sUp) ? Math.max(h, sUp - LAG) : h;
+      const m = Number.isFinite(mUp) ? Math.max(s, mUp - FORGET) : s;
+      S[i] = s; M[i] = m; done[i] = 1;
+      const drop = m - s;
+      const spill = 300 + 0.4 * c.depth;
+      const top = s + c.depth * (1 - drop / spill);
+      const lee = Math.min(1, drop / 120);
+      const base = Math.max(h + 15 - 135 * lee, c.lcl - 1.1 * drop);
+      d[i * 4 + 2] = Math.round(clamp01(top / 4000) * 255);
+      d[i * 4 + 3] = Math.round(clamp01(base / 4000) * 255);
+      if (top - base > 40) {
+        area++;
+        lo = Math.min(lo, base);
+        hi = Math.max(hi, top);
+      }
+    }
+    this.capLo = area ? lo : 0;
+    this.capHi = area ? hi : 0;
+    this.capArea = area / (n * n);
+  }
+
+  /** CPU twin of the cap lookup: [base, top] (m) at world xz; top<=base = none. */
+  sampleCap(x, z, out = [0, 0]) {
+    out[0] = 1; out[1] = 0;
+    if (!this.ready || !this.cap) return out;
+    const fx = (x - this.origin.x) / ORO_CELL - 0.5;
+    const fz = (z - this.origin.z) / ORO_CELL - 0.5;
+    const n = ORO_N;
+    if (fx < 0 || fz < 0 || fx > n - 1 || fz > n - 1) return out;
+    const xi = Math.min(n - 2, fx | 0), zi = Math.min(n - 2, fz | 0);
+    const tx = fx - xi, tz = fz - zi, dd = this.data;
+    const ch = (c) => {
+      const a = dd[(zi * n + xi) * 4 + c], b = dd[(zi * n + xi + 1) * 4 + c];
+      const e = dd[((zi + 1) * n + xi) * 4 + c], f = dd[((zi + 1) * n + xi + 1) * 4 + c];
+      return ((a + (b - a) * tx) + ((e + (f - e) * tx) - (a + (b - a) * tx)) * tz) / 255 * 4000;
+    };
+    const fade = edgeFade(fx, fz);
+    out[0] = ch(3);
+    out[1] = out[0] + (ch(2) - out[0]) * fade;
+    return out;
   }
 
   /** CPU twin of the shader lookup: [conv - mean, lift -1..1] at world xz. */

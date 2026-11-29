@@ -337,6 +337,7 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
     try {
       const env = { hour: v.hour ?? 13, weather: v.weather ?? 'clear' };
       if (quality !== null) env.quality = quality;
+      if (v.wind) env.wind = v.wind;
       await call('set_environment', env);
       let camera;
       if (v.flight) {
