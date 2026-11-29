@@ -1,0 +1,7 @@
+[
+  { "name": "town_ng_oblique", "place": "nova gorica", "z": 600, "agl": 260, "heading": 340, "pitch": -32, "hour": 15.0, "weather": "few", "quality": "high" },
+  { "name": "town_ng_top", "place": "nova gorica", "agl": 600, "heading": 0, "pitch": -80, "hour": 13.0, "weather": "clear", "quality": "high" },
+  { "name": "town_ng_street", "place": "nova gorica", "x": 150, "z": 250, "agl": 45, "heading": 20, "pitch": -10, "hour": 15.0, "weather": "few", "quality": "high" },
+  { "name": "town_ajd_oblique", "place": "ajdovscina", "z": 700, "agl": 280, "heading": 350, "pitch": -30, "hour": 15.0, "weather": "few", "quality": "high" },
+  { "name": "town_trieste_oblique", "place": "trieste", "x": 900, "agl": 350, "heading": 250, "pitch": -25, "hour": 15.0, "weather": "few", "quality": "high" }
+]
