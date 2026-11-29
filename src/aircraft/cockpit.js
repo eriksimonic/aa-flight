@@ -549,16 +549,16 @@ export function createCockpit() {
   }
 
   // ---- WAR HUD ------------------------------------------------------------
-  // Combiner 0.210 × 0.230 × 0.006 at (0, 1.175, −3.150), rot.x 0.14: tall
-  // two-post WAR HUD frame on the deck, centred on the (raised) design eye.
+  // Combiner 0.240 × 0.260 × 0.006 at (0, 1.24, −3.150), rot.x 0.14: tall
+  // two-post WAR HUD frame on the deck; ~20° wide from the design eye.
   const hud = new THREE.Group();
   hud.name = 'hud';
-  hud.position.set(0, 1.175, -3.150);
+  hud.position.set(0, 1.24, -3.150);
   hud.rotation.x = 0.14;
   group.add(hud);
   {
-    const hw = 0.105;
-    const hh = 0.115;
+    const hw = 0.120;
+    const hh = 0.130;
     const r = 0.014;
     const shape = new THREE.Shape();
     shape.moveTo(-hw + r, -hh);
@@ -591,18 +591,20 @@ export function createCockpit() {
     const bStrut = new GeoBatch(matAnod);
     for (const side of [-1, 1]) {
       // slim posts from the deck up past the combiner, slightly toed in
-      bStrut.cyl(0.0065, 0.0075, 0.270, 8, side * 0.122, -0.005, -0.004, 0, 0, side * 0.03);
-      // feet on the deck
-      bStrut.box(0.026, 0.012, 0.034, side * 0.124, -0.1355, -0.004);
+      bStrut.cyl(0.0065, 0.0075, 0.360, 8, side * 0.137, -0.035, -0.004, 0, 0, side * 0.03);
+      // feet on the HUD body
+      bStrut.box(0.026, 0.012, 0.034, side * 0.139, -0.2085, -0.004);
+      // slim clamp blocks holding the combiner edges to the posts
+      for (const y of [-0.105, 0.105]) bStrut.box(0.020, 0.016, 0.012, side * 0.128, y, -0.003);
     }
-    // top bow joining the posts, bottom rail of the combiner
-    bStrut.cyl(0.0060, 0.0060, 0.250, 8, 0, 0.129, -0.004, 0, 0, Math.PI / 2);
-    // slim clamp blocks holding the combiner edges to the posts
-    for (const side of [-1, 1]) {
-      for (const y of [-0.095, 0.095]) bStrut.box(0.018, 0.016, 0.012, side * 0.113, y, -0.003);
-    }
+    // top bow joining the posts
+    bStrut.cyl(0.0060, 0.0060, 0.280, 8, 0, 0.144, -0.004, 0, 0, Math.PI / 2);
     bStrut.build(hud, 'hudFrame');
   }
+  // HUD body: the dark optics housing standing on the deck under the raised
+  // combiner (the ICP sits in front of it, as in the real jet).
+  bAnod.box(0.250, 0.085, 0.170, 0, 1.085, -3.215, 0.10, 0, 0);
+  bAnod.box(0.200, 0.020, 0.120, 0, 1.135, -3.205, 0.10, 0, 0);
   // collimator base + optical lens dish set into the glare shield
   {
     bAnod.box(0.16, 0.05, 0.16, 0, 0.992, -3.200);
@@ -612,10 +614,10 @@ export function createCockpit() {
     });
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.026, 20), lensMat);
     lens.name = 'hudLens';
-    lens.position.set(0, 1.0395, -3.200);
+    lens.position.set(0, 1.1470, -3.205);
     lens.rotation.x = -Math.PI / 2;
     group.add(lens);
-    bMetal.torus(0.030, 0.004, 4, 14, 0, 1.0365, -3.200, -Math.PI / 2, 0, 0);
+    bMetal.torus(0.030, 0.004, 4, 14, 0, 1.1460, -3.205, -Math.PI / 2, 0, 0);
   }
 
   // ---- side consoles ------------------------------------------------------

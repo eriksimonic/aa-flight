@@ -190,7 +190,7 @@ function flight(over = {}) {
     'MFDs sit at x = ±0.153', `${sl.position.x}/${sr.position.x}`);
   const glass = cockpit.group.getObjectByName('hudGlass');
   const hudGroup = cockpit.group.getObjectByName('hud');
-  ok(!!hudGroup && close(hudGroup.position.y, 1.175) && close(hudGroup.position.z, -3.15),
+  ok(!!hudGroup && close(hudGroup.position.y, 1.24) && close(hudGroup.position.z, -3.15),
     'HUD combiner is at (0, 1.105, −3.150)',
     hudGroup ? hudGroup.position.toArray().join(',') : 'missing');
   ok(glass.parent === hudGroup, 'hudGlass rides the HUD group');

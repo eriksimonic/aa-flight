@@ -1,5 +1,6 @@
 // Per-frame flight update and main loop methods of App.
 // Split from src/main.js (class App); behaviour unchanged.
+import { projectHudGlass } from '../ui/hud_glass.js';
 import * as THREE from 'three';
 import { WEATHER } from '../config.js';
 import { settlementsNear } from '../world/settlements.js';
@@ -480,6 +481,13 @@ export class AppLoopMethods {
         }
       }
 
+      // Cockpit HUD symbology lives in the combiner glass: project it.
+      if (t.mode === 'cockpit' && this.aircraft.cockpit?.hudGlass) {
+        if (!this._hudGlassScratch) this._hudGlassScratch = {};
+        t.hudGlass = projectHudGlass(this.camera, this.aircraft.cockpit.hudGlass, this.hud.w, this.hud.h, this._hudGlassScratch);
+      } else {
+        t.hudGlass = null;
+      }
       this.hud.update(simDt, t, {
         overlay: this.tactical,
         kneeboard: this.kneeboard,

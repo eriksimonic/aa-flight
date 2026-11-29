@@ -349,6 +349,8 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
         await sleep(1500);
         camera = await call('set_flight_state', v.flight);
         await evaluate(cdp, `window.__falcon.aircraft && window.__falcon.aircraft.setMode(${JSON.stringify(v.camMode || 'chase')})`);
+        // Optional page-side tweak for diagnostic shots (e.g. hide a mesh).
+        if (v.eval) await evaluate(cdp, `(() => { ${v.eval} })()`);
       } else {
         const cam = {};
         for (const k of CAMERA_KEYS) if (v[k] !== undefined && v[k] !== null) cam[k] = v[k];
@@ -356,7 +358,7 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
       }
       const idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
       await sleep(v.settleMs ?? 1500);
-      const shot = await call('capture_screenshot', { hud: false });
+      const shot = await call('capture_screenshot', { hud: !!v.hud });
       if (!shot || typeof shot.png !== 'string') throw new Error('capture_screenshot returned no png');
       const file = `${v.name}.png`;
       writeFileSync(join(outDir, file), Buffer.from(shot.png, 'base64'));

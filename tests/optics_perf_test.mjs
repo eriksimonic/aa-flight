@@ -127,8 +127,8 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   // central 75% of the view stays clean and sharp.
   ok(/float edgeW = smoothstep\(0\.24, 1\.28, r2\);/.test(frag),
     'CA/blur gate starts outside the central core (smoothstep 0.24..1.28)');
-  ok(/vec2 caOff = p \* \(r2 \* uChroma\);/.test(frag),
-    'chromatic aberration is radial');
+  ok(/vec2 caOff = uFisheye > 0\.001 \? pSrc \* \(r2 \* r2 \* 0\.5 \+ r2\) \* uChroma : p \* \(r2 \* uChroma\);/.test(frag),
+    'chromatic aberration is radial (steeper toward the rim under the fisheye)');
   ok(/mix\(fxaaCol\.r, rCh, edgeW\)/.test(frag) && /mix\(fxaaCol\.b, bCh, edgeW\)/.test(frag),
     'centre pixels keep the pure FXAA sample (edgeW = 0)');
   ok(/uBlur > 0\.0002 && edgeW > 0\.001/.test(frag),
@@ -399,11 +399,14 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
     afterburner: false, machPulse: 0, aglNorm: 0, freeCam: false, night: 0,
   });
   let o = settle(fx);
-  ok(near(o.distortion, 0.21), 'cockpit GoPro fisheye distortion is 0.21', `got ${o.distortion}`);
-  ok(near(o.softness, 0.04), 'cockpit filmic softness is 0.04', `got ${o.softness}`);
-  ok(near(o.chroma, 0.0015), 'cockpit CA baseline is 0.0015', `got ${o.chroma}`);
-  ok(near(o.blur, 0.0016), 'cockpit peripheral bokeh baseline is 0.0016', `got ${o.blur}`);
-  ok(near(o.vignette, 0.26), 'cockpit vignette is 0.26', `got ${o.vignette}`);
+  // Cockpit: the stereographic GoPro fisheye (sim/lens.js) replaces the
+  // polynomial barrel; the rim gets a strong red/cyan fringe and melt.
+  ok(near(o.distortion, 0), 'cockpit uses the fisheye lens, no polynomial barrel', `got ${o.distortion}`);
+  ok(near(fx._fisheye, 0.7), 'cockpit stereographic fisheye blend is 0.7', `got ${fx._fisheye}`);
+  ok(near(o.softness, 0.05), 'cockpit filmic softness is 0.05', `got ${o.softness}`);
+  ok(near(o.chroma, 0.0042), 'cockpit CA baseline is 0.0042', `got ${o.chroma}`);
+  ok(near(o.blur, 0.0055), 'cockpit peripheral bokeh baseline is 0.0055', `got ${o.blur}`);
+  ok(near(o.vignette, 0.34), 'cockpit vignette is 0.34', `got ${o.vignette}`);
   ok(near(o.grain, 0), 'cockpit daytime grain is off (film grain disabled)', `got ${o.grain}`);
   ok(near(o.canopyGlint, 0.065), 'cockpit daytime canopy sheen is 0.065', `got ${o.canopyGlint}`);
 
@@ -443,10 +446,11 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   // Tasteful caps: the surge lifts CA/blur above baseline but the clamp keeps
   // the corner split at 2–3 px — never the old 17 px rainbow ghosting.
   ok(o.chroma > 0.0040, 'high-G + Mach surge lifts CA above 0.0040', `got ${o.chroma}`);
-  ok(o.chroma <= 0.0045 + 1e-6, 'CA stays capped at 0.0045 (no rainbow streaks)', `got ${o.chroma}`);
+  ok(o.chroma <= 0.0075 + 1e-6, 'CA stays capped at 0.0075 (rim fringe, no rainbow smear)', `got ${o.chroma}`);
   ok(o.blur > 0.0040, 'high-G + Mach surge drives peripheral blur up', `got ${o.blur}`);
-  ok(o.blur <= 0.0046 + 1e-6, 'peripheral bokeh stays capped at 0.0046', `got ${o.blur}`);
-  ok(near(o.distortion, 0.21, 1e-6), 'G load never changes the lens focal length', `got ${o.distortion}`);
+  ok(o.blur <= 0.009 + 1e-6, 'peripheral bokeh stays capped at 0.009', `got ${o.blur}`);
+  ok(near(o.distortion, 0, 1e-6) && near(fx._fisheye, 0.7, 1e-9),
+    'G load never changes the lens focal length', `got ${o.distortion}/${fx._fisheye}`);
 
   // External surge is tamer than the cockpit one.
   fx.setOptics({
@@ -514,7 +518,9 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
 
   // -- Easing: smooth, monotone, never overshoots.
   const ease = new PostFXSystem(null, null, null, {});
-  ease.setOptics({ cockpitView: true, gLoad: 1, night: 0 });
+  // External chase lens: its 0.25 barrel eases in (the cockpit fisheye
+  // switches with the camera instead).
+  ease.setOptics({ cockpitView: false, gLoad: 1, night: 0 });
   let prev = ease.optics.distortion;
   let monotone = true;
   let overshoot = false;
@@ -522,12 +528,12 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
     ease.update(1 / 60);
     const v = ease.optics.distortion;
     if (v < prev - 1e-12) monotone = false;
-    if (v > 0.21 + 1e-9) overshoot = true;
+    if (v > 0.25 + 1e-9) overshoot = true;
     prev = v;
   }
   ok(monotone, 'distortion eases monotonically toward its target');
-  ok(!overshoot, 'distortion never overshoots the cockpit target');
-  ok(prev > 0.17, 'distortion is essentially settled after 40 frames', `got ${prev}`);
+  ok(!overshoot, 'distortion never overshoots the chase-lens target');
+  ok(prev > 0.20, 'distortion is essentially settled after 40 frames', `got ${prev}`);
   ok(near(ease._opticsTime, 40 / 60, 1e-9), 'update() advances the optics clock',
     `got ${ease._opticsTime}`);
 

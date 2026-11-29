@@ -44,6 +44,8 @@
 // the 2D HUD canvas stay razor sharp on top of it. FXAA's `resolution` uniform
 // is kept in step with the 90% buffer's real texel size, so its diagonal taps
 // hit exact neighbouring texels instead of a fractional grid.
+import { LENS_GLSL } from './lens.js';
+import { CONFIG } from '../config.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -130,6 +132,10 @@ export const CinemaOpticsFXAAShader = {
     // Frame aspect ratio, so the starburst and bokeh discs stay perfect
     // circles on ultrawide / 16:9 / portrait displays.
     uAspect: { value: 16 / 9 },
+    // Helmet-cam fisheye (sim/lens.js): blend 0..1 and tan(half vertical FOV)
+    // of the rectilinear render it remaps.
+    uFisheye: { value: 0.0 },
+    uTanHalfV: { value: 1.0 },
   },
 
   vertexShader: /* glsl */ `
@@ -156,8 +162,11 @@ export const CinemaOpticsFXAAShader = {
     uniform vec3 uSunColor;
     uniform float uSoftness;
     uniform float uAspect;
+    uniform float uFisheye;
+    uniform float uTanHalfV;
 
     varying vec2 vUv;
+    ${LENS_GLSL}
 
     #define FXAA_SPAN_MAX 8.0
     #define FXAA_REDUCE_MUL (1.0 / 8.0)
@@ -211,6 +220,13 @@ export const CinemaOpticsFXAAShader = {
       float zoom = 1.0 / (1.0 + max(k, 0.0) * 2.05 + uChroma * 2.5);
       zoom *= 1.0 - 2.0 * uChroma;
       vec2 dUv = 0.5 + 0.5 * p * zoom * (1.0 + k * r2);
+      // Helmet-cam fisheye: remap through the stereographic lens instead.
+      vec2 pSrc = p;
+      if (uFisheye > 0.001) {
+        pSrc = lensSource(p, uTanHalfV, uAspect, uFisheye);
+        // Pull in just enough that the strongest corner fringe stays inside.
+        dUv = 0.5 + 0.5 * pSrc / (1.0 + 4.5 * uChroma);
+      }
       dUv = clamp(dUv, vec2(EDGE_UV), vec2(1.0 - EDGE_UV));
 
       // ---------------------------------------------------------------
@@ -272,7 +288,8 @@ export const CinemaOpticsFXAAShader = {
       // keep the pure FXAA pixel — 100% tack-sharp — while only the outer
       // frame gets delicate lens falloff.
       // ---------------------------------------------------------------
-      vec2 caOff = p * (r2 * uChroma);
+      // Fisheye: the glass fringe grows steeply toward the rim.
+      vec2 caOff = uFisheye > 0.001 ? pSrc * (r2 * r2 * 0.5 + r2) * uChroma : p * (r2 * uChroma);
       float rCh = tap(dUv + caOff).r;
       float bCh = tap(dUv - caOff).b;
       vec3 col = vec3(
@@ -389,6 +406,7 @@ export const CinemaOpticsFXAAShader = {
           }
           sunPos = 0.5 + 0.5 * sq * (r / sr);
         }
+        if (uFisheye > 0.001) sunPos = 0.5 + 0.5 * lensForward(sq, uTanHalfV, uAspect, uFisheye);
 
         // Aspect-corrected pixel-to-sun vector: circles stay circles.
         vec2 sunDelta = (vUv - sunPos) * vec2(uAspect, 1.0);
@@ -870,6 +888,19 @@ export class PostFXSystem {
     const freeCam = !!o.freeCam;
     const menu = !freeCam && !!o.menu;
     const cockpitView = !freeCam && !menu && !!o.cockpitView;
+    // The fisheye switches with the camera (its render FOV changes in the
+    // same frame), so it is not eased like the other lens terms.
+    const fisheye = cockpitView ? (CONFIG.camera.cockpitFisheye ?? 0.7) : 0;
+    if (fisheye !== this._fisheye) {
+      this._fisheye = fisheye;
+      // The lens magnifies the frame centre, so the cockpit renders its scene
+      // buffer supersampled while the fisheye is live (re-sized on switch only).
+      const ls = fisheye > 0 ? (CONFIG.camera.cockpitLensRenderScale ?? 1.3) : 1;
+      if (ls !== this._lensScale) {
+        this._lensScale = ls;
+        if (this._viewWidth > 0 && this._viewHeight > 0) this.resize(this._viewWidth, this._viewHeight, this._viewDpr);
+      }
+    }
 
     const night = clamp(_nightLevel(o.night), 0, 1);
     const speedNorm = clamp(Number.isFinite(o.speedNorm) ? o.speedNorm : 0, 0, 1.4);
@@ -960,11 +991,13 @@ export class PostFXSystem {
       // at the full fisheye angle. Softness, CA and blur stay tasteful — at
       // 90% the bilinear buffer is nearly native, so the close terrain and the
       // canopy rails keep their detail with just a hair of lens softness.
-      this._optDistortion = 0.21;
-      this._optSoftness = 0.04;
-      this._optChroma = clamp(0.0015 + dynamicBoost, 0, 0.0045);
-      this._optBlur = clamp(0.0016 + speedBlur, 0, 0.0046);
-      this._optVignette = 0.26;
+      // Fisheye cockpit (sim/lens.js): no polynomial barrel on top; the glass
+      // fringes red/cyan and melts out of focus toward the rim like a GoPro.
+      this._optDistortion = 0;
+      this._optSoftness = 0.05;
+      this._optChroma = clamp(0.0042 + dynamicBoost, 0, 0.0075);
+      this._optBlur = clamp(0.0055 + speedBlur, 0, 0.009);
+      this._optVignette = 0.34;
       // ASA 200 colour negative, pushed a little in low light: cinema grain.
       this._optGrain = (lerp(0.042, 0.062, night)) * FILM_GRAIN;
       this._optCanopyGlint = 0.065 * (1 - night);
@@ -993,6 +1026,7 @@ export class PostFXSystem {
     if (!u) return;
     const o = this.optics;
     if (u.uDistortion) u.uDistortion.value = o.distortion;
+    if (u.uFisheye) u.uFisheye.value = this._fisheye || 0;
     if (u.uChroma) u.uChroma.value = o.chroma;
     if (u.uBlur) u.uBlur.value = o.blur;
     if (u.uVignette) u.uVignette.value = o.vignette;
@@ -1059,7 +1093,7 @@ export class PostFXSystem {
     // 90% internal render: composer and both HDR targets track
     // dpr * renderScale; the final optics pass still writes the canvas at the
     // full native resolution the renderer was sized to.
-    const scaled = ratio * this.renderScale;
+    const scaled = ratio * this.renderScale * (this._lensScale || 1);
     const rtW = Math.max(1, Math.round(w * scaled));
     const rtH = Math.max(1, Math.round(h * scaled));
     this.composer.setPixelRatio(scaled);
@@ -1097,6 +1131,11 @@ export class PostFXSystem {
     if (this.cloudPass) {
       this.cloudPass.live = !!(this.composer && this.enabled);
       if (c) this.cloudPass.camera = c;
+    }
+    const fu = this.fxaaPass?.material?.uniforms;
+    if (fu?.uTanHalfV && c && c.isPerspectiveCamera) {
+      fu.uTanHalfV.value = Math.tan((c.fov * Math.PI) / 360);
+      if (fu.uFisheye) fu.uFisheye.value = this._fisheye || 0;
     }
     if (this.composer && this.enabled) {
       if (this.renderPass) {

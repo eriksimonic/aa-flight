@@ -1,0 +1,4 @@
+[
+  {"name": "bank_normal", "flight": {"teleport": {"x": -9000, "z": -2000, "y": 1400, "heading": 300, "speedMs": 170}, "throttle": 0.8}, "camMode": "cockpit", "hud": true, "eval": "const a=window.__falcon.aircraft; const q=a.flight.quaternion; q.multiply(new q.constructor().setFromAxisAngle({x:0,y:0,z:1},0.9)); q.multiply(new q.constructor().setFromAxisAngle({x:1,y:0,z:0},-0.25));", "settleMs": 600, "hour": 13, "weather": "few", "quality": "high"},
+  {"name": "bank_nocanopy", "flight": {"teleport": {"x": -9000, "z": -2000, "y": 1400, "heading": 300, "speedMs": 170}, "throttle": 0.8}, "camMode": "cockpit", "hud": true, "eval": "const a=window.__falcon.aircraft; const q=a.flight.quaternion; q.multiply(new q.constructor().setFromAxisAngle({x:0,y:0,z:1},0.9)); q.multiply(new q.constructor().setFromAxisAngle({x:1,y:0,z:0},-0.25)); window.__falcon.aircraft.model.userData.canopy.visible=false;", "settleMs": 600, "hour": 13, "weather": "few", "quality": "high"}
+]

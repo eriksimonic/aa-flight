@@ -52,6 +52,7 @@ export function createF16() {
     ...engine,
     ...stores,
     canopy: fore.canopy,
+    canopyInner: fore.canopyInner,
     glassMat: M.glassMat,
     pilotGroup,
     navLights,
@@ -92,6 +93,10 @@ export function updateF16Visual(model, flight, dt, mode = 'chase', started = tru
   // Toggle cockpit vs external appearance (canopy tint & pilot visibility)
   const inCockpit = started && mode === 'cockpit';
   if (ud.pilotGroup) ud.pilotGroup.visible = !inCockpit;
+  // Exterior bubble outside, closed interior shell (uniform tint + Fresnel
+  // sheen, no seam across the fisheye frame) from the cockpit.
+  if (ud.canopy) ud.canopy.visible = !inCockpit;
+  if (ud.canopyInner) ud.canopyInner.visible = inCockpit;
   if (ud.glassMat) {
     const targetOpacity = inCockpit ? 0.08 : 0.46;
     if (Math.abs(ud.glassMat.opacity - targetOpacity) > 0.005) {

@@ -3,6 +3,51 @@
 import * as THREE from 'three';
 import { loftRings, loftArch } from './geometry.js';
 
+/** Cockpit-side canopy glass: faint gold-grey tint + smooth Fresnel sheen. */
+function canopyInnerMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTint: { value: new THREE.Color(0xb8b090) },
+      uSheen: { value: new THREE.Color(0xdde8f0) },
+      uBase: { value: 0.035 },
+      uFresnel: { value: 0.22 },
+    },
+    vertexShader: /* glsl */`
+      varying vec3 vN;
+      varying vec3 vV;
+      varying float vUp;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        vUp = position.y;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uTint;
+      uniform vec3 uSheen;
+      uniform float uBase;
+      uniform float uFresnel;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying float vUp;
+      void main() {
+        float ndv = abs(dot(normalize(vN), normalize(vV)));
+        float fres = pow(1.0 - ndv, 4.0);
+        // Slightly more sky sheen on the upper bubble than near the sills.
+        float up = smoothstep(0.75, 1.35, vUp);
+        vec3 col = mix(uTint, uSheen, fres);
+        float a = uBase + fres * uFresnel * (0.6 + 0.4 * up);
+        gl_FragColor = vec4(col, clamp(a, 0.0, 0.45));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+  });
+}
+
 /** Linear interpolation of a ring list (sorted by z) at z. */
 function ringAt(rings, z) {
   if (z <= rings[0].z) return rings[0];
@@ -381,6 +426,20 @@ export function buildForebody(group, M, navLights) {
   canopy.renderOrder = 4;
   group.add(canopy);
 
+  // Interior canopy: a CLOSED glass shell seen only from the cockpit. Every
+  // view ray from the pilot crosses it exactly once, so the faint tint is
+  // uniform across the whole wide fisheye frame (no seam where the open
+  // exterior arch ends), and a Fresnel term brightens it smoothly toward
+  // grazing angles like real polycarbonate.
+  const canopyInner = new THREE.Mesh(
+    loftRings(canopyRings.map((r) => ({ ...r, flatBottom: 1.0 })), 40, { capStart: true, capEnd: true }),
+    canopyInnerMaterial(),
+  );
+  canopyInner.name = 'canopyInner';
+  canopyInner.renderOrder = 4;
+  canopyInner.visible = false;
+  group.add(canopyInner);
+
   // Lofted canopy sill fairings: a smooth, outward-bulging skin from the
   // fuselage flank (y = 0.42) up under the bubble's base, plus a slim dark
   // canopy frame strip along the edge (the windscreen itself is frameless).
@@ -393,5 +452,5 @@ export function buildForebody(group, M, navLights) {
   aftArch.scale.set(1, 0.48, 1);
   aftArch.position.set(0, 0.712, -0.98);
   group.add(aftArch);
-  return { canopy };
+  return { canopy, canopyInner };
 }

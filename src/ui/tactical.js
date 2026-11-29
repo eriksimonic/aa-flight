@@ -14,6 +14,7 @@
 // optional input is sanitised, so the module renders against a minimal 2D
 // canvas mock in headless Node tests.
 
+import { lensForward } from '../sim/lens.js';
 import { Vector3 } from 'three';
 
 const TAU = Math.PI * 2;
@@ -69,6 +70,7 @@ function addStops(grad, stops) {
 
 export class TacticalOverlay {
   constructor() {
+    this._lensOut = { x: 0, y: 0 };
     this.nvg = false;
     this.gloc = 0; // -1 full redout .. 0 clear .. +1 full blackout
     this.gStrain = 0;
@@ -1273,6 +1275,13 @@ export class TacticalOverlay {
       return null;
     }
     if (!Number.isFinite(ndc.x) || !Number.isFinite(ndc.y) || !Number.isFinite(ndc.z)) return null;
+    // Cockpit fisheye: land on the pixel the lens actually shows.
+    const fe = camera.userData?.fisheye || 0;
+    if (fe > 0 && camera.isPerspectiveCamera && !behind) {
+      lensForward(ndc.x, ndc.y, Math.tan((camera.fov * Math.PI) / 360), camera.aspect, fe, this._lensOut);
+      ndc.x = this._lensOut.x;
+      ndc.y = this._lensOut.y;
+    }
 
     return {
       x: (ndc.x * 0.5 + 0.5) * w,

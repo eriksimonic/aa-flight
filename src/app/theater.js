@@ -27,6 +27,7 @@ export class AppTheaterMethods {
     this.world.setPreset(q);
     this.clouds?.setPreset?.(q);
     this.postfx.setEnabled(q.name !== 'low');
+    if (this.aircraft) this.aircraft.fisheyeLens = !!this.postfx.enabled;
     this.resize();
     this.ui.toast('QUALITY · ' + name.toUpperCase());
     // Feature 41: keep the menu pill in sync and persist the choice so the next

@@ -278,7 +278,7 @@ export function updateEngine(ud, flight, dt, time) {
   if (ud._ab > 0.998) ud._ab = 1;
   const ab = ud._ab;
   // Jet-pipe temperature lags throttle (thermal inertia).
-  const heatTarget = clamp((thr - 0.55) / 0.45, 0, 1) * 0.65 + ab * 0.35;
+  const heatTarget = clamp((thr - 0.85) / 0.15, 0, 1) * 0.65 + ab * 0.35;
   ud._heat += (heatTarget - ud._heat) * Math.min(1, dt * 1.8);
   const heat = ud._heat;
 

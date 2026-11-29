@@ -1,0 +1,5 @@
+[
+  {"name": "cockpit_cruise", "flight": {"altitudeFt": 3500, "heading": 90, "throttle": 0.8, "speedKts": 380}, "camMode": "cockpit", "hud": true, "hour": 13, "weather": "few", "quality": "high"},
+  {"name": "cockpit_low_valley", "flight": {"altitudeFt": 1500, "heading": 300, "throttle": 0.8, "speedKts": 360}, "camMode": "cockpit", "hud": true, "hour": 16, "weather": "few", "quality": "high"},
+  {"name": "chase_ref", "flight": {"altitudeFt": 3500, "heading": 90, "throttle": 0.8, "speedKts": 380}, "camMode": "chase", "hud": true, "hour": 13, "weather": "few", "quality": "high"}
+]

@@ -137,6 +137,30 @@ export class HUD {
     };
   }
 
+  /** Cockpit HUD font set at an arbitrary scale (cached per 0.05 step). */
+  _cptFontsFor(scale) {
+    const key = Math.round(scale * 20);
+    if (!this._cptFontCache) this._cptFontCache = new Map();
+    let fs = this._cptFontCache.get(key);
+    if (!fs) {
+      const sc = key / 20;
+      const px = (size) => Math.max(6, Math.round(size * sc));
+      fs = {
+        base: `${px(12)}px ${MONO_CPT}`,
+        tick: `${px(10)}px ${MONO_CPT}`,
+        hdgNum: `bold ${px(13)}px ${MONO_CPT}`,
+        data: `${px(11)}px ${MONO_CPT}`,
+        thrLabel: `${px(9)}px ${MONO_CPT}`,
+        warn: `bold ${px(15)}px ${MONO_CPT}`,
+        label: `600 ${px(8.5)}px ${MONO_CPT}`,
+        replay: `700 ${px(11)}px ${MONO_CPT}`,
+        hint: `${px(8.5)}px ${MONO_CPT}`,
+      };
+      this._cptFontCache.set(key, fs);
+    }
+    return fs;
+  }
+
   // Assigns ctx.font only when the string actually changes. ctx.save()/restore()
   // reverts the live font, so each font-scoped block clears _lastFont on exit.
   _setFont(ctx, fontStr) {
@@ -627,13 +651,38 @@ export class HUD {
     const w = this.w;
     const h = this.h;
 
-    const s = this.cptS;
-    const cx = w * 0.5;
-    const cy = h * 0.46;
+    // The symbology lives in the WAR HUD combiner (ui/hud_glass.js): clipped
+    // to the projected glass, laid out on the glass, and the pitch ladder /
+    // flight-path marker / gun cross are conformal around the boresight.
+    // Looking away from the glass hides the HUD, like the real thing.
+    const glass = t.hudGlass;
+    if (glass && !glass.visible) return;
+    const inGlass = !!(glass && glass.visible);
+    let s = this.cptS;
+    let cx = w * 0.5;
+    let cy = h * 0.46;
+    let f = this._fonts.cpt;
+    let bx = cx;
+    let by = cy;
+    let degPx = 8 * s;
+    if (inGlass) {
+      s = Math.max(0.12, glass.w / 640);
+      cx = glass.cx;
+      cy = glass.cy;
+      bx = glass.boreX;
+      by = glass.boreY;
+      degPx = glass.pxPerDeg;
+      f = this._cptFontsFor(Math.max(0.6, s * 1.6));
+    }
     const color = t.night > 0.5 ? '#a8ffc2' : GREEN;
-    const f = this._fonts.cpt;
 
     ctx.save();
+    if (inGlass) {
+      ctx.beginPath();
+      glass.poly.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.clip();
+    }
     ctx.lineWidth = 1.3;
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
@@ -644,10 +693,10 @@ export class HUD {
 
     // ------------------------------------------------------------- pitch ladder
     const roll = (t.roll * Math.PI) / 180;
-    const DEG = 8 * s;
+    const DEG = degPx;
     const pitchPx = t.pitch * DEG;
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(bx, by);
     ctx.rotate(-roll);
     ctx.translate(0, pitchPx);
 
@@ -686,6 +735,10 @@ export class HUD {
     ctx.lineTo(160 * s, 0);
     ctx.stroke();
 
+    // Back to the body frame (boresight origin, wings level): the flight-path
+    // marker and AoA bracket sit AoA/sideslip away from the boresight.
+    ctx.translate(0, -pitchPx);
+    ctx.rotate(roll);
     // flight path marker (velocity vector)
     if (t.speedMs > 22 && !t.onGround) {
       const alphaDeg = (t.aoa || 0) * 57.3;
@@ -768,10 +821,10 @@ export class HUD {
     // boresight
     ctx.globalAlpha = 0.9;
     ctx.beginPath();
-    ctx.moveTo(cx - 8 * s, cy);
-    ctx.lineTo(cx + 8 * s, cy);
-    ctx.moveTo(cx, cy - 8 * s);
-    ctx.lineTo(cx, cy + 8 * s);
+    ctx.moveTo(bx - 8 * s, by);
+    ctx.lineTo(bx + 8 * s, by);
+    ctx.moveTo(bx, by - 8 * s);
+    ctx.lineTo(bx, by + 8 * s);
     ctx.stroke();
 
     // ------------------------------------------------------------- speed & alt tapes

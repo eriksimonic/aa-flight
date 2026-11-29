@@ -53,6 +53,9 @@ export class Aircraft {
       COCKPIT_NEAR, CONFIG.render.far,
     );
     this.mode = 'cockpit';
+    // True while the post-FX fisheye lens is live (off on LOW quality): the
+    // cockpit then renders the extra-wide frame the lens remaps.
+    this.fisheyeLens = true;
     this.lookYaw = 0;
     this.lookPitch = 0;
     this._lastLook = 0;
@@ -128,7 +131,7 @@ export class Aircraft {
     // Any mode switch drops the rigid follow lock so the new rig is free.
     this.chaseLocked = false;
     if (mode === 'cockpit') {
-      this.camera.fov = CONFIG.camera.cockpitFov;
+      this.camera.fov = this.cockpitRenderFov();
     } else {
       this.camera.fov = CONFIG.camera.externalFov;
     }
@@ -260,9 +263,16 @@ export class Aircraft {
     this._updateCamera(dt, input, started);
   }
 
+  /** Cockpit render FOV: extra wide for the fisheye lens, else rectilinear. */
+  cockpitRenderFov() {
+    if (!this.fisheyeLens) return CONFIG.camera.cockpitFov;
+    return CONFIG.camera.cockpitLensFov;
+  }
+
   _updateCamera(dt, input, started) {
     const flight = this.flight;
     const cam = this.camera;
+    cam.userData.fisheye = 0;
     const pos = flight.position;
     const q = flight.quaternion;
 
@@ -348,7 +358,7 @@ export class Aircraft {
       // face (-2.06) and high enough that the 70° lens frames both MFDs, the
       // 3D ICP, EHSI, throttle/sidestick hands, knees and both sill rails with
       // sky above the glare shield.
-      _v.set(this._headLean, CONFIG.camera.cockpitEyeY + this._headSag, -2.13).applyQuaternion(q).add(pos);
+      _v.set(this._headLean, CONFIG.camera.cockpitEyeY + this._headSag, CONFIG.camera.cockpitEyeZ).applyQuaternion(q).add(pos);
       cam.position.copy(_v);
       _e.set(0, 0, 0);
       _lookQ.setFromEuler(_e);
@@ -370,7 +380,9 @@ export class Aircraft {
         cam.position.y += Math.sin(t * 41 + 1) * 0.010 * this._shake;
         cam.position.z += Math.sin(t * 29 + 2) * 0.012 * this._shake;
       }
-      cam.fov = CONFIG.camera.cockpitFov;
+      cam.fov = this.cockpitRenderFov();
+      // Screen projections (tactical boxes, HUD glass) read the live lens.
+      cam.userData.fisheye = this.fisheyeLens ? (CONFIG.camera.cockpitFisheye ?? 0.7) : 0;
       cam.near = COCKPIT_NEAR;
       cam.updateProjectionMatrix();
       return;

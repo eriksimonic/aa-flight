@@ -44,10 +44,20 @@ export const CONFIG = {
     chaseDistance: 26,
     chaseHeight: 7.5,
     wingOffset: [7.5, 1.6, 4.0],
-    // Wide helmet-cam lens (vertical FOV; ~130° across at 16:9) from a raised
-    // eye point so the pilot sees well over the nose and the canopy sides.
+    // Helmet-cam GoPro fisheye (sim/lens.js): the cockpit renders a 140°
+    // (vertical) rectilinear frame that the post-FX lens remaps corner-to-
+    // corner (~149° x 100° shown, no black borders) with a cockpitFisheye
+    // stereographic blend. cockpitFov is the plain lens used when post-FX is
+    // off (LOW quality).
     cockpitFov: 100,
-    cockpitEyeY: 1.24,
+    cockpitLensFov: 140,
+    cockpitFisheye: 0.7,
+    // Scene buffer supersampling while the fisheye is live (it magnifies the
+    // centre ~1.7x, so this keeps the panel and HUD crisp).
+    cockpitLensRenderScale: 1.3,
+    // F-16 design eye: ~0.70 m behind the HUD combiner, ~0.75 m from the MIP.
+    cockpitEyeY: 1.30,
+    cockpitEyeZ: -2.45,
     cockpitLookPitch: -0.035,
     externalFov: 66,
     mouseSensitivity: 0.0022,
