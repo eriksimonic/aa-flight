@@ -1,0 +1,316 @@
+// F-16C forebody: radome + probes, blended fuselage with the cockpit cutout,
+// dorsal spine, MCID intake and the frameless bubble canopy.
+import * as THREE from 'three';
+import { loftRings, loftArch } from './geometry.js';
+
+export function buildForebody(group, M, navLights) {
+  const { bodyMat, spineMat, darkTrimMat, radomeMat, metalMat, titaniumMat, intakeInnerMat, intakeThroatMat, glassMat, frameMat } = M;
+  // -------------------------------------------------------------------------
+  // 1. Tangent-ogive radome, pitot probe, AoA vanes & TAT probes
+  //    Structural tip z = -7.36, base z = -5.15, slightly downturned axis.
+  // -------------------------------------------------------------------------
+  const radomeRings = [
+    { z: -7.36, rx: 0.018, ry: 0.016, y: 0.055 },
+    { z: -7.20, rx: 0.085, ry: 0.074, y: 0.058 },
+    { z: -6.98, rx: 0.155, ry: 0.136, y: 0.062 },
+    { z: -6.70, rx: 0.235, ry: 0.205, y: 0.070 },
+    { z: -6.36, rx: 0.315, ry: 0.275, y: 0.080 },
+    { z: -6.00, rx: 0.380, ry: 0.332, y: 0.092 },
+    { z: -5.62, rx: 0.424, ry: 0.382, y: 0.104 },
+    { z: -5.35, rx: 0.445, ry: 0.408, y: 0.112 },
+    { z: -5.15, rx: 0.452, ry: 0.422, y: 0.118 },
+  ];
+  const radome = new THREE.Mesh(loftRings(radomeRings, 28, { capStart: true }), radomeMat);
+  radome.name = 'radome';
+  group.add(radome);
+
+  // Four metallic lightning-diverter strips laid along the radome ogive.
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    // Follow a cone generator from the nose (r 0.135) to the radome base.
+    const p0 = new THREE.Vector3(ca * 0.150, 0.066 + sa * 0.130, -7.02);
+    const p1 = new THREE.Vector3(ca * 0.372, 0.106 + sa * 0.322, -5.52);
+    const fixed = new THREE.Vector3(ca * 0.020, sa * 0.020, 0);
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.024, 0.012, p0.distanceTo(p1) + 0.02),
+      metalMat,
+    );
+    strip.position.copy(p0).add(p1).multiplyScalar(0.5).addScaledVector(fixed, 0.55);
+    strip.lookAt(p1.clone().addScaledVector(fixed, 0.55));
+    group.add(strip);
+  }
+
+  // Needle pitot probe: 0.50 m ahead of the radome tip (z = -7.86).
+  const pitot = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.016, 0.50, 8), metalMat);
+  pitot.rotation.x = Math.PI / 2;
+  pitot.position.set(0, 0.055, -7.61);
+  group.add(pitot);
+
+  // Twin side AoA vanes and dual TAT probes on the forward fuselage.
+  for (const side of [-1, 1]) {
+    const vane = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.016, 0.075), darkTrimMat);
+    vane.position.set(side * 0.415, 0.085, -5.90);
+    group.add(vane);
+    const tat = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.16, 6), metalMat);
+    tat.rotation.z = Math.PI / 2;
+    tat.position.set(side * 0.395, -0.06, -6.35);
+    group.add(tat);
+  }
+
+  // -------------------------------------------------------------------------
+  // 2. Slender wasp-waisted blended wing-body fuselage with LERX chines
+  //    z = -5.15 .. +6.55, ry ≈ 0.54..0.58, flat belly, subtle gun bulge.
+  // -------------------------------------------------------------------------
+  const fuselageRings = [
+    { z: -5.15, rx: 0.452, ry: 0.422, y: 0.118, flatBottom: 0.94, chine: 0.00 },
+    { z: -4.70, rx: 0.500, ry: 0.480, y: 0.150, flatBottom: 0.90, chine: 0.05 },
+    { z: -4.20, rx: 0.540, ry: 0.510, y: 0.170, flatBottom: 0.88, chine: 0.12 },
+    { z: -3.60, rx: 0.570, ry: 0.530, y: 0.185, flatBottom: 0.87, chine: 0.19 },
+    { z: -3.00, rx: 0.592, ry: 0.545, y: 0.195, flatBottom: 0.87, chine: 0.26 },
+    { z: -2.40, rx: 0.605, ry: 0.552, y: 0.200, flatBottom: 0.88, chine: 0.32 },
+    { z: -1.80, rx: 0.612, ry: 0.558, y: 0.200, flatBottom: 0.88, chine: 0.34 },
+    { z: -1.20, rx: 0.612, ry: 0.560, y: 0.198, flatBottom: 0.88, chine: 0.31 },
+    { z: -0.60, rx: 0.618, ry: 0.556, y: 0.192, flatBottom: 0.89, chine: 0.24 },
+    { z:  0.20, rx: 0.625, ry: 0.548, y: 0.185, flatBottom: 0.90, chine: 0.16 },
+    { z:  1.20, rx: 0.622, ry: 0.548, y: 0.178, flatBottom: 0.92, chine: 0.10 },
+    { z:  2.20, rx: 0.615, ry: 0.552, y: 0.172, flatBottom: 0.94, chine: 0.06 },
+    { z:  3.20, rx: 0.600, ry: 0.552, y: 0.166, flatBottom: 0.96, chine: 0.03 },
+    { z:  4.20, rx: 0.572, ry: 0.540, y: 0.160, flatBottom: 0.98, chine: 0.01 },
+    { z:  5.10, rx: 0.535, ry: 0.515, y: 0.156, flatBottom: 1.00, chine: 0.00 },
+    { z:  5.85, rx: 0.500, ry: 0.490, y: 0.152, flatBottom: 1.00, chine: 0.00 },
+    { z:  6.55, rx: 0.470, ry: 0.462, y: 0.148, flatBottom: 1.00, chine: 0.00 },
+  ];
+  const fuselageGeo = loftRings(fuselageRings, 32, { capEnd: true });
+  // Open only the cockpit cutout so cockpit.js's interior stays unobstructed.
+  {
+    const pos = fuselageGeo.attributes.position;
+    const idx = fuselageGeo.index.array;
+    const keep = [];
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i];
+      const b = idx[i + 1];
+      const c = idx[i + 2];
+      const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+      const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+      const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+      const inCockpit = cy > 0.62 && cz > -3.68 && cz < -1.00 && Math.abs(cx) < 0.59;
+      if (!inCockpit) keep.push(a, b, c);
+    }
+    fuselageGeo.setIndex(keep);
+    fuselageGeo.computeVertexNormals();
+  }
+  const fuselage = new THREE.Mesh(fuselageGeo, bodyMat);
+  fuselage.name = 'fuselage';
+  group.add(fuselage);
+
+  // M61A1 Vulcan gun fairing bulge on the port (left) upper LERX root, with a
+  // dark recessed muzzle louver — an unmistakable F-16 signature.
+  {
+    const bulge = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), bodyMat);
+    bulge.scale.set(0.90, 1.15, 6.4);
+    bulge.position.set(-0.615, 0.315, -2.95);
+    group.add(bulge);
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.062, 0.34, 12), darkTrimMat);
+    muzzle.rotation.x = Math.PI / 2;
+    muzzle.position.set(-0.675, 0.275, -2.42);
+    group.add(muzzle);
+    const muzzleFace = new THREE.Mesh(new THREE.CircleGeometry(0.048, 12), intakeThroatMat);
+    muzzleFace.rotation.y = Math.PI;
+    muzzleFace.position.set(-0.675, 0.275, -2.60);
+    group.add(muzzleFace);
+  }
+
+  // External canopy sill fairings close the gap between the skin and the bubble.
+  for (const side of [-1, 1]) {
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.15, 3.10), bodyMat);
+    sill.position.set(side * 0.548, 0.690, -2.42);
+    sill.rotation.z = -side * 0.13;
+    group.add(sill);
+  }
+
+  // Anti-glare shield shelf: the raised frost panel the forward windscreen
+  // seats on (the slim forebody deck is narrower than the canopy base).
+  {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.02, 0.44), darkTrimMat);
+    deck.position.set(0, 0.697, -3.89);
+    group.add(deck);
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. Sloping dorsal spine (rear canopy bow -> fin root) + refuelling slipway
+  // -------------------------------------------------------------------------
+  const spineRings = [
+    { z: -0.96, rx: 0.440, ry: 0.220, y: 0.730 },
+    { z: -0.20, rx: 0.410, ry: 0.200, y: 0.710 },
+    { z:  0.70, rx: 0.370, ry: 0.170, y: 0.690 },
+    { z:  1.70, rx: 0.320, ry: 0.145, y: 0.660 },
+    { z:  2.70, rx: 0.270, ry: 0.115, y: 0.630 },
+    { z:  3.70, rx: 0.210, ry: 0.080, y: 0.600 },
+    { z:  4.70, rx: 0.140, ry: 0.050, y: 0.575 },
+    { z:  5.60, rx: 0.080, ry: 0.025, y: 0.560 },
+  ];
+  const spine = new THREE.Mesh(loftArch(spineRings, 14, 0, Math.PI), spineMat);
+  group.add(spine);
+
+  // Forward bulkhead closing the spine arch.
+  const spineCap = new THREE.Mesh(new THREE.CircleGeometry(0.44, 16, 0, Math.PI), darkTrimMat);
+  spineCap.scale.set(1, 0.5, 1);
+  spineCap.rotation.y = Math.PI; // face forward (-Z)
+  spineCap.position.set(0, 0.730, -0.96);
+  group.add(spineCap);
+
+  // Aerial-refuelling slipway door behind the cockpit.
+  {
+    const slipway = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.014, 0.50), darkTrimMat);
+    slipway.position.set(0, 0.890, 0.42);
+    slipway.rotation.x = 0.055;
+    group.add(slipway);
+    const slipFrame = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.008, 0.54), metalMat);
+    slipFrame.position.set(0, 0.884, 0.42);
+    slipFrame.rotation.x = 0.055;
+    group.add(slipFrame);
+  }
+
+  // Swept IFF/UHF blade antennas + dorsal anti-collision strobe.
+  {
+    const uhf = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.24, 0.30), darkTrimMat);
+    uhf.position.set(0, 0.905, 1.55);
+    uhf.rotation.x = -0.42;
+    group.add(uhf);
+    const iff = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.16, 0.22), darkTrimMat);
+    iff.position.set(0, 0.760, 3.05);
+    iff.rotation.x = -0.36;
+    group.add(iff);
+    const strobe = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xff3326, toneMapped: false }),
+    );
+    strobe.position.set(0, 0.955, -0.80);
+    group.add(strobe);
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. MCID "Big Mouth" raked chin intake
+  //    Upper splitter lip z = -3.65, lower lip z = -3.30 (35 cm side rake).
+  // -------------------------------------------------------------------------
+  const intakeRings = [
+    { z: -3.30, rx: 0.470, ry: 0.310, y: -0.640, flatBottom: 0.95, rake: 0.35 },
+    { z: -3.18, rx: 0.472, ry: 0.312, y: -0.640, flatBottom: 0.95, rake: 0.28 },
+    { z: -2.80, rx: 0.474, ry: 0.318, y: -0.632, flatBottom: 0.94, rake: 0.14 },
+    { z: -2.10, rx: 0.470, ry: 0.318, y: -0.614, flatBottom: 0.93, rake: 0.05 },
+    { z: -1.30, rx: 0.452, ry: 0.300, y: -0.585, flatBottom: 0.92 },
+    { z: -0.30, rx: 0.418, ry: 0.262, y: -0.530, flatBottom: 0.92 },
+    { z:  0.70, rx: 0.360, ry: 0.210, y: -0.450, flatBottom: 0.92 },
+    { z:  1.30, rx: 0.300, ry: 0.158, y: -0.372, flatBottom: 0.92 },
+  ];
+  const intakeBody = new THREE.Mesh(loftRings(intakeRings, 26), bodyMat);
+  group.add(intakeBody);
+
+  // Dark raked lip band following the mouth.
+  const intakeLipRings = [
+    { z: -3.302, rx: 0.478, ry: 0.318, y: -0.640, flatBottom: 0.95, rake: 0.352 },
+    { z: -3.212, rx: 0.478, ry: 0.318, y: -0.640, flatBottom: 0.95, rake: 0.322 },
+  ];
+  const intakeLip = new THREE.Mesh(loftRings(intakeLipRings, 26), darkTrimMat);
+  group.add(intakeLip);
+
+  // Deep dark S-duct throat (seen from the front as a receding duct).
+  const throatRings = [
+    { z: -3.285, rx: 0.452, ry: 0.296, y: -0.640, flatBottom: 0.95, rake: 0.345 },
+    { z: -2.72, rx: 0.432, ry: 0.280, y: -0.626, flatBottom: 0.94 },
+    { z: -2.10, rx: 0.392, ry: 0.252, y: -0.606, flatBottom: 0.94 },
+  ];
+  const intakeThroat = new THREE.Mesh(loftRings(throatRings, 22), intakeInnerMat);
+  group.add(intakeThroat);
+
+  // Dark cap closing the far end of the S-duct (no see-through intake).
+  const throatCap = new THREE.Mesh(new THREE.CircleGeometry(1, 20), intakeThroatMat);
+  throatCap.rotation.y = Math.PI; // faces forward, into the duct
+  throatCap.scale.set(0.392, 0.252, 1);
+  throatCap.position.set(0, -0.606, -2.105);
+  group.add(throatCap);
+
+  // Boundary-layer diverter duct fairing: closes the slot between the belly and
+  // the intake roof aft of the splitter lip.
+  {
+    const diverter = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.07, 3.80), darkTrimMat);
+    diverter.position.set(0, -0.315, -1.80);
+    group.add(diverter);
+  }
+
+  // Iconic single vertical intake structural strut just inside the upper mouth.
+  {
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.26, 0.12), titaniumMat);
+    strut.position.set(0, -0.400, -3.235);
+    group.add(strut);
+    const strutFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.10, 8), titaniumMat);
+    strutFoot.position.set(0, -0.520, -3.235);
+    group.add(strutFoot);
+  }
+
+  // Boundary-layer diverter wedge between the fuselage belly and the intake top.
+  // Wide enough to show its dark side lips outboard of the intake mouth.
+  {
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.06, 0.62), darkTrimMat);
+    splitter.position.set(0, -0.325, -3.42);
+    splitter.rotation.x = 0.04;
+    group.add(splitter);
+  }
+
+  // ECS / chin light housings and slim navigation formation lights.
+  for (const side of [-1, 1]) {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.13, 0.30), darkTrimMat);
+    housing.position.set(side * 0.478, -0.640, -3.10);
+    group.add(housing);
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.075, 0.10),
+      new THREE.MeshBasicMaterial({ color: 0xfff2cc, toneMapped: false }),
+    );
+    lamp.position.set(side * 0.530, -0.640, -3.14);
+    group.add(lamp);
+    const form = new THREE.Mesh(
+      new THREE.BoxGeometry(0.02, 0.05, 0.30),
+      new THREE.MeshBasicMaterial({ color: 0x6fe6a0, toneMapped: false }),
+    );
+    form.position.set(side * 0.505, -0.145, -0.10);
+    group.add(form);
+  }
+
+  // -------------------------------------------------------------------------
+  // 10. Frameless teardrop ITO bubble canopy (clears the HUD at y = 1.38+)
+  // -------------------------------------------------------------------------
+  const canopyRings = [
+    { z: -4.30, rx: 0.180, ry: 0.010, y: 0.700 },
+    { z: -4.15, rx: 0.320, ry: 0.200, y: 0.705 },
+    { z: -3.95, rx: 0.440, ry: 0.420, y: 0.712 },
+    { z: -3.72, rx: 0.510, ry: 0.600, y: 0.722 },
+    { z: -3.50, rx: 0.545, ry: 0.660, y: 0.728 },
+    { z: -3.20, rx: 0.570, ry: 0.675, y: 0.732 },
+    { z: -2.70, rx: 0.585, ry: 0.675, y: 0.735 },
+    { z: -2.20, rx: 0.580, ry: 0.660, y: 0.732 },
+    { z: -2.00, rx: 0.578, ry: 0.655, y: 0.732 },
+    { z: -1.80, rx: 0.565, ry: 0.600, y: 0.728 },
+    { z: -1.40, rx: 0.545, ry: 0.460, y: 0.722 },
+    { z: -1.10, rx: 0.520, ry: 0.330, y: 0.716 },
+    { z: -0.96, rx: 0.500, ry: 0.240, y: 0.712 },
+  ];
+  const canopy = new THREE.Mesh(loftArch(canopyRings, 28, 0, Math.PI), glassMat);
+  canopy.name = 'canopy';
+  canopy.renderOrder = 4;
+  group.add(canopy);
+
+  // Crisp dark sill rails (no forward bow: the F-16 windscreen is frameless).
+  for (const side of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.05, 2.72), frameMat);
+    rail.position.set(side * 0.552, 0.726, -2.42);
+    group.add(rail);
+  }
+  // Single sculpted rear canopy hinge bow.
+  const aftArch = new THREE.Mesh(new THREE.TorusGeometry(0.505, 0.026, 8, 22, Math.PI), frameMat);
+  aftArch.scale.set(1, 0.48, 1);
+  aftArch.position.set(0, 0.712, -0.98);
+  group.add(aftArch);
+  return { canopy };
+}

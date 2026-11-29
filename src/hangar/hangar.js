@@ -1,0 +1,266 @@
+// Standalone F-16 hangar / showroom preview (hangar.html). Renders the exact
+// in-game airframe (createF16 + createCockpit) on an apron with an outdoor
+// environment map, bloom for the un-tonemapped emissives (afterburner, nav
+// lights, BFFG plasma), and live controls for engine, surfaces and stores.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createF16, updateF16Visual } from '../aircraft/f16.js';
+import { createCockpit } from '../aircraft/cockpit.js';
+import { createApron, createSkyDome, TIME_OF_DAY } from './hangar_scene.js';
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 4000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 1.2;
+controls.maxDistance = 120;
+
+// ---- environment ---------------------------------------------------------
+const sky = createSkyDome();
+scene.add(sky.mesh);
+const apron = createApron();
+scene.add(apron);
+const pmrem = new THREE.PMREMGenerator(renderer);
+
+const hemi = new THREE.HemisphereLight(0xbfd6ee, 0x5a5348, 0.6);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.camera.left = -11; sun.shadow.camera.right = 11;
+sun.shadow.camera.top = 11; sun.shadow.camera.bottom = -11;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 80;
+sun.shadow.bias = -0.0002;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+
+// ---- aircraft ------------------------------------------------------------
+const GROUND_Y = 1.56; // wheel bottoms sit at local y = -1.56
+const jet = createF16();
+jet.position.y = GROUND_Y;
+scene.add(jet);
+const cockpit = createCockpit();
+jet.add(cockpit.group);
+
+const flight = {
+  aoa: 4 * Math.PI / 180,
+  lefDeg: undefined,
+  gearPos: 1,
+  throttle: 0.65,
+  afterburner: false,
+  controls: { pitch: 0, roll: 0, yaw: 0 },
+  flapPos: 0,
+  speed: 0,
+  kts: 0,
+  onGround: false,
+  brake: false,
+  quaternion: new THREE.Quaternion(),
+  loadout: { aim9: 4, mk82: 6, bffg: 2 },
+};
+
+// ---- post ----------------------------------------------------------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ---- lighting presets ----------------------------------------------------
+let tod = 'day';
+function applyTimeOfDay(name) {
+  tod = name;
+  const p = TIME_OF_DAY[name];
+  sky.setColors(p.zenith, p.horizon, p.ground);
+  sun.color.setHex(p.sun);
+  sun.intensity = p.sunI;
+  sun.position.set(...p.sunDir).multiplyScalar(40);
+  hemi.color.setHex(p.zenith);
+  hemi.groundColor.setHex(p.ground);
+  hemi.intensity = p.hemiI;
+  renderer.toneMappingExposure = p.exposure;
+  bloom.strength = p.bloom;
+  apron.material.color.setHex(p.apron);
+  // Neutral studio reflections (low intensity) so paint and canopy pick up
+  // highlights; the hemisphere + sun do the main lighting, as in the game.
+  if (!scene.environment && new URLSearchParams(location.search).get('env') !== '0') {
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  }
+  scene.environmentIntensity = p.envI;
+  updateButtons();
+}
+
+// ---- camera presets ------------------------------------------------------
+const CAMS = {
+  'FRONT ¾': { pos: [-9.5, 2.4, -11.5], target: [0, 1.3, -0.8] },
+  'REAR ¾': { pos: [8.5, 3.2, 12.5], target: [0, 1.4, 2.5] },
+  SIDE: { pos: [-17.5, 1.9, 0.2], target: [0, 1.5, 0.2] },
+  TOP: { pos: [0.01, 22, 0.5], target: [0, 1.5, 0.5] },
+  BELLY: { pos: [-4.5, 0.35, -6.5], target: [0, 0.9, 0.0] },
+  NOZZLE: { pos: [2.2, 1.9, 10.6], target: [0, 1.65, 7.0] },
+  INTAKE: { pos: [-1.6, 0.6, -6.9], target: [0, 0.9, -3.2] },
+  STORES: { pos: [-6.6, 0.55, -3.2], target: [-3.0, 0.75, 1.2] },
+  CANOPY: { pos: [-3.0, 3.4, -5.0], target: [0, 2.3, -2.6] },
+  COCKPIT: { cockpit: true },
+};
+let camMode = 'FRONT ¾';
+let lookYaw = 0;
+let lookPitch = -0.12;
+function setCam(name) {
+  camMode = name;
+  const c = CAMS[name];
+  controls.enabled = !c.cockpit;
+  if (c.cockpit) {
+    lookYaw = 0;
+    lookPitch = -0.12;
+    camera.fov = 75;
+  } else {
+    camera.fov = 38;
+    camera.position.set(...c.pos);
+    controls.target.set(...c.target);
+    controls.update();
+  }
+  camera.updateProjectionMatrix();
+  updateButtons();
+}
+
+// Cockpit free-look by dragging.
+let dragging = false;
+canvas.addEventListener('pointerdown', (e) => { dragging = true; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerup', () => { dragging = false; });
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragging || !CAMS[camMode].cockpit) return;
+  lookYaw = THREE.MathUtils.clamp(lookYaw - e.movementX * 0.004, -2.6, 2.6);
+  lookPitch = THREE.MathUtils.clamp(lookPitch - e.movementY * 0.004, -1.2, 1.3);
+});
+
+// ---- UI ------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+let spin = false;
+function mkButtons(host, names, onClick) {
+  for (const n of names) {
+    const b = document.createElement('button');
+    b.textContent = n;
+    b.dataset.v = n;
+    b.addEventListener('click', () => onClick(n));
+    host.appendChild(b);
+  }
+}
+mkButtons($('cams'), Object.keys(CAMS), setCam);
+mkButtons($('tod'), Object.keys(TIME_OF_DAY), applyTimeOfDay);
+
+function updateButtons() {
+  for (const b of $('cams').children) b.classList.toggle('on', b.dataset.v === camMode);
+  for (const b of $('tod').children) b.classList.toggle('on', b.dataset.v === tod);
+  $('ab').classList.toggle('on', flight.afterburner);
+  $('sb').classList.toggle('on', flight.brake);
+  $('spin').classList.toggle('on', spin);
+}
+
+function bindRange(id, fmt, apply) {
+  const el = $(id);
+  const out = $(id + 'V');
+  const sync = () => { const v = parseFloat(el.value); apply(v); out.textContent = fmt(v); };
+  el.addEventListener('input', sync);
+  sync();
+  return { el, sync };
+}
+const pct = (v) => `${Math.round(v * 100)}%`;
+const num = (v) => `${v}`;
+bindRange('thr', pct, (v) => { flight.throttle = v; if (v < 0.95) flight.afterburner = false; updateButtons(); });
+bindRange('gear', pct, (v) => { flight.gearPos = v; });
+bindRange('aoa', num, (v) => { flight.aoa = v * Math.PI / 180; });
+bindRange('pitch', num, (v) => { flight.controls.pitch = v; });
+bindRange('roll', num, (v) => { flight.controls.roll = v; });
+bindRange('yaw', num, (v) => { flight.controls.yaw = v; });
+bindRange('flap', num, (v) => { flight.flapPos = v; });
+const stores = {
+  aim9: bindRange('aim9', num, (v) => { flight.loadout.aim9 = v; }),
+  mk82: bindRange('mk82', num, (v) => { flight.loadout.mk82 = v; }),
+  bffg: bindRange('bffg', num, (v) => { flight.loadout.bffg = v; }),
+};
+function setStores(a, m, b) {
+  stores.aim9.el.value = a; stores.mk82.el.value = m; stores.bffg.el.value = b;
+  for (const s of Object.values(stores)) s.sync();
+}
+$('rearm').addEventListener('click', () => setStores(4, 6, 2));
+$('clean').addEventListener('click', () => setStores(0, 0, 0));
+$('ab').addEventListener('click', () => {
+  flight.afterburner = !flight.afterburner;
+  if (flight.afterburner) { $('thr').value = 1; flight.throttle = 1; $('thrV').textContent = '100%'; }
+  updateButtons();
+});
+$('sb').addEventListener('click', () => { flight.brake = !flight.brake; updateButtons(); });
+$('spin').addEventListener('click', () => { spin = !spin; updateButtons(); });
+
+// URL overrides for scripted screenshots: ?cam=NOZZLE&tod=night&ab=1&gear=0
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get('ui') === '0') { document.getElementById('panel').style.display = 'none'; document.getElementById('hint').style.display = 'none'; }
+  if (q.get('ab') === '1') { flight.afterburner = true; flight.throttle = 1; }
+  if (q.has('thr')) flight.throttle = parseFloat(q.get('thr'));
+  if (q.has('gear')) flight.gearPos = parseFloat(q.get('gear'));
+  if (q.has('stores')) {
+    const [a, m, b] = q.get('stores').split(',').map(Number);
+    setStores(a, m, b);
+  }
+  applyTimeOfDay(TIME_OF_DAY[q.get('tod')] ? q.get('tod') : 'day');
+  const cam = (q.get('cam') || '').replace('_', ' ');
+  setCam(CAMS[cam] ? cam : Object.keys(CAMS).find((k) => k.startsWith(cam.toUpperCase())) || 'FRONT ¾');
+}
+
+// ---- loop ----------------------------------------------------------------
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  bloom.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+const _e = new THREE.Euler();
+let lastT = performance.now();
+function frame() {
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  if (spin) jet.rotation.y += dt * 0.18;
+  const inCockpit = !!CAMS[camMode].cockpit;
+  flight.quaternion.copy(jet.quaternion);
+  updateF16Visual(jet, flight, dt, inCockpit ? 'cockpit' : 'chase', true);
+  cockpit.update(dt, flight, {
+    cockpitView: inCockpit,
+    night: tod === 'night' ? 1 : tod === 'dusk' ? 0.45 : 0,
+    sunDir: sun.position.clone().normalize(),
+    sunColor: sun.color,
+  });
+  if (inCockpit) {
+    jet.updateMatrixWorld(true);
+    camera.position.set(0, 1.14, -2.13).applyMatrix4(jet.matrixWorld);
+    _e.set(lookPitch, lookYaw, 0, 'YXZ');
+    camera.quaternion.copy(jet.quaternion).multiply(new THREE.Quaternion().setFromEuler(_e));
+  } else {
+    controls.update();
+  }
+  composer.render();
+  requestAnimationFrame(frame);
+}
+window.__hangar = { jet, flight, camera, setCam, applyTimeOfDay, setStores };
+frame();

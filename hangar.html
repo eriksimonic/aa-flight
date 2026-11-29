@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FALCON / INFINITE — F-16 Hangar Preview</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0e11; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; color: #cfd8de; }
+    #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #panel { position: fixed; top: 10px; left: 10px; width: 250px; max-height: calc(100% - 20px); overflow-y: auto;
+      background: rgba(12,16,20,0.82); border: 1px solid #2b343c; border-radius: 6px; padding: 10px 12px; backdrop-filter: blur(4px); }
+    #panel h1 { font-size: 13px; letter-spacing: 0.14em; margin: 0 0 8px; color: #e8eef2; }
+    #panel h1 span { color: #5cf6ff; }
+    #panel h2 { font-size: 10px; letter-spacing: 0.16em; color: #7f8d97; margin: 12px 0 5px; border-top: 1px solid #222a31; padding-top: 8px; }
+    .row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+    .row label { flex: 0 0 74px; color: #9fb0bb; }
+    .row input[type=range] { flex: 1; }
+    .row output { flex: 0 0 34px; text-align: right; color: #e8eef2; }
+    .btns { display: flex; flex-wrap: wrap; gap: 4px; }
+    button { background: #1b232a; color: #d6e0e6; border: 1px solid #34404a; border-radius: 3px; padding: 3px 7px; font: inherit; cursor: pointer; }
+    button:hover { border-color: #5cf6ff; }
+    button.on { background: #24414a; border-color: #5cf6ff; color: #fff; }
+    #hint { position: fixed; bottom: 10px; right: 12px; color: #6e7c86; font-size: 11px; text-align: right; }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="panel">
+    <h1>F-16C BLOCK 50 <span>HANGAR</span></h1>
+
+    <h2>CAMERA</h2>
+    <div class="btns" id="cams"></div>
+
+    <h2>LIGHTING</h2>
+    <div class="btns" id="tod"></div>
+
+    <h2>ENGINE — F110-GE-129</h2>
+    <div class="row"><label>Throttle</label><input id="thr" type="range" min="0" max="1" step="0.01" value="0.65"><output id="thrV"></output></div>
+    <div class="btns"><button id="ab">AFTERBURNER</button></div>
+
+    <h2>AIRFRAME</h2>
+    <div class="row"><label>Gear</label><input id="gear" type="range" min="0" max="1" step="0.01" value="1"><output id="gearV"></output></div>
+    <div class="row"><label>LEF / AoA°</label><input id="aoa" type="range" min="0" max="25" step="0.5" value="4"><output id="aoaV"></output></div>
+    <div class="row"><label>Pitch</label><input id="pitch" type="range" min="-1" max="1" step="0.05" value="0"><output id="pitchV"></output></div>
+    <div class="row"><label>Roll</label><input id="roll" type="range" min="-1" max="1" step="0.05" value="0"><output id="rollV"></output></div>
+    <div class="row"><label>Yaw</label><input id="yaw" type="range" min="-1" max="1" step="0.05" value="0"><output id="yawV"></output></div>
+    <div class="row"><label>Flaps</label><input id="flap" type="range" min="0" max="1" step="0.05" value="0"><output id="flapV"></output></div>
+    <div class="btns"><button id="sb">SPEEDBRAKE</button><button id="spin">TURNTABLE</button></div>
+
+    <h2>STORES (live ammo)</h2>
+    <div class="row"><label>AIM-9X</label><input id="aim9" type="range" min="0" max="4" step="1" value="4"><output id="aim9V"></output></div>
+    <div class="row"><label>Mk-82</label><input id="mk82" type="range" min="0" max="6" step="1" value="6"><output id="mk82V"></output></div>
+    <div class="row"><label>BFFG-9000</label><input id="bffg" type="range" min="0" max="2" step="1" value="2"><output id="bffgV"></output></div>
+    <div class="btns"><button id="rearm">REARM</button><button id="clean">CLEAN WING</button></div>
+  </div>
+  <div id="hint">drag: orbit · right-drag: pan · wheel: zoom<br>cockpit view: drag to look around</div>
+  <script type="module" src="./src/hangar/hangar.js"></script>
+</body>
+</html>

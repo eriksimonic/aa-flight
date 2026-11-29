@@ -6,7 +6,7 @@
 // cockpit.js, the required userData animation handles, and that the additive
 // effects never pollute the airframe's measured bounding box or the shadow pass.
 import * as THREE from 'three';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { createF16, updateF16Visual } from '../src/aircraft/f16.js';
@@ -413,7 +413,12 @@ ok(ud.nozzlePetals.length === 2, 'nozzle iris rings are wired', String(ud.nozzle
 // 9. Source-level contracts
 // ---------------------------------------------------------------------------
 {
-  const src = readFileSync(fileURLToPath(new URL('../src/aircraft/f16.js', import.meta.url)), 'utf8');
+  // f16.js is a facade over the ./f16/ modules: check the whole airframe source.
+  const modDir = fileURLToPath(new URL('../src/aircraft/f16/', import.meta.url));
+  const src = [readFileSync(fileURLToPath(new URL('../src/aircraft/f16.js', import.meta.url)), 'utf8')]
+    .concat(readdirSync(modDir).filter((f) => f.endsWith('.js')).sort()
+      .map((f) => readFileSync(modDir + f, 'utf8')))
+    .join('\n');
   ok(!/Math\.random\s*\(/.test(src), 'f16.js is fully deterministic (no Math.random)');
   ok(/const HAS_DOM = typeof document !== 'undefined'/.test(src),
     'f16.js guards DOM access with HAS_DOM');
