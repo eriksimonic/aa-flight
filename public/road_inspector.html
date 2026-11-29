@@ -1,0 +1,1947 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Road &amp; Overpass Defect Inspector — Vipava</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c1117'/%3E%3Cpath d='M6 26 L16 6 L26 26' stroke='%235fd1e6' stroke-width='3' fill='none'/%3E%3Ccircle cx='16' cy='20' r='3' fill='%23ff4d5e'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #080a0d;
+    --panel: rgba(12, 16, 21, 0.93);
+    --line: #1e2731;
+    --line2: #2b3743;
+    --txt: #c8d3de;
+    --dim: #78889a;
+    --dim2: #55636f;
+    --cyan: #5fd1e6;
+    --amber: #ffb257;
+    --mag: #ff3ea5;
+    --red: #ff4d5e;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--txt);
+    font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    user-select: none; -webkit-user-select: none;
+  }
+  #view {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    cursor: grab; touch-action: none;
+  }
+  #view.dragging { cursor: grabbing; }
+  #view.marking { cursor: crosshair; }
+
+  /* ---------------- HUD ---------------- */
+  #hud {
+    position: fixed; top: 10px; right: 10px; width: 320px;
+    max-height: calc(100vh - 58px); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+    padding: 11px 12px 12px; backdrop-filter: blur(9px);
+    box-shadow: 0 18px 50px rgba(0,0,0,.55);
+    scrollbar-width: thin;
+  }
+  #hud::-webkit-scrollbar { width: 8px; }
+  #hud::-webkit-scrollbar-thumb { background: #2a343f; border-radius: 4px; }
+
+  .hud-head { border-bottom: 1px solid var(--line); padding-bottom: 9px; margin-bottom: 10px; }
+  .hud-kicker { color: var(--cyan); font-size: 9px; letter-spacing: 1.6px; }
+  .hud-title { font-size: 14px; letter-spacing: .6px; color: #e8f1f8; margin-top: 2px; font-weight: 700; }
+  .hud-sub { color: var(--dim); font-size: 10px; margin-top: 3px; }
+
+  section { border-top: 1px solid var(--line); padding: 9px 0 10px; }
+  section:first-of-type { border-top: 0; padding-top: 0; }
+  h3 {
+    margin: 0 0 7px; font-size: 9px; letter-spacing: 1.5px; color: var(--dim);
+    text-transform: uppercase; font-weight: 600;
+  }
+
+  button {
+    font: inherit; color: var(--txt); background: #151b22; border: 1px solid var(--line2);
+    border-radius: 5px; padding: 6px 8px; cursor: pointer; transition: background .12s, border-color .12s, color .12s;
+  }
+  button:hover { background: #1c2630; border-color: #3a4a5a; }
+  button:active { transform: translateY(1px); }
+  button:focus-visible { outline: 1px solid var(--cyan); outline-offset: 1px; }
+  button.on { background: rgba(255,77,94,.16); border-color: var(--red); color: #ffd9dc; }
+  button.wide { width: 100%; text-align: left; }
+  button.primary { background: #16232b; border-color: #2f5b6a; color: #bfeaf4; }
+  button.primary:hover { background: #1b2f3a; }
+  button.ghost { background: transparent; color: var(--dim); border-color: var(--line); }
+  button.ghost:hover { color: var(--txt); border-color: var(--line2); }
+
+  .jumps { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .jumps button { padding: 6px 5px; font-size: 10.5px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jumps button .k { color: var(--dim2); margin-right: 4px; }
+
+  .row { display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer; font-size: 11.5px; }
+  .row input[type=checkbox] { appearance: none; width: 13px; height: 13px; flex: 0 0 13px;
+    border: 1px solid #3b4956; border-radius: 3px; background: #0d1218; cursor: pointer; position: relative; }
+  .row input[type=checkbox]:checked { background: var(--cyan); border-color: var(--cyan); }
+  .row input[type=checkbox]:checked::after {
+    content: ""; position: absolute; left: 3px; top: 0px; width: 4px; height: 7px;
+    border: solid #06100f; border-width: 0 2px 2px 0; transform: rotate(42deg);
+  }
+  .row .spacer { flex: 1 1 auto; }
+  .tag {
+    font-size: 9px; color: var(--dim); background: #131a21; border: 1px solid var(--line);
+    border-radius: 3px; padding: 0 4px; letter-spacing: .3px;
+  }
+  .tag.hd { color: #9fe7f4; border-color: #2b5561; }
+  .tag.reg { color: #ffcd92; border-color: #5c4526; }
+
+  .legend {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+    margin-top: 6px; color: var(--dim); font-size: 9.5px;
+  }
+  .legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px;
+    margin-right: 4px; vertical-align: -1px; border: 1px solid rgba(255,255,255,.16); }
+  .legend .sw-asphalt { background: #0d141a; }
+  .legend .sw-gravel { background: #c8a878; }
+  .legend .sw-town { background: #ff8b32; }
+  .legend .sw-water { background: #367fc4; }
+
+  input[type=range] {
+    appearance: none; width: 100%; height: 14px; background: transparent; margin: 3px 0 5px; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track { height: 3px; background: #232d38; border-radius: 2px; }
+  input[type=range]::-webkit-slider-thumb {
+    appearance: none; width: 11px; height: 11px; margin-top: -4px; border-radius: 50%;
+    background: var(--cyan); border: 0; box-shadow: 0 0 0 2px #0b1015;
+  }
+  input[type=range]::-moz-range-track { height: 3px; background: #232d38; border-radius: 2px; }
+  input[type=range]::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 50%; background: var(--cyan); }
+
+  select {
+    font: inherit; color: var(--txt); background: #151b22; border: 1px solid var(--line2);
+    border-radius: 5px; padding: 4px 5px; font-size: 11px; cursor: pointer;
+  }
+
+  /* ---------------- defects ---------------- */
+  #mark-btn { width: 100%; margin-bottom: 7px; text-align: left; }
+  #mark-btn .hint { float: right; color: var(--dim2); font-size: 9.5px; margin-top: 2px; }
+
+  #pin-list { max-height: 236px; overflow-y: auto; margin: 0 -2px 7px; padding: 0 2px; }
+  #pin-list::-webkit-scrollbar { width: 7px; }
+  #pin-list::-webkit-scrollbar-thumb { background: #2a343f; border-radius: 4px; }
+  .pin {
+    border: 1px solid var(--line); border-left: 2px solid var(--red); border-radius: 4px;
+    background: #0f141a; padding: 5px 6px 6px; margin-bottom: 5px;
+  }
+  .pin.hot { box-shadow: 0 0 0 1px rgba(255,77,94,.55); }
+  .pin-top { display: flex; align-items: center; gap: 5px; font-size: 10.5px; }
+  .pin-top b { color: #ff8b96; }
+  .pin-top .co { color: var(--dim); letter-spacing: .2px; }
+  .pin-top .spacer { flex: 1 1 auto; }
+  .pin-top button {
+    padding: 0 5px; font-size: 10px; line-height: 16px; background: transparent;
+    border-color: transparent; color: var(--dim);
+  }
+  .pin-top button:hover { color: var(--txt); background: #1a232c; }
+  .pin-top button.del:hover { color: var(--red); }
+  .pin input.note {
+    width: 100%; margin-top: 3px; font: inherit; font-size: 10.5px; color: var(--txt);
+    background: #0a0f14; border: 1px solid #1c252e; border-radius: 3px; padding: 3px 5px;
+  }
+  .pin input.note:focus { outline: none; border-color: #33606d; }
+  .pin input.note::placeholder { color: #3d4854; }
+
+  #defect-actions { display: grid; grid-template-columns: 1fr auto; gap: 5px; }
+  .empty-note { color: var(--dim2); font-size: 10.5px; padding: 3px 0 4px; }
+
+  .data-line { border-top: 1px solid var(--line); padding-top: 8px; color: var(--dim2); font-size: 9.5px; line-height: 1.6; }
+  .data-line b { color: var(--dim); font-weight: 400; }
+  .ok { color: #57c98c; }
+  .bad { color: #ff6b7a; }
+
+  /* ---------------- status bar ---------------- */
+  #status {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 26px; display: flex; align-items: center;
+    gap: 16px; padding: 0 12px; font-size: 10.5px; color: var(--dim);
+    background: rgba(7, 9, 12, .94); border-top: 1px solid var(--line); white-space: nowrap;
+    overflow: hidden; letter-spacing: .2px;
+  }
+  #status b { color: var(--txt); font-weight: 500; }
+  #status .sep { color: #2c3843; }
+  #status .zone-hd { color: var(--cyan); }
+  #status .zone-reg { color: var(--amber); }
+  #status .grow { flex: 1 1 auto; }
+  #status .hint { color: var(--dim2); }
+
+  /* ---------------- boot ---------------- */
+  #boot {
+    position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 45%, #101820 0%, #06080b 70%);
+    transition: opacity .35s ease; padding: 20px;
+  }
+  #boot.hidden { opacity: 0; pointer-events: none; }
+  .boot-card { width: min(560px, 100%); }
+  .boot-kicker { color: var(--cyan); font-size: 9.5px; letter-spacing: 3px; }
+  .boot-title { font-size: 19px; color: #eaf3fa; margin: 5px 0 2px; letter-spacing: .5px; }
+  .boot-sub { color: var(--dim); font-size: 11px; margin-bottom: 18px; }
+  .boot-bar { height: 2px; background: #1a222b; border-radius: 2px; overflow: hidden; }
+  .boot-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2d7f92, var(--cyan)); transition: width .18s ease; }
+  .boot-msg { color: var(--dim); font-size: 10.5px; margin-top: 9px; min-height: 14px; }
+  .boot-err { color: #ff8b96; font-size: 11px; margin-top: 14px; white-space: pre-wrap; line-height: 1.7; }
+
+  /* ---------------- toast / modal ---------------- */
+  #toast {
+    position: fixed; left: 50%; bottom: 42px; transform: translate(-50%, 8px);
+    background: rgba(20, 30, 38, .97); border: 1px solid #2c4653; color: #cfeef6;
+    padding: 7px 14px; border-radius: 6px; font-size: 11px; opacity: 0; pointer-events: none;
+    transition: opacity .18s, transform .18s; z-index: 30;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  #modal { position: fixed; inset: 0; z-index: 35; background: rgba(4,6,9,.72); display: grid; place-items: center; padding: 24px; }
+  #modal.hidden { display: none; }
+  .modal-card { width: min(720px, 100%); background: #0d1218; border: 1px solid var(--line2); border-radius: 9px; padding: 12px; }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; color: var(--dim); font-size: 10px; letter-spacing: 1.5px; margin-bottom: 8px; }
+  #modal-text {
+    width: 100%; height: 320px; resize: vertical; font: 11px/1.6 ui-monospace, Menlo, Consolas, monospace;
+    color: #d5e2ec; background: #080c10; border: 1px solid #1c252e; border-radius: 5px; padding: 9px;
+  }
+  .modal-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<aside id="hud">
+  <div class="hud-head">
+    <div class="hud-kicker">VIPAVA · BAKED SDF REVIEW</div>
+    <div class="hud-title">Road &amp; Overpass Defect Inspector</div>
+    <div class="hud-sub">100 × 100 km theatre · 10 km chunks</div>
+  </div>
+
+  <section>
+    <h3>Quick jump</h3>
+    <div class="jumps" id="jump-grid"></div>
+  </section>
+
+  <section>
+    <h3>Layers</h3>
+    <label class="row"><input type="checkbox" id="ly-ortho" checked /> Satellite ortho <span class="spacer"></span><span class="tag" id="tag-ortho">—</span></label>
+    <input type="range" id="op-ortho" min="0" max="100" step="1" value="100" title="Ortho opacity" />
+
+    <label class="row"><input type="checkbox" id="ly-hd" checked /> Road SDF · HD <span class="spacer"></span><span class="tag hd">4096²</span></label>
+    <label class="row"><input type="checkbox" id="ly-reg" checked /> Road SDF · Regional <span class="spacer"></span><span class="tag reg">4096²</span></label>
+    <input type="range" id="op-roads" min="10" max="100" step="1" value="90" title="Road SDF opacity" />
+    <div class="row" style="cursor:default">
+      <span>Road style</span><span class="spacer"></span>
+      <select id="road-mode">
+        <option value="contrast">High Contrast</option>
+        <option value="asphalt">Asphalt</option>
+      </select>
+    </div>
+
+    <label class="row" style="margin-top:4px"><input type="checkbox" id="ly-bridges" checked /> Bridges / Overpasses <span class="spacer"></span><span class="tag" id="tag-bridge">—</span></label>
+    <label class="row"><input type="checkbox" id="ly-seam" checked /> HD / Reg seam box</label>
+    <label class="row"><input type="checkbox" id="ly-grid" checked /> 10 km chunk grid</label>
+
+    <div class="legend">
+      <span><i class="sw-asphalt"></i>asphalt</span>
+      <span><i class="sw-gravel"></i>gravel / dirt</span>
+      <span><i class="sw-town"></i>town footprint</span>
+      <span><i class="sw-water"></i>rivers</span>
+    </div>
+  </section>
+
+  <section>
+    <h3>Final Bake composite</h3>
+    <label class="row"><input type="checkbox" id="ly-final" /> Final Bake <span class="spacer"></span><span class="tag hd">composite</span></label>
+    <label class="row"><input type="checkbox" id="ly-towns" /> Towns / city footprint <span class="spacer"></span><span class="tag">city_night</span></label>
+    <div class="empty-note" style="padding-top:4px">Ortho + land-use tint + rivers + roads (asphalt &amp; gravel), with the baked town footprint on top. Turn Towns off to see the base layers without the city mask.</div>
+  </section>
+
+  <section>
+    <h3>Defects <span class="tag" id="pin-count">0</span></h3>
+    <button id="mark-btn" class="wide">◉ Mark Defect Mode <span class="hint">SHIFT+CLICK</span></button>
+    <div id="pin-list"><div class="empty-note">No defects yet — click the map with <b>Mark Defect Mode</b>, or shift+click anywhere.</div></div>
+    <div id="defect-actions">
+      <button id="copy-btn" class="primary">Copy Defect Report</button>
+      <button id="clear-btn" class="ghost" title="Delete all pins">Clear</button>
+    </div>
+  </section>
+
+  <div class="data-line" id="data-line">initialising…</div>
+</aside>
+
+<div id="status">
+  <span>X <b id="st-x">—</b> m</span>
+  <span>Z <b id="st-z">—</b> m</span>
+  <span class="sep">|</span>
+  <span>CHUNK <b id="st-chunk">—</b></span>
+  <span>ZONE <b id="st-zone">—</b></span>
+  <span class="sep">|</span>
+  <span id="st-scale">1:—</span>
+  <span class="sep">|</span>
+  <span id="st-span">SPAN —</span>
+  <span class="grow"></span>
+  <span class="hint">DRAG PAN · WHEEL ZOOM · SHIFT+CLICK MARK · M MARK MODE · 1-6 JUMP</span>
+</div>
+
+<div id="toast"></div>
+
+<div id="modal" class="hidden">
+  <div class="modal-card">
+    <div class="modal-head"><span>DEFECT REPORT</span><button id="modal-close" class="ghost" style="padding:1px 7px">✕</button></div>
+    <textarea id="modal-text" spellcheck="false"></textarea>
+    <div class="modal-foot"><button id="modal-copy" class="primary">Copy to clipboard</button></div>
+  </div>
+</div>
+
+<div id="boot">
+  <div class="boot-card">
+    <div class="boot-kicker">FALCON / INFINITE — TOOLING</div>
+    <div class="boot-title">Road &amp; Overpass Defect Inspector</div>
+    <div class="boot-sub">Decoding baked road SDFs (asphalt + gravel), ortho tiers, land-use, rivers and OSM bridge polylines…</div>
+    <div class="boot-bar"><i id="boot-fill"></i></div>
+    <div class="boot-msg" id="boot-msg">Starting…</div>
+    <div class="boot-err" id="boot-err"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/*
+ * Coordinate convention (verified against the bakes, not guessed):
+ *
+ *   world X: west (-) -> east (+)   == canvas X left -> right
+ *   world Z: north (-) -> south (+) == canvas Y top  -> bottom
+ *
+ *   scripts/bake_road_sdf.py rasterises with
+ *       xs[i] = xMin + i * (xMax-xMin)/(w-1),  zs[j] = zMin + j * (zMax-zMin)/(h-1)
+ *   and writes row-major buffers where row 0 is zs[0] == zMin. PIL saves that
+ *   image top-down, so PNG row 0 is zMin. scripts/bake_vipava_ortho.py bakes
+ *   texel (0,0) = (xMin, zMin) (NORTH-WEST) the same way, and terrainview.js
+ *   loads every tier with flipY = false and
+ *       uv = ((x-xMin)/spanX, (z-zMin)/spanZ)
+ *   i.e. v = 0 -> zMin. Canvas2D puts image row 0 at the TOP of the rect, and
+ *   the top of our view is north == zMin, so a straight (unflipped) blit into
+ *   the world rect is exactly the game's mapping. No flip anywhere.
+ *
+ *   SDF channels (bake_road_sdf.py `pack_road_sdf`, decoded like terrainview.js):
+ *       edgeM   = (R/255 - 0.5) * 2 * sdfRangeM   (0 == asphalt edge, <0 asphalt)
+ *       widthM  = (A/255) * maxWidthM
+ *       gbLen   = length((G/255-0.5)*2, (B/255-0.5)*2)
+ *                 ~1.0 => paved asphalt, ~0.42 => gravel / dirt (<0.65).
+ */
+
+const QS = new URLSearchParams(location.search);
+
+const META_URL         = './media/vipava_landscape_meta.json';
+const ORTHO_META_URL   = './media/vipava_ortho_meta.json';
+const LANDUSE_META_URL = './media/vipava_landuse_meta.json';
+const WATER_META_URL   = './media/vipava_water_meta.json';
+const OSM_URL          = './media/vipava_osm.json';
+const ORTHO_REG_URL    = './media/vipava_ortho.jpg';
+const ORTHO_HD_URL     = './media/vipava_ortho_hd.jpg';
+const SDF_REG_URL      = './media/vipava_roads_sdf.png';
+const SDF_HD_URL       = './media/vipava_roads_sdf_hd.png';
+const LANDUSE_REG_URL  = './media/vipava_landuse.png';
+const LANDUSE_HD_URL   = './media/vipava_landuse_hd.png';
+const CITY_REG_URL     = './media/vipava_city_night.png';
+const CITY_HD_URL      = './media/vipava_city_night_hd.png';
+const RIVER_REG_URL    = './media/vipava_rivers_sdf.png';
+const RIVER_HD_URL     = './media/vipava_rivers_sdf_hd.png';
+
+const WORLD_SIZE = 100000;          // theatre 100 x 100 km
+const CHUNK_M    = 10000;           // 10 km chunks, A1..J10
+const CHUNK_X0   = -50000;
+const CHUNK_Z0   = -50000;
+
+const MIN_SPAN = 180;               // metres across the map area (close-up)
+const MAX_SPAN = 220000;            // metres across the map area (way out)
+
+const M_PER_MM = 0.0002645833;      // 96 dpi: 1 CSS px == 0.264583 mm
+
+// ---------------------------------------------------------------------------
+// tiny helpers
+// ---------------------------------------------------------------------------
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (e0, e1, x) => {
+  const t = clamp((x - e0) / (e1 - e0 || 1e-9), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+// rAF with a timeout fallback: a hidden/background tab pauses animation
+// frames, which would otherwise wedge the boot on its first yield.
+const nextFrame = () => new Promise((resolve) => {
+  let done = false;
+  const fin = () => { if (!done) { done = true; resolve(); } };
+  requestAnimationFrame(fin);
+  setTimeout(fin, 32);
+});
+const nf = new Intl.NumberFormat('en-US');
+
+function fmtM(v) {
+  if (!Number.isFinite(v)) return '—';
+  return nf.format(Math.round(v));
+}
+function fmtSpan(m) {
+  if (m >= 10000) return (m / 1000).toFixed(1) + ' km';
+  if (m >= 1000) return (m / 1000).toFixed(2) + ' km';
+  return Math.round(m) + ' m';
+}
+
+// ---------------------------------------------------------------------------
+// DOM refs
+// ---------------------------------------------------------------------------
+const view      = document.getElementById('view');
+const ctx       = view.getContext('2d');
+const hud       = document.getElementById('hud');
+const boot      = document.getElementById('boot');
+const bootFill  = document.getElementById('boot-fill');
+const bootMsg   = document.getElementById('boot-msg');
+const bootErr   = document.getElementById('boot-err');
+const dataLine  = document.getElementById('data-line');
+const toastEl   = document.getElementById('toast');
+
+const el = {
+  x: document.getElementById('st-x'),
+  z: document.getElementById('st-z'),
+  chunk: document.getElementById('st-chunk'),
+  zone: document.getElementById('st-zone'),
+  scale: document.getElementById('st-scale'),
+  span: document.getElementById('st-span'),
+};
+
+// ---------------------------------------------------------------------------
+// camera / viewport
+// ---------------------------------------------------------------------------
+const cam = { cx: 0, cz: 0, scale: 0.01 };   // scale = CSS px per metre
+let viewW = 1, viewH = 1, dpr = 1;
+
+const cursor = { x: 0, z: 0, px: 0, py: 0, inside: false };
+let drag = null;            // active pointer drag
+const inertia = { vx: 0, vy: 0, t: 0 };
+let tween = null;           // camera fly-to
+let flash = { id: -1, until: 0 };
+
+let raf = 0;
+
+// NOTE: a position:fixed element reports offsetParent === null, so the usual
+// "is it laid out" check would always say the HUD is hidden.
+function hudWidth() {
+  if (!hud || !hud.getClientRects().length) return 0;
+  const r = hud.getBoundingClientRect();
+  return r.width + 24;
+}
+function minScale() { return Math.max(60, viewW - hudWidth()) / MAX_SPAN; }
+function maxScale() { return Math.max(60, viewW - hudWidth()) / MIN_SPAN; }
+
+function screenToWorld(px, py) {
+  return {
+    x: cam.cx + (px - viewW * 0.5) / cam.scale,
+    z: cam.cz + (py - viewH * 0.5) / cam.scale,
+  };
+}
+function worldToScreen(x, z) {
+  return {
+    x: (x - cam.cx) * cam.scale + viewW * 0.5,
+    y: (z - cam.cz) * cam.scale + viewH * 0.5,
+  };
+}
+function visibleWorld() {
+  return {
+    x0: cam.cx - viewW * 0.5 / cam.scale,
+    x1: cam.cx + viewW * 0.5 / cam.scale,
+    z0: cam.cz - viewH * 0.5 / cam.scale,
+    z1: cam.cz + viewH * 0.5 / cam.scale,
+  };
+}
+function spanShown() { return (viewW - hudWidth()) / cam.scale; }
+
+// ---------------------------------------------------------------------------
+// state
+// ---------------------------------------------------------------------------
+const state = {
+  ortho: true,
+  orthoOpacity: 1,
+  roadHd: true,
+  roadReg: true,
+  roadOpacity: 0.9,
+  roadMode: 'contrast',
+  finalBake: false,
+  towns: false,
+  bridges: true,
+  seam: true,
+  grid: true,
+  mark: false,
+  pins: [],
+};
+
+let landscape = null;       // vipava_landscape_meta.json
+let orthoMeta = null;       // vipava_ortho_meta.json
+let landuseMeta = null;     // vipava_landuse_meta.json
+let waterMeta = null;       // vipava_water_meta.json
+const img = { orthoReg: null, orthoHd: null, landReg: null, landHd: null,
+              cityReg: null, cityHd: null, riverReg: null, riverHd: null };
+const road = { hd: null, reg: null };   // decoded tiers
+// Final Bake composite sub-layers: { canvas, rect } per tier.
+const overlay = {
+  land:   { reg: null, hd: null },
+  city:   { reg: null, hd: null },
+  rivers: { reg: null, hd: null },
+};
+let bridges = [];
+const warnings = [];
+
+// ---------------------------------------------------------------------------
+// world helpers
+// ---------------------------------------------------------------------------
+function boundsOf(o) {
+  const b = o || {};
+  return {
+    xMin: Number(b.xMin), xMax: Number(b.xMax),
+    zMin: Number(b.zMin), zMax: Number(b.zMax),
+    sdfRangeM: Number(b.sdfRangeM) || 60,
+    maxWidthM: Number(b.maxWidthM) || 32,
+  };
+}
+function insideBounds(x, z, b) {
+  return !!b && x >= b.xMin && x <= b.xMax && z >= b.zMin && z <= b.zMax;
+}
+
+// Texture rect expanded by half a texel on each side: the baker places texel
+// centres exactly on the bounds, canvas drawImage maps the image EDGES to the
+// destination edges, so the half-texel expansion is what makes texel centres
+// land on their true world coordinates.
+function imageRect(b, w, h) {
+  const pxX = (b.xMax - b.xMin) / Math.max(1, w - 1);
+  const pxZ = (b.zMax - b.zMin) / Math.max(1, h - 1);
+  return {
+    x0: b.xMin - pxX * 0.5, x1: b.xMax + pxX * 0.5,
+    z0: b.zMin - pxZ * 0.5, z1: b.zMax + pxZ * 0.5,
+  };
+}
+
+function chunkOf(x, z) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const ix = Math.floor((x - CHUNK_X0) / CHUNK_M);
+  const iz = Math.floor((z - CHUNK_Z0) / CHUNK_M);
+  if (ix < 0 || ix > 9 || iz < 0 || iz > 9) return null;
+  return String.fromCharCode(65 + ix) + String(iz + 1);
+}
+function zoneAt(x, z) {
+  const hd = landscape && landscape.roadsHd ? boundsOf(landscape.roadsHd) : null;
+  const rg = landscape && landscape.roadsReg ? boundsOf(landscape.roadsReg) : null;
+  if (insideBounds(x, z, hd)) return 'HD';
+  if (insideBounds(x, z, rg)) return 'REG';
+  return 'OUT';
+}
+
+// ---------------------------------------------------------------------------
+// boot plumbing
+// ---------------------------------------------------------------------------
+function setBoot(msg, pct) {
+  bootMsg.textContent = msg;
+  if (pct != null) bootFill.style.width = clamp(pct, 0, 100).toFixed(1) + '%';
+}
+function bootFail(err) {
+  bootErr.textContent =
+    (err && err.message ? err.message : String(err)) +
+    '\n\nThis page fetches ./media/* — a file:// window cannot read those.\n' +
+    'Serve the repo first:\n' +
+    '    npm run dev\n' +
+    'then open  http://127.0.0.1:5173/road_inspector.html';
+  bootFill.style.background = '#ff4d5e';
+  bootFill.style.width = '100%';
+}
+
+async function getJSON(url) {
+  let res;
+  try {
+    res = await fetch(url, { cache: 'no-cache' });
+  } catch (e) {
+    throw new Error('Could not fetch ' + url + ' (' + (e && e.message ? e.message : e) + ')');
+  }
+  if (!res.ok) throw new Error(url + ' → HTTP ' + res.status);
+  return res.json();
+}
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.decoding = 'async';
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error('Could not load image ' + url));
+    im.src = url;
+  });
+}
+async function loadImageSoft(url) {
+  try { return await loadImage(url); }
+  catch (e) { warnings.push(url.split('/').pop() + ' missing'); return null; }
+}
+
+// ---------------------------------------------------------------------------
+// Raw PNG decode (RGBA8, non-interlaced). The baked SDF / land-use / city
+// maps PACK data into the alpha channel (width, urban mask, cultivation...),
+// so drawing them through <img>/canvas would premultiply R/G/B by that alpha
+// and destroy every texel where A is 0. Reading the PNG's IDAT bytes keeps
+// all four channels exact.
+// ---------------------------------------------------------------------------
+async function loadPngPixels(url) {
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(url + ' → HTTP ' + res.status);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (let i = 0; i < 8; i++) if (buf[i] !== sig[i]) throw new Error(url + ' is not a PNG');
+
+  let p = 8, w = 0, h = 0, bitDepth = 0, colorType = 0;
+  const idat = [];
+  while (p + 12 <= buf.length) {
+    const len = ((buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]) >>> 0;
+    const type = String.fromCharCode(buf[p + 4], buf[p + 5], buf[p + 6], buf[p + 7]);
+    const data = buf.subarray(p + 8, p + 8 + len);
+    if (type === 'IHDR') {
+      w = ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]) >>> 0;
+      h = ((data[4] << 24) | (data[5] << 16) | (data[6] << 8) | data[7]) >>> 0;
+      bitDepth = data[8]; colorType = data[9];
+      if (bitDepth !== 8 || colorType !== 6) {
+        throw new Error(url + ' is not 8-bit RGBA');
+      }
+      if (data[12] !== 0) throw new Error(url + ' is interlaced');
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+    p += 12 + len;
+  }
+  if (!w || !h) throw new Error(url + ' has no IHDR');
+
+  let total = 0;
+  for (const d of idat) total += d.length;
+  const z = new Uint8Array(total);
+  let zo = 0;
+  for (const d of idat) { z.set(d, zo); zo += d.length; }
+
+  const stream = new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate'));
+  const raw = new Uint8Array(await new Response(stream).arrayBuffer());
+  const bpp = 4, stride = w * 4;
+  if (raw.length < (stride + 1) * h) throw new Error(url + ' IDAT is truncated');
+
+  const out = new Uint8Array(w * h * 4);
+  let s = 0;
+  for (let y = 0; y < h; y++) {
+    const filter = raw[s++];
+    const row = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? out[row + x - bpp] : 0;
+      const b = y > 0 ? out[row - stride + x] : 0;
+      const c = (x >= bpp && y > 0) ? out[row - stride + x - bpp] : 0;
+      let v = raw[s++];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const pa = Math.abs(b - c), pb = Math.abs(a - c),
+              pc = Math.abs(a + b - 2 * c);
+        v += (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+      }
+      out[row + x] = v & 255;
+    }
+  }
+  return { w, h, data: out };
+}
+
+async function loadPngSoft(url) {
+  try { return await loadPngPixels(url); }
+  catch (e) { warnings.push(url.split('/').pop() + ' missing'); return null; }
+}
+
+// ---------------------------------------------------------------------------
+// data loading
+// ---------------------------------------------------------------------------
+async function bootAll() {
+  setBoot('Reading metadata…', 3);
+  const [lm, om, lu, wm] = await Promise.all([
+    getJSON(META_URL), getJSON(ORTHO_META_URL),
+    getJSON(LANDUSE_META_URL).catch(() => { warnings.push('landuse meta missing'); return null; }),
+    getJSON(WATER_META_URL).catch(() => { warnings.push('water meta missing'); return null; }),
+  ]);
+  landscape = lm;
+  orthoMeta = om;
+  landuseMeta = lu;
+  waterMeta = wm;
+
+  const hd = boundsOf(lm.roadsHd);
+  const rg = boundsOf(lm.roadsReg);
+
+  setBoot('Loading ortho + SDF + composite images…', 8);
+  const [oReg, oHd, sReg, sHd, lReg, lHd] = await Promise.all([
+    loadImageSoft(ORTHO_REG_URL),
+    loadImageSoft(ORTHO_HD_URL),
+    loadImageSoft(SDF_REG_URL),
+    loadImageSoft(SDF_HD_URL),
+    loadPngSoft(LANDUSE_REG_URL),
+    loadPngSoft(LANDUSE_HD_URL),
+  ]);
+  // Decode the 4096² PNGs one at a time: each needs a ~64 MB byte buffer plus
+  // a ~64 MB inflate buffer, so keeping four of them in flight can spike a tab.
+  const cReg = await loadPngSoft(CITY_REG_URL);
+  const cHd = await loadPngSoft(CITY_HD_URL);
+  const rReg = await loadPngSoft(RIVER_REG_URL);
+  const rHd = await loadPngSoft(RIVER_HD_URL);
+  img.orthoReg = oReg;
+  img.orthoHd = oHd;
+  img.landReg = lReg; img.landHd = lHd;
+  img.cityReg = cReg; img.cityHd = cHd;
+  img.riverReg = rReg; img.riverHd = rHd;
+
+  if (sHd) {
+    setBoot('Decoding HD road SDF (4096²)…', 18);
+    road.hd = await decodeRoad('hd', sHd, hd, 18, 56);
+    await nextFrame();
+    setBoot('Building HD road layer…', 58);
+    buildRoadLayer(road.hd, state.roadMode);
+    await nextFrame();
+  } else {
+    warnings.push('roads SDF HD missing');
+  }
+
+  if (sReg) {
+    setBoot('Decoding regional road SDF (4096²)…', 64);
+    road.reg = await decodeRoad('reg', sReg, rg, 64, 78);
+    buildRoadLayer(road.reg, state.roadMode);
+    await nextFrame();
+  } else {
+    warnings.push('roads SDF regional missing');
+  }
+
+  setBoot('Building Final Bake composite layers…', 82);
+  await buildOverlays();
+  await nextFrame();
+
+  setBoot('Loading OSM bridge polylines…', 94);
+  try {
+    const osm = await getJSON(OSM_URL);
+    bridges = buildBridges(osm);
+  } catch (e) {
+    warnings.push('vipava_osm.json missing');
+  }
+
+  setBoot('Ready', 100);
+  buildJumpButtons();
+  wireHud();
+  loadPins();
+  renderPinList();
+  updateDataLine();
+
+  // Camera: start on Ajdovščina (or ?jump=razdrto / ?jump=full for a deep link).
+  const wantJump = (QS.get('jump') || '').toLowerCase();
+  const start = JUMPS.find((j) => wantJump && j.label.toLowerCase().startsWith(wantJump));
+  applyView(start ? start.x : 0, start ? start.z : 0, start ? start.span : 8000, false);
+
+  setBoot('Ready', 100);
+  setTimeout(() => boot.classList.add('hidden'), 260);
+  requestFrame();
+}
+
+// ---------------------------------------------------------------------------
+// road SDF decode: R = signed edge distance, A = width, exactly as
+// terrainview.js decodes them.
+// ---------------------------------------------------------------------------
+async function decodeRoad(tier, image, bounds, pct0, pct1) {
+  const w = image.naturalWidth || image.width;
+  const h = image.naturalHeight || image.height;
+
+  const src = document.createElement('canvas');
+  src.width = w; src.height = h;
+  const g = src.getContext('2d', { willReadFrequently: true });
+  g.drawImage(image, 0, 0);
+  const data = g.getImageData(0, 0, w, h).data;
+
+  const codes = new Uint8Array(w * h);    // 0 none, 1 shoulder, 2 asphalt, 3 gravel
+  const range = bounds.sdfRangeM;
+  const rowsPer = 384;
+  let asphaltPx = 0, gravelPx = 0;
+
+  for (let y0 = 0; y0 < h; y0 += rowsPer) {
+    const y1 = Math.min(h, y0 + rowsPer);
+    for (let y = y0; y < y1; y++) {
+      let i = y * w;
+      let p = i * 4;
+      for (let x = 0; x < w; x++, i++, p += 4) {
+        const a = data[p + 3];
+        if (a <= 5) continue;                       // no carriageway here
+        const edgeM = (data[p] / 255 - 0.5) * 2 * range;
+        // GB stores the tangent at length 1.0 (paved) or 0.42 (gravel/dirt).
+        const gx = (data[p + 1] / 255 - 0.5) * 2;
+        const gz = (data[p + 2] / 255 - 0.5) * 2;
+        const gbLen = Math.hypot(gx, gz);
+        const gravel = gbLen < 0.65;
+        if (edgeM <= 0) {
+          codes[i] = gravel ? 3 : 2;                // asphalt / gravel surface
+          if (gravel) gravelPx++; else asphaltPx++;
+        } else if (edgeM < 2.5) codes[i] = 1;       // gravel / dust shoulder
+      }
+    }
+    if ((y1 % 1536) === 0 || y1 === h) {
+      const k = pct0 + (pct1 - pct0) * (y1 / h);
+      setBoot('Decoding ' + tier.toUpperCase() + ' road SDF… ' + Math.round(y1 / h * 100) + '%', k);
+      await nextFrame();
+    }
+  }
+
+  src.width = src.height = 0;   // release the source bitmap
+  return {
+    tier, codes, w, h, bounds, asphaltPx, gravelPx,
+    rect: imageRect(bounds, w, h),
+    mips: [],
+    layer: null,
+  };
+}
+
+function buildRoadLayer(tier, mode) {
+  if (!tier) return;
+  const w = tier.w, h = tier.h;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const out = g.createImageData(w, h);
+  const o = out.data;
+
+  // "High Contrast": near-black charcoal with a faint cyan cast so the edge
+  // reads against both dark forest and bright karst. "Asphalt": warm dark grey.
+  const asp = mode === 'asphalt' ? [56, 60, 66, 232] : [7, 13, 17, 248];
+  const tanR = 202, tanG = 170, tanB = 120, tanA = 170;
+  // Gravel / dirt: warm dusty karst tan (#b89b72 / #c8a878), distinct from the
+  // charcoal asphalt in every mode.
+  const gravA = [200, 168, 120, 238];
+  const gravB = [184, 155, 114, 238];
+
+  const codes = tier.codes;
+  for (let i = 0, p = 0; i < codes.length; i++, p += 4) {
+    const k = codes[i];
+    if (k === 2) { o[p] = asp[0]; o[p + 1] = asp[1]; o[p + 2] = asp[2]; o[p + 3] = asp[3]; }
+    else if (k === 3) {
+      const c = (((i ^ (i >>> 11)) & 1) === 0) ? gravA : gravB;
+      o[p] = c[0]; o[p + 1] = c[1]; o[p + 2] = c[2]; o[p + 3] = c[3];
+    }
+    else if (k === 1) { o[p] = tanR; o[p + 1] = tanG; o[p + 2] = tanB; o[p + 3] = tanA; }
+  }
+  g.putImageData(out, 0, 0);
+
+  // Mip chain: downscaled copies so a 1-texel carriageway stays a faint line
+  // instead of aliasing away (or shimmering) at 100 km — and so panning never
+  // resamples the full 4096² bitmap every frame.
+  tier.mips = buildMips(c);
+  tier.layer = c;
+}
+
+function buildMips(base) {
+  const mips = [base];
+  let src = base;
+  while (src.width > 96 && mips.length < 7) {
+    const nw = Math.max(1, Math.round(src.width / 2));
+    const nh = Math.max(1, Math.round(src.height / 2));
+    const d = document.createElement('canvas');
+    d.width = nw; d.height = nh;
+    const g = d.getContext('2d');
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, nw, nh);
+    mips.push(d);
+    src = d;
+  }
+  return mips;
+}
+
+// ---------------------------------------------------------------------------
+// Final Bake composite: tinted land-use, rivers and town-fabric layers built
+// once from the baked PNG bytes, then drawn over the ortho under the roads.
+// ---------------------------------------------------------------------------
+function overlayEntry(canvas, bounds) {
+  return { canvas, rect: imageRect(bounds, canvas.width, canvas.height) };
+}
+
+// Bilinear resample of raw RGBA bytes into a tinted canvas. Point sampling
+// would drop sub-texel rivers when a 4096² bake is drawn at 2048².
+async function tintCanvas(px, outW, outH, tint) {
+  const c = document.createElement('canvas');
+  c.width = outW; c.height = outH;
+  const g = c.getContext('2d');
+  const im = g.createImageData(outW, outH);
+  const d = im.data;
+  const sw = px.w, sh = px.h, src = px.data;
+
+  for (let y = 0; y < outH; y++) {
+    const fy = ((y + 0.5) * sh) / outH - 0.5;
+    let y0 = Math.floor(fy);
+    const ty = clamp(fy - y0, 0, 1);
+    let y1 = y0 + 1;
+    if (y0 < 0) y0 = 0;
+    if (y0 > sh - 1) y0 = sh - 1;
+    if (y1 < 0) y1 = 0;
+    if (y1 > sh - 1) y1 = sh - 1;
+
+    for (let x = 0; x < outW; x++) {
+      const fx = ((x + 0.5) * sw) / outW - 0.5;
+      let x0 = Math.floor(fx);
+      const tx = clamp(fx - x0, 0, 1);
+      let x1 = x0 + 1;
+      if (x0 < 0) x0 = 0;
+      if (x0 > sw - 1) x0 = sw - 1;
+      if (x1 < 0) x1 = 0;
+      if (x1 > sw - 1) x1 = sw - 1;
+
+      const p00 = (y0 * sw + x0) * 4, p10 = (y0 * sw + x1) * 4;
+      const p01 = (y1 * sw + x0) * 4, p11 = (y1 * sw + x1) * 4;
+      const ch = (i) => lerp(lerp(src[p00 + i], src[p10 + i], tx),
+                             lerp(src[p01 + i], src[p11 + i], tx), ty);
+      tint(d, (y * outW + x) * 4, ch(0), ch(1), ch(2), ch(3));
+    }
+    if ((y & 511) === 511) await nextFrame();
+  }
+  g.putImageData(im, 0, 0);
+  return c;
+}
+
+// Land-use: R cultivation, G forest/wood, B rock/bare, A urban. The palette
+// stays muted so the satellite ortho still carries the real ground colour.
+function landTint(d, o, r, g, b, a) {
+  const sum = r + g + b + a;
+  if (sum < 12) { d[o + 3] = 0; return; }
+  d[o] = Math.round((120 * r + 36 * g + 158 * b + 176 * a) / sum);
+  d[o + 1] = Math.round((168 * r + 86 * g + 150 * b + 118 * a) / sum);
+  d[o + 2] = Math.round((74 * r + 42 * g + 132 * b + 150 * a) / sum);
+  d[o + 3] = clamp(sum * 0.14, 0, 148);
+}
+
+// City / town fabric: R roof bump, G urban mask, B night lights, A road mask.
+// Amber footprint with a warm-yellow lit core makes a town's baked extent
+// obvious, which is exactly what you need when a town "looks weird".
+function cityTint(d, o, r, g, b) {
+  const bump = r / 255, urban = g / 255, night = b / 255;
+  const alpha = clamp(urban * 0.62 + night * 0.75 + bump * 0.10, 0, 1);
+  if (alpha < 0.02) { d[o + 3] = 0; return; }
+  d[o] = 255;
+  d[o + 1] = clamp(105 + 110 * night + 25 * urban, 0, 255);
+  d[o + 2] = clamp(35 + 100 * night + 20 * urban, 0, 255);
+  d[o + 3] = alpha * 235;
+}
+
+// River SDF: R sdfNorm (0.5 == bank, < 0.5 water), A width / 80 m.
+function riverTint(d, o, r, g, b, a) {
+  const sdf = r / 255;
+  const widthN = a / 255;
+  const water = 1 - smoothstep(0.40, 0.505, sdf);
+  if (water < 0.01 || widthN < 0.01) { d[o + 3] = 0; return; }
+  const centre = smoothstep(0.30, 0.0, sdf);
+  d[o] = Math.round(lerp(48, 120, centre * 0.5));
+  d[o + 1] = Math.round(lerp(118, 190, centre * 0.5));
+  d[o + 2] = Math.round(lerp(196, 235, centre * 0.5));
+  d[o + 3] = clamp(water * (0.35 + 0.65 * widthN), 0, 1) * 230;
+}
+
+function overlayDims(bounds, px, cap) {
+  const w = Math.min(cap, Number(bounds.width) || px.w);
+  const h = Math.min(cap, Number(bounds.height) || px.h);
+  return [Math.max(1, w | 0), Math.max(1, h | 0)];
+}
+
+async function buildOverlays() {
+  const jobs = [
+    ['land', 'reg', img.landReg, landuseMeta && landuseMeta.landuseReg, landTint, 1024],
+    ['land', 'hd', img.landHd, landuseMeta && landuseMeta.landuseHd, landTint, 2048],
+    ['rivers', 'reg', img.riverReg, waterMeta && waterMeta.riversReg, riverTint, 1024],
+    ['rivers', 'hd', img.riverHd, waterMeta && waterMeta.riversHd, riverTint, 2048],
+    ['city', 'reg', img.cityReg, landscape && landscape.cityNight, cityTint, 2048],
+    ['city', 'hd', img.cityHd, landscape && landscape.cityNightHd, cityTint, 2048],
+  ];
+  for (const [kind, tier, px, bounds, tint, cap] of jobs) {
+    if (!px || !bounds) continue;
+    const [w, h] = overlayDims(bounds, px, cap);
+    overlay[kind][tier] = overlayEntry(await tintCanvas(px, w, h, tint), bounds);
+    await nextFrame();
+  }
+  // The 4096² city/river byte buffers are no longer needed once tinted.
+  img.landReg = img.landHd = null;
+  img.cityReg = img.cityHd = null;
+  img.riverReg = img.riverHd = null;
+}
+
+// ---------------------------------------------------------------------------
+// OSM bridges / overpasses
+// ---------------------------------------------------------------------------
+function parsePoints(src) {
+  const out = [];
+  if (!Array.isArray(src)) return out;
+  for (let i = 0; i < src.length; i++) {
+    const p = src[i];
+    let x, z;
+    if (Array.isArray(p) || (p && typeof p.length === 'number')) { x = Number(p[0]); z = Number(p[1]); }
+    else if (p && typeof p === 'object') { x = Number(p.x); z = Number(p.z); }
+    else continue;
+    if (Number.isFinite(x) && Number.isFinite(z)) out.push(x, z);   // flat pairs
+  }
+  return out;
+}
+
+function isBridgeWay(r) {
+  if (r.b === 1 || r.b === true) return true;
+  if (r.bridge === true || r.bridge === 1) return true;
+  if (typeof r.bridge === 'string') {
+    const s = r.bridge.toLowerCase();
+    return s === 'yes' || s === 'viaduct' || s === 'true' || s === '1';
+  }
+  return false;
+}
+
+function buildBridges(osm) {
+  const out = [];
+  const list = (osm && (osm.roads || osm.ways || osm.elements)) || [];
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    if (!r || !isBridgeWay(r)) continue;
+    const pts = parsePoints(r.pts || r.points || r.geometry);
+    if (pts.length < 4) continue;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let k = 0; k < pts.length; k += 2) {
+      const x = pts[k], z = pts[k + 1];
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (z < z0) z0 = z; if (z > z1) z1 = z;
+    }
+    let w = Number(r.w);
+    if (!Number.isFinite(w) || w <= 0) w = 8;
+    out.push({ pts, w, x0, x1, z0, z1 });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// camera moves
+// ---------------------------------------------------------------------------
+function applyView(x, z, span, animate) {
+  const avail = Math.max(60, viewW - hudWidth());
+  const targetScale = clamp(avail / span, minScale(), maxScale());
+  // Centre the requested point in the map area that the HUD is not covering.
+  const targetCx = x + hudWidth() / (2 * targetScale);
+  const targetCz = z;
+
+  if (!animate) {
+    cam.cx = targetCx; cam.cz = targetCz; cam.scale = targetScale;
+    tween = null; inertia.vx = inertia.vy = 0;
+    requestFrame();
+    return;
+  }
+  tween = {
+    t0: performance.now(), dur: 460,
+    fx: cam.cx, fz: cam.cz, fs: cam.scale,
+    tx: targetCx, tz: targetCz, ts: targetScale,
+  };
+  inertia.vx = inertia.vy = 0;
+  requestFrame();
+}
+
+function zoomAt(px, py, factor) {
+  const before = screenToWorld(px, py);
+  const next = clamp(cam.scale * factor, minScale(), maxScale());
+  if (next === cam.scale) return;
+  cam.scale = next;
+  const after = screenToWorld(px, py);
+  cam.cx += before.x - after.x;
+  cam.cz += before.z - after.z;
+  tween = null;
+  requestFrame();
+}
+
+// ---------------------------------------------------------------------------
+// frame loop
+// ---------------------------------------------------------------------------
+function requestFrame() {
+  if (!raf) raf = requestAnimationFrame(frame);
+}
+
+function frame(now) {
+  raf = 0;
+  const busy = stepAnimations(now);
+  draw(now);
+  updateStatus();
+  if (busy) raf = requestAnimationFrame(frame);
+}
+
+function stepAnimations(now) {
+  let busy = false;
+
+  if (tween) {
+    const k = clamp((now - tween.t0) / tween.dur, 0, 1);
+    const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    cam.cx = lerp(tween.fx, tween.tx, e);
+    cam.cz = lerp(tween.fz, tween.tz, e);
+    cam.scale = Math.exp(lerp(Math.log(tween.fs), Math.log(tween.ts), e));
+    if (k >= 1) tween = null;
+    busy = true;
+  }
+
+  if (Math.abs(inertia.vx) > 8 || Math.abs(inertia.vy) > 8) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - inertia.t) / 1000));
+    inertia.t = now;
+    cam.cx -= (inertia.vx * dt) / cam.scale;
+    cam.cz -= (inertia.vy * dt) / cam.scale;
+    const damp = Math.exp(-dt * 5.5);
+    inertia.vx *= damp;
+    inertia.vy *= damp;
+    busy = true;
+  } else if (!drag) {
+    inertia.vx = inertia.vy = 0;
+  }
+
+  if (flash.id >= 0 && now < flash.until) busy = true;
+
+  return busy;
+}
+
+// ---------------------------------------------------------------------------
+// drawing
+// ---------------------------------------------------------------------------
+function draw(now) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#080a0d';
+  ctx.fillRect(0, 0, viewW, viewH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'medium';
+
+  const vis = visibleWorld();
+
+  if (state.finalBake) {
+    drawOrtho(vis);
+    drawOverlay(overlay.land.reg, vis);
+    drawOverlay(overlay.land.hd, vis);
+    drawOverlay(overlay.rivers.reg, vis);
+    drawOverlay(overlay.rivers.hd, vis);
+    drawRoads(vis);
+  } else {
+    drawOrtho(vis);
+    drawRoads(vis);
+  }
+  // Towns / city footprint is an independent toggle: leave Final Bake off and
+  // switch it on to inspect exactly where the bake put urban fabric.
+  if (state.towns) {
+    drawOverlay(overlay.city.reg, vis);
+    drawOverlay(overlay.city.hd, vis);
+  }
+  if (state.bridges) drawBridges(vis);
+  if (state.seam) drawSeamBox();
+  if (state.grid) drawChunkGrid(vis);
+  drawScaleBar();
+  drawPins(now);
+}
+
+function drawWorldImage(src, rect, opacity, vis, nearest) {
+  const w = src.width | 0, h = src.height | 0;
+  if (!w || !h) return;
+  const ix0 = Math.max(rect.x0, vis.x0), ix1 = Math.min(rect.x1, vis.x1);
+  const iz0 = Math.max(rect.z0, vis.z0), iz1 = Math.min(rect.z1, vis.z1);
+  if (ix1 <= ix0 || iz1 <= iz0) return;
+
+  const spanX = rect.x1 - rect.x0, spanZ = rect.z1 - rect.z0;
+
+  // Snap the source window to whole texels so a magnified edge stays sharp and
+  // the destination is derived from the snapped window (no drift).
+  let s0x = clamp(Math.floor(((ix0 - rect.x0) / spanX) * w) - 1, 0, w - 1);
+  let s1x = clamp(Math.ceil(((ix1 - rect.x0) / spanX) * w) + 1, s0x + 1, w);
+  let s0y = clamp(Math.floor(((iz0 - rect.z0) / spanZ) * h) - 1, 0, h - 1);
+  let s1y = clamp(Math.ceil(((iz1 - rect.z0) / spanZ) * h) + 1, s0y + 1, h);
+
+  const wx0 = rect.x0 + (s0x / w) * spanX;
+  const wx1 = rect.x0 + (s1x / w) * spanX;
+  const wz0 = rect.z0 + (s0y / h) * spanZ;
+  const wz1 = rect.z0 + (s1y / h) * spanZ;
+
+  const dx = (wx0 - cam.cx) * cam.scale + viewW * 0.5;
+  const dy = (wz0 - cam.cz) * cam.scale + viewH * 0.5;
+  const dw = (wx1 - wx0) * cam.scale;
+  const dh = (wz1 - wz0) * cam.scale;
+  if (dw <= 0 || dh <= 0) return;
+
+  ctx.globalAlpha = opacity;
+  if (nearest) ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(src, s0x, s0y, s1x - s0x, s1y - s0y, dx, dy, dw, dh);
+  if (nearest) ctx.imageSmoothingEnabled = true;
+  ctx.globalAlpha = 1;
+}
+
+function drawOrtho(vis) {
+  if (!state.ortho || state.orthoOpacity <= 0.001) return;
+  const o = state.orthoOpacity;
+
+  // Regional first (100 km), then the HD inset on top. Both are the same Esri
+  // mosaic, baked with texel (0,0) at (xMin, zMin), so they align exactly.
+  if (img.orthoReg && orthoMeta && orthoMeta.regional) {
+    const b = orthoMeta.regional;
+    const r = imageRect(b, img.orthoReg.naturalWidth, img.orthoReg.naturalHeight);
+    drawWorldImage(img.orthoReg, r, o, vis);
+  }
+  if (img.orthoHd && orthoMeta && orthoMeta.hd) {
+    const b = orthoMeta.hd;
+    const r = imageRect(b, img.orthoHd.naturalWidth, img.orthoHd.naturalHeight);
+    const sx = Math.max(vis.x0, b.xMin), ex = Math.min(vis.x1, b.xMax);
+    const sz = Math.max(vis.z0, b.zMin), ez = Math.min(vis.z1, b.zMax);
+    if (ex > sx && ez > sz) drawWorldImage(img.orthoHd, r, o, vis);
+  }
+}
+
+function drawOverlay(entry, vis) {
+  if (!entry || !entry.canvas) return;
+  drawWorldImage(entry.canvas, entry.rect, 1, vis);
+}
+
+function drawRoads(vis) {
+  if (state.roadOpacity <= 0.01) return;
+  // The bake hands the HD inset over to the regional bake (terrainview.js mixes
+  // them across a 0.02 uv band). Here the regional SDF is drawn only where the
+  // HD one does not cover, otherwise its ~1-texel width floor (≈98 m ribbons)
+  // would swallow every street inside the HD box.
+  const hdRect = (state.roadHd && road.hd) ? road.hd.rect : null;
+  if (state.roadReg) drawRoadTier(road.reg, vis, hdRect);
+  if (state.roadHd) drawRoadTier(road.hd, vis, null);
+}
+
+function drawRoadTier(tier, vis, holeRect) {
+  if (!tier || !tier.mips || !tier.mips.length) return;
+  const r = tier.rect;
+  if (r.x1 < vis.x0 || r.x0 > vis.x1 || r.z1 < vis.z0 || r.z0 > vis.z1) return;
+
+  const texelM = (r.x1 - r.x0) / tier.w;
+  const pxPerTexel = cam.scale * texelM;
+
+  let lvl = 0;
+  while (lvl + 1 < tier.mips.length && pxPerTexel * (1 << lvl) < 0.55) lvl++;
+
+  // Magnified past ~4 screen px per texel a bilinear edge becomes a 40 px wide
+  // gradient; showing the texels crisp is far more useful when you are hunting
+  // a broken SDF edge.
+  const nearest = pxPerTexel * (1 << lvl) >= 3.5;
+
+  if (holeRect) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, viewW, viewH);
+    const a = worldToScreen(holeRect.x0, holeRect.z0);
+    const b = worldToScreen(holeRect.x1, holeRect.z1);
+    ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+    ctx.clip('evenodd');
+    drawWorldImage(tier.mips[lvl], r, state.roadOpacity, vis, nearest);
+    ctx.restore();
+  } else {
+    drawWorldImage(tier.mips[lvl], r, state.roadOpacity, vis, nearest);
+  }
+}
+
+function drawBridges(vis) {
+  if (!bridges.length) return;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let i = 0; i < bridges.length; i++) {
+    const b = bridges[i];
+    if (b.x1 < vis.x0 || b.x0 > vis.x1 || b.z1 < vis.z0 || b.z0 > vis.z1) continue;
+
+    const pts = b.pts;
+    ctx.beginPath();
+    const sx = (pts[0] - cam.cx) * cam.scale + viewW * 0.5;
+    const sy = (pts[1] - cam.cz) * cam.scale + viewH * 0.5;
+    ctx.moveTo(sx, sy);
+    for (let k = 2; k < pts.length; k += 2) {
+      ctx.lineTo((pts[k] - cam.cx) * cam.scale + viewW * 0.5,
+                 (pts[k + 1] - cam.cz) * cam.scale + viewH * 0.5);
+    }
+
+    const deckPx = Math.max(1.15, b.w * cam.scale);
+    // At the 100 km overview a bridge deck is well under a pixel; a fat glow on
+    // 423 ways would read as a magenta wall over the ortho. Fade the binder and
+    // the halo out with the deck size, keeping 1 px of magenta as the marker.
+    const detail = clamp((deckPx - 1.15) / 3.5, 0, 1);
+    ctx.strokeStyle = 'rgba(255, 150, 60, ' + (0.10 + 0.32 * detail).toFixed(3) + ')';
+    ctx.lineWidth = deckPx + 1.2 + 2.2 * detail;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 62, 165, ' + (0.55 + 0.45 * detail).toFixed(3) + ')';
+    ctx.lineWidth = deckPx;
+    ctx.stroke();
+  }
+}
+
+function drawSeamBox() {
+  if (!landscape || !landscape.roadsHd) return;
+  const b = landscape.roadsHd;
+  const a = worldToScreen(b.xMin, b.zMin);
+  const c = worldToScreen(b.xMax, b.zMax);
+  if (c.x < 0 || a.x > viewW || c.y < 0 || a.y > viewH) return;
+
+  ctx.save();
+  ctx.setLineDash([9, 6]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(255, 205, 80, 0.85)';
+  ctx.strokeRect(a.x + 0.5, a.y + 0.5, c.x - a.x, c.y - a.y);
+  ctx.setLineDash([]);
+
+  ctx.font = '10px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'left';
+  const label = 'HD SDF ' + fmtSpan(b.xMax - b.xMin) + ' × ' + fmtSpan(b.zMax - b.zMin);
+  const lx = Math.max(6, Math.min(a.x + 6, viewW - 160));
+  const ly = Math.max(14, Math.min(a.y - 5, viewH - 8));
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = 'rgba(8, 11, 14, 0.82)';
+  ctx.fillRect(lx - 4, ly - 12, tw + 8, 14);
+  ctx.fillStyle = 'rgba(255, 205, 80, 0.95)';
+  ctx.fillText(label, lx, ly + 1);
+  ctx.restore();
+}
+
+function drawChunkGrid(vis) {
+  const chunkPx = CHUNK_M * cam.scale;
+  if (chunkPx < 5) return;
+
+  ctx.save();
+  ctx.lineWidth = 1;
+
+  // Lines
+  for (let i = 0; i <= 10; i++) {
+    const wx = CHUNK_X0 + i * CHUNK_M;
+    if (wx < vis.x0 || wx > vis.x1) continue;
+    const sx = Math.round((wx - cam.cx) * cam.scale + viewW * 0.5) + 0.5;
+    const axis = (i === 5);
+    ctx.strokeStyle = axis ? 'rgba(120, 200, 235, 0.30)' : 'rgba(120, 190, 225, 0.15)';
+    ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, viewH); ctx.stroke();
+  }
+  for (let j = 0; j <= 10; j++) {
+    const wz = CHUNK_Z0 + j * CHUNK_M;
+    if (wz < vis.z0 || wz > vis.z1) continue;
+    const sy = Math.round((wz - cam.cz) * cam.scale + viewH * 0.5) + 0.5;
+    const axis = (j === 5);
+    ctx.strokeStyle = axis ? 'rgba(120, 200, 235, 0.30)' : 'rgba(120, 190, 225, 0.15)';
+    ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(viewW, sy); ctx.stroke();
+  }
+
+  // Labels
+  if (chunkPx >= 46) {
+    ctx.font = '10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let ix = 0; ix < 10; ix++) {
+      for (let iz = 0; iz < 10; iz++) {
+        const wx = CHUNK_X0 + (ix + 0.5) * CHUNK_M;
+        const wz = CHUNK_Z0 + (iz + 0.5) * CHUNK_M;
+        if (wx < vis.x0 || wx > vis.x1 || wz < vis.z0 || wz > vis.z1) continue;
+        const sx = (wx - cam.cx) * cam.scale + viewW * 0.5;
+        const sy = (wz - cam.cz) * cam.scale + viewH * 0.5;
+        const label = String.fromCharCode(65 + ix) + (iz + 1);
+        ctx.fillStyle = 'rgba(6, 9, 12, 0.55)';
+        ctx.fillText(label, sx + 0.6, sy + 0.8);
+        ctx.fillStyle = 'rgba(180, 220, 240, 0.55)';
+        ctx.fillText(label, sx, sy);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawScaleBar() {
+  const px = cam.scale;
+  const targetM = 130 / px;
+  const pow = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, targetM))));
+  let best = pow;
+  for (const s of [2, 5, 10]) if (s * pow <= targetM * 1.8) best = s * pow;
+  const lenPx = best * px;
+  if (!(lenPx > 24 && lenPx < viewW * 0.42)) return;
+
+  const x0 = 14, y0 = viewH - 46;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(200, 220, 235, 0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x0 + 0.5, y0);
+  ctx.lineTo(x0 + lenPx, y0);
+  ctx.moveTo(x0 + 0.5, y0 - 4);
+  ctx.lineTo(x0 + 0.5, y0 + 4);
+  ctx.moveTo(x0 + lenPx, y0 - 4);
+  ctx.lineTo(x0 + lenPx, y0 + 4);
+  ctx.stroke();
+
+  ctx.font = '10px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = 'rgba(205, 225, 240, 0.75)';
+  ctx.fillText(fmtSpan(best), x0, y0 - 6);
+  ctx.restore();
+}
+
+function drawPins(now) {
+  if (!state.pins.length) return;
+  const labelZoom = spanShown() < 24000;
+
+  for (let i = 0; i < state.pins.length; i++) {
+    const p = state.pins[i];
+    const s = worldToScreen(p.x, p.z);
+    if (s.x < -80 || s.y < -80 || s.x > viewW + 80 || s.y > viewH + 80) continue;
+
+    const hot = (flash.id === p.id && now < flash.until);
+    const cy = s.y - 17;
+    const r = hot ? 11 : 9;
+
+    // stem + exact point
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x, cy + r * 0.55);
+    ctx.strokeStyle = 'rgba(20, 8, 11, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.strokeStyle = '#ff4d5e';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 1.7, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffd2d6';
+    ctx.fill();
+
+    // head
+    ctx.beginPath();
+    ctx.arc(s.x, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = hot ? '#ff2b3f' : '#e02234';
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = hot ? '#fff2f3' : 'rgba(255, 236, 238, 0.92)';
+    ctx.stroke();
+
+    ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff7f8';
+    ctx.fillText(String(p.id), s.x, cy + 0.5);
+
+    if (labelZoom && p.note) {
+      const txt = p.note.length > 42 ? p.note.slice(0, 41) + '…' : p.note;
+      ctx.font = '10px ui-monospace, Menlo, Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(txt).width;
+      const lx = s.x + r + 6;
+      const ly = cy;
+      ctx.fillStyle = 'rgba(8, 11, 15, 0.82)';
+      ctx.fillRect(lx - 3, ly - 8, tw + 8, 16);
+      ctx.fillStyle = 'rgba(255, 205, 210, 0.95)';
+      ctx.fillText(txt, lx + 1, ly + 0.5);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// status bar
+// ---------------------------------------------------------------------------
+function updateStatus() {
+  if (cursor.inside || drag) {
+    el.x.textContent = fmtM(cursor.x);
+    el.z.textContent = fmtM(cursor.z);
+    el.chunk.textContent = chunkOf(cursor.x, cursor.z) || '—';
+    const zone = zoneAt(cursor.x, cursor.z);
+    el.zone.textContent = zone;
+    el.zone.className = zone === 'HD' ? 'zone-hd' : (zone === 'REG' ? 'zone-reg' : '');
+  }
+  const span = spanShown();
+  const denom = (1 / cam.scale) / M_PER_MM;
+  el.scale.textContent = '1:' + nf.format(Math.round(denom / 10) * 10);
+  el.span.textContent = 'SPAN ' + fmtSpan(span) + '  ·  ' + (1 / cam.scale).toFixed(1) + ' m/px';
+}
+
+// ---------------------------------------------------------------------------
+// quick jumps
+// ---------------------------------------------------------------------------
+const JUMPS = [
+  { key: '1', label: 'Ajdovščina', x: 0, z: 0, span: 8000 },
+  { key: '2', label: 'Razdrto / A1', x: 14500, z: 14500, span: 8000 },
+  { key: '3', label: 'Nanos', x: 12500, z: 12500, span: 10000 },
+  { key: '4', label: 'Vipava', x: 5500, z: 4500, span: 7000 },
+  { key: '5', label: 'Nova Gorica', x: -19500, z: -7500, span: 10000 },
+  { key: '6', label: 'Full 100 km', x: 0, z: 0, span: 100000 },
+];
+
+function buildJumpButtons() {
+  const grid = document.getElementById('jump-grid');
+  grid.innerHTML = '';
+  for (const j of JUMPS) {
+    const b = document.createElement('button');
+    b.innerHTML = '<span class="k">' + j.key + '</span>' + j.label;
+    b.title = j.label + ' · (' + j.x + ', ' + j.z + ') · span ' + j.span + ' m';
+    b.addEventListener('click', () => applyView(j.x, j.z, j.span, true));
+    grid.appendChild(b);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// HUD wiring
+// ---------------------------------------------------------------------------
+let hudWired = false;
+
+function wireHud() {
+  if (hudWired) return;
+  hudWired = true;
+
+  const bind = (id, fn) => document.getElementById(id).addEventListener('change', fn);
+  const bindIn = (id, fn) => document.getElementById(id).addEventListener('input', fn);
+
+  bind('ly-ortho', (e) => { state.ortho = e.target.checked; requestFrame(); });
+  bindIn('op-ortho', (e) => { state.orthoOpacity = Number(e.target.value) / 100; requestFrame(); });
+
+  bind('ly-hd', (e) => { state.roadHd = e.target.checked; requestFrame(); });
+  bind('ly-reg', (e) => { state.roadReg = e.target.checked; requestFrame(); });
+  bindIn('op-roads', (e) => { state.roadOpacity = Number(e.target.value) / 100; requestFrame(); });
+
+  bind('ly-bridges', (e) => { state.bridges = e.target.checked; requestFrame(); });
+  bind('ly-seam', (e) => { state.seam = e.target.checked; requestFrame(); });
+  bind('ly-grid', (e) => { state.grid = e.target.checked; requestFrame(); });
+
+  bind('ly-final', (e) => {
+    state.finalBake = e.target.checked;
+    if (state.finalBake && !state.towns) {
+      // The composite always shows the town/urban footprint layer; flip the
+      // toggle so the two controls never disagree.
+      state.towns = true;
+      document.getElementById('ly-towns').checked = true;
+    }
+    requestFrame();
+  });
+  bind('ly-towns', (e) => { state.towns = e.target.checked; requestFrame(); });
+
+  bind('road-mode', async (e) => {
+    state.roadMode = e.target.value;
+    if (!road.hd && !road.reg) return;
+    setBoot('Re-rendering road layers…', 50);
+    boot.classList.remove('hidden');
+    await nextFrame();
+    buildRoadLayer(road.hd, state.roadMode);
+    await nextFrame();
+    buildRoadLayer(road.reg, state.roadMode);
+    boot.classList.add('hidden');
+    requestFrame();
+  });
+
+  document.getElementById('mark-btn').addEventListener('click', () => toggleMark());
+  document.getElementById('copy-btn').addEventListener('click', () => copyReport());
+  document.getElementById('clear-btn').addEventListener('click', () => {
+    if (!state.pins.length) return;
+    if (!confirm('Delete all ' + state.pins.length + ' marked defects?')) return;
+    state.pins = [];
+    persistPins();
+    renderPinList();
+    requestFrame();
+  });
+
+  document.getElementById('modal-close').addEventListener('click', () => {
+    document.getElementById('modal').classList.add('hidden');
+  });
+  document.getElementById('modal').addEventListener('click', (e) => {
+    if (e.target.id === 'modal') document.getElementById('modal').classList.add('hidden');
+  });
+  document.getElementById('modal-copy').addEventListener('click', async () => {
+    const ta = document.getElementById('modal-text');
+    ta.select();
+    try { await navigator.clipboard.writeText(ta.value); toast('Copied'); }
+    catch (_) { document.execCommand('copy'); toast('Copied'); }
+  });
+}
+
+function toggleMark(force) {
+  state.mark = force == null ? !state.mark : !!force;
+  const btn = document.getElementById('mark-btn');
+  btn.classList.toggle('on', state.mark);
+  view.classList.toggle('marking', state.mark);
+  if (state.mark) toast('Mark defect mode: click the map to drop a pin');
+}
+
+// ---------------------------------------------------------------------------
+// defects
+// ---------------------------------------------------------------------------
+function addPin(x, z) {
+  const id = state.pins.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+  const pin = { id, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, note: '' };
+  state.pins.push(pin);
+  flash = { id, until: performance.now() + 1400 };
+  persistPins();
+  renderPinList(pin.id);
+  requestFrame();
+  toast('Defect #' + id + ' · ' + (chunkOf(pin.x, pin.z) || 'out of grid') + ' · ' + zoneAt(pin.x, pin.z));
+}
+
+function removePin(id) {
+  state.pins = state.pins.filter((p) => p.id !== id);
+  persistPins();
+  renderPinList();
+  requestFrame();
+}
+
+function renderPinList(focusId) {
+  const list = document.getElementById('pin-list');
+  const count = document.getElementById('pin-count');
+  count.textContent = String(state.pins.length);
+
+  if (!state.pins.length) {
+    list.innerHTML = '<div class="empty-note">No defects yet — click the map with <b>Mark Defect Mode</b>, or shift+click anywhere.</div>';
+    return;
+  }
+
+  list.innerHTML = '';
+  for (const p of state.pins) {
+    const chunk = chunkOf(p.x, p.z) || '—';
+    const zone = zoneAt(p.x, p.z);
+    const row = document.createElement('div');
+    row.className = 'pin';
+
+    const top = document.createElement('div');
+    top.className = 'pin-top';
+    const idEl = document.createElement('b');
+    idEl.textContent = '#' + p.id;
+    const co = document.createElement('span');
+    co.className = 'co';
+    co.textContent = '(' + fmtM(p.x) + ', ' + fmtM(p.z) + ')';
+    co.title = 'click to jump';
+    co.style.cursor = 'pointer';
+    co.addEventListener('click', () => applyView(p.x, p.z, 3000, true));
+
+    const ch = document.createElement('span');
+    ch.className = 'tag';
+    ch.textContent = chunk;
+    const zn = document.createElement('span');
+    zn.className = 'tag ' + (zone === 'HD' ? 'hd' : (zone === 'REG' ? 'reg' : ''));
+    zn.textContent = zone;
+
+    const jump = document.createElement('button');
+    jump.textContent = '↗';
+    jump.title = 'Jump to defect';
+    jump.addEventListener('click', () => applyView(p.x, p.z, 3000, true));
+
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '✕';
+    del.title = 'Delete defect';
+    del.addEventListener('click', () => removePin(p.id));
+
+    const spacer = document.createElement('span');
+    spacer.className = 'spacer';
+
+    top.append(idEl, co, ch, zn, spacer, jump, del);
+    if (focusId === p.id) row.classList.add('hot');
+
+    const note = document.createElement('input');
+    note.className = 'note';
+    note.type = 'text';
+    note.placeholder = 'note (e.g. puddle on the interchange ramp)…';
+    note.value = p.note;
+    note.addEventListener('input', () => {
+      p.note = note.value;
+      schedulePersist();
+      requestFrame();
+    });
+    note.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') note.blur(); });
+
+    row.append(top, note);
+    list.appendChild(row);
+
+    if (focusId === p.id) {
+      list.scrollTop = row.offsetTop - list.offsetTop - 8;
+      setTimeout(() => { note.focus(); note.select(); }, 30);
+    }
+  }
+}
+
+const STORE_KEY = 'falcon.roadInspector.pins.v1';
+let persistTimer = 0;
+
+function schedulePersist() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(persistPins, 250);
+}
+
+function persistPins() {
+  clearTimeout(persistTimer);
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ v: 1, pins: state.pins }));
+  } catch (_) { /* private mode / quota — pins still live in memory */ }
+}
+
+function loadPins() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    const list = Array.isArray(data) ? data : (data && data.pins);
+    if (!Array.isArray(list)) return;
+    state.pins = list
+      .filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.z)))
+      .map((p, i) => ({
+        id: Number.isFinite(Number(p.id)) ? Number(p.id) : i + 1,
+        x: Number(p.x),
+        z: Number(p.z),
+        note: typeof p.note === 'string' ? p.note : '',
+      }))
+      .sort((a, b) => a.id - b.id);
+  } catch (_) {
+    state.pins = [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// report
+// ---------------------------------------------------------------------------
+function buildReport() {
+  const now = new Date();
+  const iso = now.toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+  const lines = [];
+  lines.push('# Road & Overpass Defect Report — Vipava Valley');
+  lines.push('');
+  lines.push('Generated: ' + iso + '  ');
+  lines.push('Defects: **' + state.pins.length + '**');
+  lines.push('');
+
+  if (!state.pins.length) {
+    lines.push('_No defects marked._');
+    return lines.join('\n');
+  }
+
+  lines.push('| # | Chunk | Zone | X (m) | Z (m) | Note |');
+  lines.push('|---|-------|------|-------|-------|------|');
+  for (const p of state.pins) {
+    const note = (p.note || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+    lines.push('| ' + p.id + ' | ' + (chunkOf(p.x, p.z) || '—') + ' | ' + zoneAt(p.x, p.z) + ' | ' +
+      Math.round(p.x) + ' | ' + Math.round(p.z) + ' | ' + (note || '—') + ' |');
+  }
+  lines.push('');
+  lines.push('## Detail');
+  lines.push('');
+  for (const p of state.pins) {
+    lines.push('**#' + p.id + '** — chunk **' + (chunkOf(p.x, p.z) || '—') + '** · zone **' +
+      zoneAt(p.x, p.z) + '** · `x=' + Math.round(p.x) + ' m, z=' + Math.round(p.z) + ' m`  ');
+    lines.push((p.note ? p.note : '_(no note)_'));
+    lines.push('');
+  }
+
+  const byChunk = new Map();
+  for (const p of state.pins) {
+    const c = chunkOf(p.x, p.z) || 'OUT';
+    if (!byChunk.has(c)) byChunk.set(c, []);
+    byChunk.get(c).push('#' + p.id);
+  }
+  lines.push('## By chunk (fix pass order)');
+  lines.push('');
+  for (const c of Array.from(byChunk.keys()).sort()) {
+    lines.push('- **' + c + '** (' + byChunk.get(c).length + '): ' + byChunk.get(c).join(', '));
+  }
+  return lines.join('\n');
+}
+
+async function copyReport() {
+  const text = buildReport();
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied ' + state.pins.length + ' defect(s) as Markdown');
+  } catch (_) {
+    const modal = document.getElementById('modal');
+    document.getElementById('modal-text').value = text;
+    modal.classList.remove('hidden');
+    toast('Clipboard blocked — select and copy from the panel');
+  }
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+// ---------------------------------------------------------------------------
+// data status line
+// ---------------------------------------------------------------------------
+function updateDataLine() {
+  const bits = [];
+  bits.push('meta <b class="ok">✓</b>');
+  bits.push('ortho <b class="' + (img.orthoReg ? 'ok' : 'bad') + '">' + (img.orthoReg ? '✓' : '✗') + '</b>');
+  bits.push('sdf hd <b class="' + (road.hd ? 'ok' : 'bad') + '">' + (road.hd ? '4096²' : '✗') + '</b>');
+  bits.push('sdf reg <b class="' + (road.reg ? 'ok' : 'bad') + '">' + (road.reg ? '4096²' : '✗') + '</b>');
+  if (road.hd) {
+    bits.push('gravel <b class="ok">' + nf.format(road.hd.gravelPx || 0) + '</b>' +
+      ' / asphalt <b class="ok">' + nf.format(road.hd.asphaltPx || 0) + '</b> px');
+  }
+  bits.push('final <b class="' + (overlay.land.reg ? 'ok' : 'bad') + '">' +
+    (overlay.land.reg ? '✓' : '✗') + '</b>');
+  bits.push('bridges <b class="ok">' + bridges.length + '</b>');
+  dataLine.innerHTML = bits.join(' · ') + (warnings.length ? '<br><span class="bad">' + warnings.join(' · ') + '</span>' : '');
+
+  const t = document.getElementById('tag-ortho');
+  if (t) t.textContent = img.orthoHd ? 'HD+REG' : (img.orthoReg ? 'REG' : '—');
+  const tb = document.getElementById('tag-bridge');
+  if (tb) tb.textContent = String(bridges.length);
+}
+
+// ---------------------------------------------------------------------------
+// pointer / wheel / keyboard
+// ---------------------------------------------------------------------------
+function localPoint(e) {
+  const r = view.getBoundingClientRect();
+  return { px: e.clientX - r.left, py: e.clientY - r.top };
+}
+
+view.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  try { view.setPointerCapture(e.pointerId); } catch (_) {}
+  const p = localPoint(e);
+  drag = {
+    px: p.px, py: p.py,
+    cx: cam.cx, cz: cam.cz,
+    sx: e.clientX, sy: e.clientY,
+    moved: 0,
+    mark: state.mark || e.shiftKey,
+    lx: p.px, ly: p.py, lt: performance.now(),
+    vx: 0, vy: 0,
+  };
+  inertia.vx = inertia.vy = 0;
+  tween = null;
+  view.classList.add('dragging');
+  cursor.inside = true;
+});
+
+view.addEventListener('pointermove', (e) => {
+  const p = localPoint(e);
+  const w = screenToWorld(p.px, p.py);
+  cursor.x = w.x; cursor.z = w.z; cursor.px = p.px; cursor.py = p.py; cursor.inside = true;
+
+  if (drag) {
+    const dx = p.px - drag.px;
+    const dy = p.py - drag.py;
+    drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
+
+    // Shift/mark clicks must not pan until it is clearly a drag.
+    if (!drag.mark || drag.moved > 6) {
+      cam.cx = drag.cx - dx / cam.scale;
+      cam.cz = drag.cz - dy / cam.scale;
+    }
+
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.lt) / 1000;
+    const ivx = (p.px - drag.lx) / dt;
+    const ivy = (p.py - drag.ly) / dt;
+    drag.vx = drag.vx * 0.7 + ivx * 0.3;
+    drag.vy = drag.vy * 0.7 + ivy * 0.3;
+    drag.lx = p.px; drag.ly = p.py; drag.lt = now;
+  }
+  requestFrame();
+});
+
+view.addEventListener('pointerup', (e) => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  view.classList.remove('dragging');
+
+  // Resolve the click from the up-event itself: cursor.* only updates on move,
+  // so a programmatic / touch tap must not reuse a stale position.
+  const p = localPoint(e);
+  const w = screenToWorld(p.px, p.py);
+  cursor.x = w.x; cursor.z = w.z; cursor.px = p.px; cursor.py = p.py; cursor.inside = true;
+
+  if (d.moved < 6) {
+    if (d.mark) {
+      addPin(w.x, w.z);
+      return;
+    }
+  } else {
+    // fling
+    inertia.vx = d.vx;
+    inertia.vy = d.vy;
+    inertia.t = performance.now();
+  }
+  requestFrame();
+});
+
+view.addEventListener('pointercancel', () => {
+  drag = null;
+  view.classList.remove('dragging');
+});
+
+view.addEventListener('pointerleave', () => {
+  cursor.inside = false;
+});
+
+view.addEventListener('contextmenu', (e) => e.preventDefault());
+
+view.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  let dy = e.deltaY;
+  if (e.deltaMode === 1) dy *= 16;
+  else if (e.deltaMode === 2) dy *= 400;
+  const p = localPoint(e);
+  const factor = Math.exp(-dy * 0.0015);
+  zoomAt(p.px, p.py, clamp(factor, 0.2, 5));
+}, { passive: false });
+
+view.addEventListener('dblclick', (e) => {
+  if (state.mark || e.shiftKey) return;
+  const p = localPoint(e);
+  zoomAt(p.px, p.py, 2.0);
+});
+
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  switch (e.key) {
+    case 'm': case 'M': toggleMark(); break;
+    case 'c': case 'C': copyReport(); break;
+    case 'g': case 'G': {
+      const cb = document.getElementById('ly-grid');
+      cb.checked = !cb.checked;
+      cb.dispatchEvent(new Event('change'));
+      break;
+    }
+    case 'Escape': toggleMark(false); break;
+    case '+': case '=': zoomAt(viewW / 2, viewH / 2, 1.35); break;
+    case '-': case '_': zoomAt(viewW / 2, viewH / 2, 1 / 1.35); break;
+    case 'ArrowLeft': cam.cx -= 120 / cam.scale; requestFrame(); break;
+    case 'ArrowRight': cam.cx += 120 / cam.scale; requestFrame(); break;
+    case 'ArrowUp': cam.cz -= 120 / cam.scale; requestFrame(); break;
+    case 'ArrowDown': cam.cz += 120 / cam.scale; requestFrame(); break;
+    default: {
+      const j = JUMPS.find((q) => q.key === e.key);
+      if (j) applyView(j.x, j.z, j.span, true);
+    }
+  }
+  if (['m', 'M', 'c', 'C', 'g', 'G'].includes(e.key)) e.preventDefault();
+});
+
+// ---------------------------------------------------------------------------
+// resize
+// ---------------------------------------------------------------------------
+function resize() {
+  const w = view.clientWidth || window.innerWidth;
+  const h = view.clientHeight || window.innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  viewW = w; viewH = h;
+  view.width = Math.max(1, Math.round(w * dpr));
+  view.height = Math.max(1, Math.round(h * dpr));
+  cam.scale = clamp(cam.scale, minScale(), maxScale());
+  requestFrame();
+}
+window.addEventListener('resize', resize);
+
+// ---------------------------------------------------------------------------
+// go
+// ---------------------------------------------------------------------------
+resize();
+bootAll().catch((err) => {
+  console.error(err);
+  bootFail(err);
+});
+</script>
+</body>
+</html>

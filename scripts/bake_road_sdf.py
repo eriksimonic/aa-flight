@@ -6,7 +6,7 @@ Reads ``theaters/<id>.json`` (default ``theaters/vipava.json``) and writes,
 from ``<outDir>``:
 
   * ``<id>_roads_sdf_hd.png``    4096x4096 RGBA over ``hdBox``
-  * ``<id>_roads_sdf.png``       1024x1024 RGBA over ``[-sizeM/2, +sizeM/2]``
+  * ``<id>_roads_sdf.png``       4096x4096 RGBA over ``[-sizeM/2, +sizeM/2]``
   * ``<id>_city_night.png``      2048x2048 RGBA over the regional 100x100 km box
   * ``<id>_city_night_hd.png``   4096x4096 RGBA over ``hdBox``
   * ``<id>_landscape_meta.json`` exact bounds + encoding constants
@@ -32,6 +32,14 @@ their crossing decks stay 3D in roadnet.js):
     G  dirX     = tx * 0.5 + 0.5                          (unit tangent X)
     B  dirZ     = tz * 0.5 + 0.5                          (unit tangent Z)
     A  widthNorm= clamp(widthM / 32, 0, 1)                (road class / width)
+
+  Gravel / dirt roads share the same four channels, with the tangent scaled
+  to 0.42 before packing (``(dir * 0.42 * 0.5 + 0.5)``). The shader decodes
+  ``length(vec2(g, b) * 2 - 1)``: ~1.0 is paved asphalt, ~0.42 is gravel /
+  dirt, so ``gbLength < 0.65`` selects the karst-gravel palette with zero
+  extra textures. R and A keep exactly the same meaning. Paved asphalt wins
+  where a gravel track and a street cover the same texel within
+  ``GRAVEL_PAVED_TOL_M`` of edge distance.
 
 Continuity rules (they are what keeps the network from cutting off / thinning
 into spaghetti under bilinear filtering):
@@ -85,9 +93,9 @@ old import widths (22 m motorway carriageway, 16 m trunk, 12-13 m primary,
 Slovenian carriageway. ``road_width_m()`` therefore clamps every way to real
 asphalt: motorway 8.5 m per one-way carriageway, trunk 10 m, primary 8.5 m,
 secondary 7.5 m, tertiary 6 m, unclassified 5 m, residential 4.5 m, service /
-other 4 m. A class tag (``kind`` / ``hw`` / ``highway`` / ``k`` / ``class``)
-wins when present; otherwise the legacy ``w`` is mapped through
-``legacy_width_m()``. Ways tagged ``tunnel=yes`` (or ``t == 1``)
+other 4 m, gravel track 3.5 m. A class tag (``kind`` / ``hw`` / ``highway`` /
+``k`` / ``class``) wins when present; otherwise the legacy ``w`` is mapped
+through ``legacy_width_m()``. Ways tagged ``tunnel=yes`` (or ``t == 1``)
 are dropped before rasterising, so a bore never paints asphalt over the hill
 it tunnels under.
 
@@ -110,6 +118,17 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CONFIG = os.path.join("theaters", "vipava.json")
 
+# Offline road source: Geofabrik .osm.pbf extracts cached by scripts/osm_pbf.py
+# under theaters/.bake_cache/osm/. When any are present they replace the
+# Overpass fetches below entirely (seconds instead of mirror round trips).
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+try:
+    import osm_pbf as _osm_pbf
+except Exception:  # noqa: BLE001 - extractor is optional; Overpass still works
+    _osm_pbf = None
+
 # FBLD v1 binary building records (see scripts/bake_vipava_osm.py).
 FBLD_MAGIC = b"FBLD"
 FBLD_HEADER = 16
@@ -118,7 +137,11 @@ FBLD_STRIDE = 20
 ROAD_SDF_MAX_DIST = 60.0     # centreline distance encoded in R (0 .. this many m)
 ROAD_WIDTH_MAX_M = 32.0      # A-channel denominator (shader multiplies by this)
 HD_GRID = 4096
-REG_GRID = 1024
+# The regional tier covers the full 100 km theatre, so 1024 px was 97.8 m/px:
+# the min-render-width floor then blew every carriageway up to a 32 m scalloped
+# blob (most visible on the A1 east of Razdrto). 4096 px is 24.4 m/px, the same
+# grid the HD inset uses, and keeps the floor near one texel of real asphalt.
+REG_GRID = 4096
 CITY_GRID = 2048
 CITY_HD_GRID = 4096
 
@@ -139,7 +162,9 @@ ROAD_CLASS_WIDTH_M = {
     "residential": 4.5,
     "living_street": 4.0,
     "service": 4.0,
-    # Anything else (track, unlabelled legacy way, ...).
+    # Gravel / farm / forest track (unpaved; tagged by the road SDF's GB length).
+    "track": 3.5,
+    # Anything else (unlabelled legacy way, ...).
     "other": 4.0,
 }
 # The repo's OSM payloads (public/media/<id>_osm.json and the cached local-road
@@ -200,6 +225,19 @@ LOCAL_ROAD_WIDTHS = {
     "residential": ROAD_CLASS_WIDTH_M["residential"],
 }
 LOCAL_CACHE_VERSION = 1
+# The imported payload (``<id>_osm.json``) is missing long stretches of the
+# Slovenian regional network (e.g. R2-444 Ajdovscina-Vipava-Nova Gorica and
+# Podnanos-Nanos), and it carries no class tag to notice the hole from.
+# ``primary`` / ``secondary`` were never in LOCAL_ROAD_WIDTHS, so Overpass was
+# never asked for them and nothing filled them in. They are fetched over the
+# WHOLE theatre (not just the HD box) so the 100 km regional SDF gets them too;
+# separately from the HD local set so the big residential fetch stays cached.
+REGIONAL_ROAD_WIDTHS = {
+    cls: ROAD_CLASS_WIDTH_M[cls] for cls in ("primary", "secondary")
+}
+REGIONAL_CACHE_VERSION = 1
+REGIONAL_TILE_N = 4          # 4x4 tiles over the 100 km theatre (~25 km each)
+REGIONAL_FETCH_TIMEOUT_S = 90  # per HTTP attempt; bounds a dead mirror's cost
 # Supplementary ramp fetch. Interchange slips (motorway_link ..) are separate
 # OSM ways from every road class in LOCAL_ROAD_WIDTHS, and an unnamed through
 # `highway=service` way (no service=parking_aisle|driveway) is the usual stub
@@ -214,6 +252,30 @@ LINK_ROAD_WIDTHS = {
 }
 SERVICE_ROAD_WIDTHS = {"service": ROAD_CLASS_WIDTH_M["service"]}
 LINK_CACHE_VERSION = 1
+
+# Gravel / dirt roads. Two sources, both over the HD box:
+#   * every `highway=track` (real forest / karst / vineyard / farm gravel),
+#     minus the barely-visible `tracktype=grade5` and access=private ones;
+#   * any `unclassified` / `service` / `residential` / `tertiary` way whose
+#     OSM `surface` tag is unpaved.
+# They are baked into the SAME RGBA road SDF (zero extra textures): paved
+# asphalt keeps the unit tangent in G/B, gravel stores the same tangent scaled
+# to GRAVEL_DIR_LEN so the shader reads `length(gb) < 0.65` as dirt.
+GRAVEL_TRACK_WIDTHS = {"track": ROAD_CLASS_WIDTH_M["track"]}
+GRAVEL_UNPAVED_WIDTHS = {
+    cls: ROAD_CLASS_WIDTH_M[cls]
+    for cls in ("unclassified", "service", "residential", "tertiary")
+}
+GRAVEL_ALL_WIDTHS = dict(GRAVEL_TRACK_WIDTHS, **GRAVEL_UNPAVED_WIDTHS)
+GRAVEL_TRACK_EXCLUDE_TRACKTYPE = ("grade5",)
+GRAVEL_ACCESS_EXCLUDE = ("private",)
+UNPAVED_SURFACES = (
+    "gravel", "fine_gravel", "compacted", "unpaved", "dirt", "earth",
+    "ground", "pebblestone", "sand", "mud", "rock", "grass",
+)
+GRAVEL_DIR_LEN = 0.42        # tangent encoded in G/B at this length
+GRAVEL_PAVED_TOL_M = 2.0     # paved wins over gravel within this edge gap
+GRAVEL_CACHE_VERSION = 1
 LINK_FETCH_TIMEOUT_S = 120   # per HTTP attempt: a 50 km link tile takes ~30 s
 LINK_QUERY_TIMEOUT_S = 120   # server-side budget for the same tile
 OVERPASS_TIMEOUT_S = 20
@@ -423,6 +485,16 @@ def _local_query(bbox):
             f"out tags geom;")
 
 
+def _regional_query(bbox):
+    """Regional through roads (`primary` / `secondary`) in one box."""
+    s, w, n, e = bbox
+    box = f"{s:.6f},{w:.6f},{n:.6f},{e:.6f}"
+    classes = "|".join(REGIONAL_ROAD_WIDTHS)
+    return (f"[out:json][timeout:{LINK_QUERY_TIMEOUT_S}];"
+            f'way["highway"~"^({classes})$"]({box});'
+            "out tags geom;")
+
+
 def _link_query(bbox):
     """Interchange slip roads (motorway_link .. tertiary_link) in one box."""
     s, w, n, e = bbox
@@ -539,8 +611,104 @@ def _ways_to_roads(data, lat0, lon0, widths=None):
         # bake can drop them: a bore must never paint asphalt on the hillside.
         if str(tags.get("tunnel", "")).lower() in TUNNEL_YES:
             road["tunnel"] = "yes"
+        surface = tags.get("surface")
+        if isinstance(surface, str) and surface.strip():
+            road["surface"] = surface.strip().lower()
+        tracktype = tags.get("tracktype")
+        if isinstance(tracktype, str) and tracktype.strip():
+            road["tracktype"] = tracktype.strip().lower()
+        access = tags.get("access")
+        if isinstance(access, str) and access.strip():
+            road["access"] = access.strip().lower()
         out.append(road)
     return out
+
+
+def _cached_pbfs(tag):
+    """Cached Geofabrik extracts, or [] when offline mode is not set up."""
+    if _osm_pbf is None:
+        return []
+    try:
+        return _osm_pbf.find_cached_pbfs()
+    except Exception as exc:  # noqa: BLE001 - a bad cache dir just means Overpass
+        print(f"[roads:{tag}] .osm.pbf cache scan failed: {exc}")
+        return []
+
+
+def _write_roads_cache(path, payload, tag):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump(payload, fh)
+        return True
+    except OSError as exc:
+        print(f"[roads:{tag}] could not write cache: {exc}")
+        return False
+
+
+_PBF_SETS_CACHE = None   # (key, {label: roads} | None) for one bake process
+
+
+def _pbf_road_sets(cfg):
+    """All PBF-sourced road sets for this bake, from ONE shared scan.
+
+    ``fetch_local_roads``, ``fetch_link_roads`` and ``fetch_regional_roads``
+    each need a different class set and box. Extracting them together lets the
+    first call read the cached .osm.pbf files once and the other two reuse the
+    result, instead of each paying a 900 MB scan. Returns None when no extract
+    is cached (or the scan failed), which sends the caller to Overpass.
+    """
+    global _PBF_SETS_CACHE
+    if _osm_pbf is None:
+        return None
+    pbfs = _cached_pbfs("roads")
+    if not pbfs:
+        return None
+    lat0 = float(cfg.get("lat0", 0.0))
+    lon0 = float(cfg.get("lon0", 0.0))
+    hd = hd_latlon_bbox(cfg)
+    theatre = theatre_latlon_bbox(cfg)
+    key = (tuple((p, os.path.getsize(p), os.path.getmtime(p)) for p in pbfs),
+           lat0, lon0, hd, theatre)
+    if _PBF_SETS_CACHE is not None and _PBF_SETS_CACHE[0] == key:
+        return _PBF_SETS_CACHE[1]
+    requests = [
+        {"label": "local", "bbox": hd, "classes": LOCAL_ROAD_WIDTHS},
+        {"label": "regional", "bbox": theatre, "classes": REGIONAL_ROAD_WIDTHS},
+        {"label": "link", "bbox": theatre, "classes": LINK_ROAD_WIDTHS},
+        {"label": "service", "bbox": hd, "classes": SERVICE_ROAD_WIDTHS,
+         "require_no_service_tag": True},
+        {"label": "tunnel", "bbox": hd, "classes": LOCAL_ROAD_WIDTHS,
+         "tunnels_only": True},
+        # Gravel / dirt: tracks (minus grade5 / private) plus any local class
+        # explicitly tagged with an unpaved surface. Kept as two requests so
+        # an untagged track is still accepted while a residential way only
+        # becomes gravel when OSM says so.
+        {"label": "gravelTrack", "bbox": hd, "classes": GRAVEL_TRACK_WIDTHS,
+         "exclude_tracktype": GRAVEL_TRACK_EXCLUDE_TRACKTYPE,
+         "exclude_access": GRAVEL_ACCESS_EXCLUDE},
+        {"label": "gravelSurface", "bbox": hd, "classes": GRAVEL_UNPAVED_WIDTHS,
+         "surfaces": UNPAVED_SURFACES},
+    ]
+    started = time.time()
+    try:
+        sets = _osm_pbf.extract_road_sets_from_pbf(pbfs, requests, lat0, lon0)
+    except Exception as exc:  # noqa: BLE001 - fall back to the mirrors
+        print(f"[roads:pbf] extraction failed "
+              f"({type(exc).__name__}: {exc}) -> trying Overpass")
+        _PBF_SETS_CACHE = (key, None)
+        return None
+    print(f"[roads:pbf] one pass over {len(pbfs)} cached .osm.pbf -> "
+          f"local {len(sets.get('local') or [])}, "
+          f"regional {len(sets.get('regional') or [])}, "
+          f"link {len(sets.get('link') or [])}, "
+          f"service {len(sets.get('service') or [])}, "
+          f"tunnel {len(sets.get('tunnel') or [])}, "
+          f"gravelTrack {len(sets.get('gravelTrack') or [])}, "
+          f"gravelSurface {len(sets.get('gravelSurface') or [])} ways in "
+          f"{time.time() - started:.1f}s (offline)")
+    _PBF_SETS_CACHE = (key, sets)
+    return sets
 
 
 def fetch_local_roads(cfg, cache_path):
@@ -559,14 +727,37 @@ def fetch_local_roads(cfg, cache_path):
         try:
             with open(cache_path) as fh:
                 cached = json.load(fh)
+            cached_classes = cached.get("widths")
+            same_classes = (isinstance(cached_classes, dict)
+                            and sorted(cached_classes) == sorted(
+                                LOCAL_ROAD_WIDTHS))
             if (cached.get("version") == LOCAL_CACHE_VERSION
-                    and cached.get("bbox") == bbox_key):
+                    and cached.get("bbox") == bbox_key
+                    and same_classes
+                    and cached.get("roads")):
                 roads = cached.get("roads") or []
                 print(f"[roads:local] {len(roads)} cached local ways "
                       f"({os.path.basename(cache_path)})")
                 return roads
+            if cached.get("bbox") == bbox_key and not same_classes:
+                # A cache baked from a different class set is missing whole
+                # classes, so reusing it silently leaves those roads out.
+                print(f"[roads:local] cached class set "
+                      f"{sorted(cached_classes or {})} != requested "
+                      f"{sorted(LOCAL_ROAD_WIDTHS)} -> refetching")
         except Exception:  # noqa: BLE001 - a corrupt cache just refetches
             pass
+
+    sets = _pbf_road_sets(cfg)
+    if sets is not None:
+        roads = sets.get("local") or []
+        print(f"[roads:pbf] local: {len(roads)} ways over the HD box (offline)")
+        _write_roads_cache(cache_path, {
+            "version": LOCAL_CACHE_VERSION,
+            "bbox": bbox_key,
+            "widths": LOCAL_ROAD_WIDTHS,
+            "roads": roads}, "local")
+        return roads
 
     print(f"[roads:local] Overpass bbox lon[{bbox[1]:.4f}..{bbox[3]:.4f}] "
           f"lat[{bbox[0]:.4f}..{bbox[2]:.4f}] classes "
@@ -613,16 +804,144 @@ def fetch_local_roads(cfg, cache_path):
     return roads
 
 
-def _tile_boxes(bbox):
-    """Split a WGS84 bbox into 4 quadrants (a 40x30 km query trips a mirror)."""
+def _gravel_query(bbox):
+    """`highway=track` plus local classes explicitly tagged as unpaved."""
+    s, w, n, e = bbox
+    box = f"{s:.6f},{w:.6f},{n:.6f},{e:.6f}"
+    surfaces = "|".join(UNPAVED_SURFACES)
+    return (f"[out:json][timeout:{OVERPASS_TIMEOUT_S}];("
+            f'way["highway"="track"]({box});'
+            f'way["highway"~"^(unclassified|residential|tertiary|service)$"]'
+            f'["surface"~"^({surfaces})$"]({box});'
+            f");out tags geom;")
+
+
+def mark_gravel_roads(roads):
+    """Keep only real gravel/dirt ways and flag them for the SDF packing.
+
+    ``highway=track`` is gravel unless it is ``tracktype=grade5`` (a faint
+    two-rut path) or ``access=private``; the other classes only become gravel
+    when their OSM ``surface`` tag is explicitly unpaved.
+    """
+    out = []
+    for road in roads:
+        hw = road_class_of(road) or str(road.get("hw", "")).strip().lower()
+        surface = {p.strip() for p in str(road.get("surface") or "").split(";")
+                   if p.strip()}
+        if hw == "track":
+            if (road.get("tracktype") or "") in GRAVEL_TRACK_EXCLUDE_TRACKTYPE:
+                continue
+            if (road.get("access") or "") in GRAVEL_ACCESS_EXCLUDE:
+                continue
+        elif not surface & set(UNPAVED_SURFACES):
+            continue
+        item = dict(road)
+        item["w"] = GRAVEL_ALL_WIDTHS.get(hw, GRAVEL_TRACK_WIDTHS["track"])
+        item["gravel"] = 1
+        out.append(item)
+    return out
+
+
+def fetch_gravel_roads(cfg, cache_path):
+    """Gravel / dirt ways over the HD box, cached like the local-road set.
+
+    Never fatal: without a PBF cache and with Overpass down the bake simply
+    keeps the paved network it already had.
+    """
+    lat0 = float(cfg.get("lat0", 0.0))
+    lon0 = float(cfg.get("lon0", 0.0))
+    bbox = hd_latlon_bbox(cfg)
+    bbox_key = [round(v, 5) for v in bbox]
+    surfaces_key = sorted(UNPAVED_SURFACES)
+
+    if os.path.isfile(cache_path):
+        try:
+            with open(cache_path) as fh:
+                cached = json.load(fh)
+            same_widths = (isinstance(cached.get("widths"), dict)
+                           and sorted(cached["widths"]) == sorted(
+                               GRAVEL_ALL_WIDTHS))
+            same_surfaces = sorted(cached.get("surfaces") or []) == surfaces_key
+            if (cached.get("version") == GRAVEL_CACHE_VERSION
+                    and cached.get("bbox") == bbox_key
+                    and same_widths and same_surfaces
+                    and cached.get("roads")):
+                roads = cached.get("roads") or []
+                print(f"[roads:gravel] {len(roads)} cached gravel/dirt ways "
+                      f"({os.path.basename(cache_path)})")
+                return roads
+            if cached.get("bbox") == bbox_key and not (same_widths
+                                                       and same_surfaces):
+                print("[roads:gravel] cached surface/class key differs from "
+                      "the request -> refetching")
+        except Exception:  # noqa: BLE001 - a corrupt cache just refetches
+            pass
+
+    sets = _pbf_road_sets(cfg)
+    if sets is not None:
+        raw = (list(sets.get("gravelTrack") or [])
+               + list(sets.get("gravelSurface") or []))
+        roads = mark_gravel_roads(raw)
+        print(f"[roads:pbf] gravel: {len(roads)} gravel/dirt ways over the "
+              f"HD box ({len(sets.get('gravelTrack') or [])} tracks + "
+              f"{len(sets.get('gravelSurface') or [])} unpaved-surface ways, "
+              f"offline)")
+        _write_roads_cache(cache_path, {
+            "version": GRAVEL_CACHE_VERSION,
+            "bbox": bbox_key,
+            "widths": GRAVEL_ALL_WIDTHS,
+            "surfaces": surfaces_key,
+            "roads": roads}, "gravel")
+        return roads
+
+    print(f"[roads:gravel] Overpass bbox lon[{bbox[1]:.4f}..{bbox[3]:.4f}] "
+          f"lat[{bbox[0]:.4f}..{bbox[2]:.4f}] tracks + unpaved surfaces")
     s, w, n, e = bbox
     mlat, mlon = (s + n) * 0.5, (w + e) * 0.5
-    return [(s, w, mlat, mlon), (s, mlon, mlat, e),
-            (mlat, w, n, mlon), (mlat, mlon, n, e)]
+    tiles = [(s, w, mlat, mlon), (s, mlon, mlat, e),
+             (mlat, w, n, mlon), (mlat, mlon, n, e)]
+    tiles_cache = {}
+    roads = []
+    tiles_ok = 0
+    for ti, tile in enumerate(tiles):
+        data = _post_overpass(_gravel_query(tile), tag="gravel")
+        if data is None:
+            print(f"[roads:gravel] tile {ti + 1}/{len(tiles)} failed")
+            continue
+        got = mark_gravel_roads(_ways_to_roads(data, lat0, lon0,
+                                               widths=GRAVEL_ALL_WIDTHS))
+        tiles_ok += 1
+        roads.extend(got)
+        print(f"[roads:gravel] tile {ti + 1}/{len(tiles)}: {len(got)} ways")
+    if tiles_ok == 0:
+        print("[roads:gravel] Overpass unavailable -> gravel/dirt roads "
+              "stay out of this bake")
+        return []
+    if tiles_ok == len(tiles):
+        _write_roads_cache(cache_path, {
+            "version": GRAVEL_CACHE_VERSION,
+            "bbox": bbox_key,
+            "widths": GRAVEL_ALL_WIDTHS,
+            "surfaces": surfaces_key,
+            "roads": roads}, "gravel")
+    else:
+        print(f"[roads:gravel] WARNING: only {tiles_ok}/{len(tiles)} tiles "
+              f"fetched ({len(roads)} ways) - cache not written")
+    return roads
 
 
-def _fetch_tiled(bbox, query_fn, lat0, lon0, widths, label, tiles_cache):
-    """Fetch one class set over ``bbox`` in 4 tiles, reusing cached tiles.
+def _tile_boxes(bbox, nx=2, ny=2):
+    """Split a WGS84 bbox into an nx x ny grid (a 40x30 km query trips a mirror)."""
+    s, w, n, e = bbox
+    lats = [s + (n - s) * i / ny for i in range(ny + 1)]
+    lons = [w + (e - w) * j / nx for j in range(nx + 1)]
+    return [(lats[i], lons[j], lats[i + 1], lons[j + 1])
+            for i in range(ny) for j in range(nx)]
+
+
+def _fetch_tiled(bbox, query_fn, lat0, lon0, widths, label, tiles_cache,
+                 tiles=None, timeout_s=None):
+    """Fetch one class set over ``bbox`` in tiles, reusing cached tiles.
 
     ``tiles_cache`` maps ``"<label>:<tile>"`` to the already-converted road
     dicts of that tile and is updated in place. Returns
@@ -630,7 +949,7 @@ def _fetch_tiled(bbox, query_fn, lat0, lon0, widths, label, tiles_cache):
     from the cache, so the next bake retries only that quadrant instead of
     re-downloading the ones that succeeded.
     """
-    tiles = _tile_boxes(bbox)
+    tiles = _tile_boxes(bbox) if tiles is None else tiles
     roads = []
     tiles_ok = 0
     dirty = False
@@ -641,7 +960,8 @@ def _fetch_tiled(bbox, query_fn, lat0, lon0, widths, label, tiles_cache):
             tiles_ok += 1
             roads.extend(got)
             continue
-        data = _post_overpass(query_fn(tile), timeout_s=LINK_FETCH_TIMEOUT_S,
+        data = _post_overpass(query_fn(tile),
+                              timeout_s=timeout_s or LINK_FETCH_TIMEOUT_S,
                               tag=label)
         if data is None:
             print(f"[roads:{label}] tile {ti + 1}/{len(tiles)} failed")
@@ -726,9 +1046,24 @@ def fetch_link_roads(cfg, cache_path):
         try:
             with open(cache_path) as fh:
                 cached = json.load(fh)
+            # The class set is part of the key: a cache baked for a different
+            # request (or one written by an older class list) must not be
+            # reused, or the missing classes stay missing forever.
+            cached_widths = cached.get("widths") or {}
+            same_classes = (isinstance(cached_widths, dict)
+                            and sorted(cached_widths.get("links") or {})
+                            == sorted(LINK_ROAD_WIDTHS)
+                            and sorted(cached_widths.get("service") or {})
+                            == sorted(SERVICE_ROAD_WIDTHS)
+                            and sorted(cached_widths.get("tunnel") or {})
+                            == sorted(LOCAL_ROAD_WIDTHS))
             if (cached.get("version") == LINK_CACHE_VERSION
-                    and cached.get("bbox") == bbox_key):
+                    and cached.get("bbox") == bbox_key
+                    and same_classes):
                 tiles_cache = dict(cached.get("tiles") or {})
+            elif cached.get("bbox") == bbox_key:
+                print("[roads:link] cached class set differs from the "
+                      "request -> refetching")
         except Exception:  # noqa: BLE001 - a corrupt cache just refetches
             tiles_cache = {}
 
@@ -741,12 +1076,42 @@ def fetch_link_roads(cfg, cache_path):
             bucket = tunnels if label == "tunnel" else roads
             for ti in range(4):
                 bucket.extend(tiles_cache.get(f"{label}:{ti}") or [])
-        print(f"[roads:link] {len(roads)} cached ramp/service ways + "
-              f"{len(tunnels)} tunnel-tagged local ways "
-              f"({os.path.basename(cache_path)})")
-        return roads, tunnels
+        if roads or tunnels:
+            print(f"[roads:link] {len(roads)} cached ramp/service ways + "
+                  f"{len(tunnels)} tunnel-tagged local ways "
+                  f"({os.path.basename(cache_path)})")
+            return roads, tunnels
+        # Every tile answered with zero ways: that is a mirror returning an
+        # empty element list, not a theatre without ramps. Freezing such a
+        # cache is exactly what leaves junctions and ramps interrupted, so
+        # drop it and refetch.
+        print("[roads:link] cached tiles hold 0 ways -> refetching")
+        tiles_cache = {}
+        have = 0
     if have:
         print(f"[roads:link] {have}/{planned} tiles cached, fetching the rest")
+
+    sets = _pbf_road_sets(cfg)
+    if sets is not None:
+        tiles_cache = {}
+        for label in labels:
+            bucket = sets.get(label) or []
+            tiles_cache[f"{label}:0"] = bucket
+            for ti in range(1, 4):
+                tiles_cache[f"{label}:{ti}"] = []
+        ramps = sets.get("link") or []
+        service = sets.get("service") or []
+        tunnels = sets.get("tunnel") or []
+        print(f"[roads:pbf] link: {len(ramps)} ramps, {len(service)} through "
+              f"service, {len(tunnels)} tunnel-tagged local ways (offline)")
+        _write_roads_cache(cache_path, {
+            "version": LINK_CACHE_VERSION,
+            "bbox": bbox_key,
+            "widths": {"links": LINK_ROAD_WIDTHS,
+                       "service": SERVICE_ROAD_WIDTHS,
+                       "tunnel": LOCAL_ROAD_WIDTHS},
+            "tiles": tiles_cache}, "link")
+        return ramps + service, tunnels
 
     print(f"[roads:link] ramps lon[{theatre_bbox[1]:.4f}..{theatre_bbox[3]:.4f}] "
           f"lat[{theatre_bbox[0]:.4f}..{theatre_bbox[2]:.4f}], "
@@ -788,6 +1153,110 @@ def fetch_link_roads(cfg, cache_path):
         except OSError as exc:
             print(f"[roads:link] could not write cache: {exc}")
     return roads, tunnels
+
+
+def fetch_regional_roads(cfg, cache_path):
+    """Fetch `primary` / `secondary` through roads over the whole theatre.
+
+    The imported ``<id>_osm.json`` has gaps in the regional network (R2-444
+    Ajdovscina-Vipava-Nova Gorica, Podnanos-Nanos, ...) and no class tag to
+    spot them from, so the missing carriageways were never in either road SDF
+    and every junction on them stayed interrupted. Overpass is the only source
+    that has them; the fetch covers the full theatre square so the 100 km
+    regional SDF is complete, not just the HD inset.
+
+    Tile-by-tile cached at ``theaters/.bake_state/<id>_regional_roads.json``
+    (class set + bbox + version keyed, so a changed request refetches) and
+    never fatal: an Overpass outage leaves the imported network as it was.
+    """
+    lat0 = float(cfg.get("lat0", 0.0))
+    lon0 = float(cfg.get("lon0", 0.0))
+    bbox = theatre_latlon_bbox(cfg)
+    bbox_key = [round(v, 5) for v in bbox]
+    classes_key = sorted(REGIONAL_ROAD_WIDTHS)
+
+    tiles = _tile_boxes(bbox, REGIONAL_TILE_N, REGIONAL_TILE_N)
+    tiles_cache = {}
+    if os.path.isfile(cache_path):
+        try:
+            with open(cache_path) as fh:
+                cached = json.load(fh)
+            if (cached.get("version") == REGIONAL_CACHE_VERSION
+                    and cached.get("bbox") == bbox_key
+                    and sorted(cached.get("classes") or []) == classes_key):
+                tiles_cache = dict(cached.get("tiles") or {})
+            elif cached.get("bbox") == bbox_key:
+                print(f"[roads:regional] cached key "
+                      f"(v{cached.get('version')}, "
+                      f"{sorted(cached.get('classes') or [])}) differs from "
+                      f"the request -> refetching")
+        except Exception:  # noqa: BLE001 - a corrupt cache just refetches
+            tiles_cache = {}
+
+    planned = len(tiles)
+    have = sum(1 for k in tiles_cache if k.split(":")[0] == "regional")
+    if have >= planned:
+        roads = []
+        for ti in range(planned):
+            roads.extend(tiles_cache.get(f"regional:{ti}") or [])
+        if roads:
+            print(f"[roads:regional] {len(roads)} cached primary/secondary "
+                  f"ways ({os.path.basename(cache_path)})")
+            return roads
+        # An all-empty cache means a mirror answered with no elements; refetch
+        # rather than freeze the missing regional roads in place.
+        print("[roads:regional] cached tiles hold 0 ways -> refetching")
+        tiles_cache = {}
+        have = 0
+    if have:
+        print(f"[roads:regional] {have}/{planned} tiles cached, "
+              f"fetching the rest")
+
+    sets = _pbf_road_sets(cfg)
+    if sets is not None:
+        roads = sets.get("regional") or []
+        # One PBF pass covers the whole theatre, so the 4x4 tile cache is
+        # filled from a single extract; later bakes hit it as usual.
+        tiles_cache = {"regional:0": roads}
+        for ti in range(1, len(tiles)):
+            tiles_cache[f"regional:{ti}"] = []
+        print(f"[roads:pbf] regional: {len(roads)} primary/secondary ways "
+              f"over the 100 km theatre (offline)")
+        _write_roads_cache(cache_path, {
+            "version": REGIONAL_CACHE_VERSION,
+            "bbox": bbox_key,
+            "classes": classes_key,
+            "widths": REGIONAL_ROAD_WIDTHS,
+            "tiles": tiles_cache}, "regional")
+        return roads
+
+    print(f"[roads:regional] primary/secondary lon"
+          f"[{bbox[1]:.4f}..{bbox[3]:.4f}] lat[{bbox[0]:.4f}..{bbox[2]:.4f}] "
+          f"in {planned} tiles ({REGIONAL_FETCH_TIMEOUT_S}s/tile)")
+    roads, ok, total, dirty = _fetch_tiled(
+        bbox, _regional_query, lat0, lon0, REGIONAL_ROAD_WIDTHS, "regional",
+        tiles_cache, tiles=tiles, timeout_s=REGIONAL_FETCH_TIMEOUT_S)
+    if ok == 0:
+        print("[roads:regional] Overpass unavailable -> the imported network "
+              "keeps its own regional roads only")
+        return []
+    if ok < total:
+        print(f"[roads:regional] WARNING: only {ok}/{total} tiles fetched "
+              f"({len(roads)} ways); the missing tiles are retried next bake")
+    if dirty or ok < total:
+        try:
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            with open(cache_path, "w") as fh:
+                json.dump({"version": REGIONAL_CACHE_VERSION,
+                           "bbox": bbox_key,
+                           "classes": classes_key,
+                           "widths": REGIONAL_ROAD_WIDTHS,
+                           "tiles": tiles_cache}, fh)
+            print(f"[roads:regional] cached {ok}/{total} tiles "
+                  f"({len(roads)} ways) -> {cache_path}")
+        except OSError as exc:
+            print(f"[roads:regional] could not write cache: {exc}")
+    return roads
 
 
 def read_buildings(path):
@@ -934,8 +1403,12 @@ def clean_roads(roads):
         prepared.append(item)
 
     # Wider classes are accepted first so a duplicate is always the narrower,
-    # redundant copy that gets dropped. Ties keep the longer way.
-    prepared.sort(key=lambda r: (-r["_w"], -r["_len"]))
+    # redundant copy that gets dropped. Ties keep the longer way. At equal
+    # width an unpaved (surface-tagged) way wins: its generic class entry in
+    # the local-road cache carries no surface information, so keeping that one
+    # would erase the "this is gravel" tag of the very same OSM way.
+    prepared.sort(key=lambda r: (-r["_w"], 0 if r.get("gravel") else 1,
+                                 -r["_len"]))
     index = SegmentHash()
     kept = []
     for item in prepared:
@@ -962,11 +1435,12 @@ def is_bridge_way(road):
 
 
 def iter_segments(roads, want_bridges):
-    """Yield (ax, az, bx, bz, width_m) for bridge or ground road segments.
+    """Yield (ax, az, bx, bz, width_m, gravel) for bridge or ground segments.
 
     Tunnel ways never yield: their asphalt is inside a bore, so rasterising
     them would paint a ribbon across the ridge or valley the tunnel passes
-    under.
+    under. ``gravel`` is 1 for an unpaved OSM way; the road SDF stores its
+    tangent at GRAVEL_DIR_LEN so the shader can tell dirt from asphalt.
     """
     for road in roads:
         if is_tunnel_way(road):
@@ -975,12 +1449,13 @@ def iter_segments(roads, want_bridges):
             continue
         pts = road.get("pts") or []
         width = float(road.get("w", 10.0))
+        gravel = 1 if road.get("gravel") else 0
         for i in range(len(pts) - 1):
             ax, az = pts[i][0], pts[i][1]
             bx, bz = pts[i + 1][0], pts[i + 1][1]
             if ax == bx and az == bz:
                 continue
-            yield ax, az, bx, bz, width
+            yield ax, az, bx, bz, width, gravel
 
 
 def bridge_count(roads):
@@ -1173,15 +1648,20 @@ def rasterize_road_sdf(grid, segments, label, tier, sdf_range):
     continuity (a constant per way is subtracted) while giving the shader one
     boundary value -- 0.5 -- to antialias, exactly like the river SDF.
 
-    The nearest segment wins (smallest distance, ties broken by the wider
-    road); the unit tangent and the (texel-floored) carriageway width are
-    stored alongside.
+    The nearest segment wins. Selection is done in EDGE distance
+    (``d - halfW``) so a wide carriageway and a thin track are compared by
+    the asphalt they actually cover; when the two edges are within
+    ``GRAVEL_PAVED_TOL_M`` a paved way beats a gravel/dirt one, so a track
+    that merely crosses or runs along a street never repaints the asphalt.
+    The unit tangent, the (texel-floored) carriageway width and the
+    paved/gravel flag are stored alongside.
     """
     n = grid.w * grid.h
     sdf = new_layer(grid, sdf_range)
     dir_x = new_layer(grid)
     dir_z = new_layer(grid)
     width_m = new_layer(grid)
+    gravel = new_layer(grid)
 
     xs, zs = grid.xs, grid.zs
     w, h = grid.w, grid.h
@@ -1192,8 +1672,11 @@ def rasterize_road_sdf(grid, segments, label, tier, sdf_range):
     nseg = 0
     t0 = time.time()
 
-    for ax, az, bx, bz, road_w in segments:
+    for seg in segments:
+        ax, az, bx, bz, road_w = seg[:5]
+        is_gravel = 1.0 if (len(seg) > 5 and seg[5]) else 0.0
         draw_w = render_width(road_w, grid, tier)
+        half_draw = draw_w * 0.5
         half_w = max(1.0, road_w * 0.5)
         reach = half_w + ROAD_SDF_MAX_DIST
         if max(ax, bx) < x_min - reach or min(ax, bx) > x_max + reach:
@@ -1239,20 +1722,37 @@ def rasterize_road_sdf(grid, segments, label, tier, sdf_range):
                     s = rx * nx + rz * nz
                     d = s if s >= 0.0 else -s
                 k = base + i
-                cur = sdf[k]
-                if d < cur or (d == cur and road_w > width_m[k]):
+                cur_w = width_m[k]
+                if cur_w <= 0.0:
+                    take = d < sdf[k]
+                else:
+                    cand_edge = d - half_draw
+                    cur_edge = sdf[k] - cur_w * 0.5
+                    gap = cand_edge - cur_edge
+                    if gap < -GRAVEL_PAVED_TOL_M:
+                        take = True
+                    elif gap > GRAVEL_PAVED_TOL_M:
+                        take = False
+                    elif (gravel[k] < 0.5) != (is_gravel < 0.5):
+                        # Comparable coverage at an intersection: asphalt wins.
+                        take = is_gravel < 0.5
+                    else:
+                        take = gap < 0.0
+                if take:
                     sdf[k] = d
                     dir_x[k] = tx
                     dir_z[k] = tz
                     width_m[k] = draw_w
+                    gravel[k] = is_gravel
 
     print(f"[roads:{label}] {nseg} road segments rasterised in "
           f"{time.time() - t0:.1f}s (min render width "
           f"{MIN_RENDER_TEXELS[tier] * grid.texel_m:.1f} m)")
-    return sdf, dir_x, dir_z, width_m
+    return sdf, dir_x, dir_z, width_m, gravel
 
 
-def pack_road_sdf(sdf, dir_x, dir_z, width_m, grid, out_path, sdf_range):
+def pack_road_sdf(sdf, dir_x, dir_z, width_m, gravel, grid, out_path,
+                  sdf_range):
     """Pack the SIGNED distance to the asphalt edge into R (0.5 == edge).
 
     ``edge = d - halfW`` where ``d`` is the rasterised centreline distance and
@@ -1261,12 +1761,17 @@ def pack_road_sdf(sdf, dir_x, dir_z, width_m, grid, out_path, sdf_range):
     river convention -- ``clamp(0.5 + 0.5 * edge / range, 0, 1)`` -- so the
     shader decodes both fields with `(r - 0.5) * 2 * range` and can put a
     screen-space derivative (``fwidth``) straight on the boundary.
+
+    The tangent in G/B is written at length 1.0 for paved asphalt and at
+    ``GRAVEL_DIR_LEN`` (0.42) for gravel/dirt roads, so the shader reads
+    ``length(gb) < 0.65`` as unpaved without a fourth channel or texture.
     """
     n = grid.w * grid.h
     buf = bytearray(n * 4)
     inv_range = 1.0 / max(1e-6, sdf_range)
     on_asphalt = 0
     near_road = 0
+    gravel_px = 0
     min_edge = 1e30
     max_edge = -1e30
     for k in range(n):
@@ -1277,11 +1782,15 @@ def pack_road_sdf(sdf, dir_x, dir_z, width_m, grid, out_path, sdf_range):
         if edge > max_edge:
             max_edge = edge
         r = int((clamp(0.5 + 0.5 * edge * inv_range, 0.0, 1.0)) * 255.0 + 0.5)
-        g = int((clamp(dir_x[k] * 0.5 + 0.5, 0.0, 1.0)) * 255.0 + 0.5)
-        b = int((clamp(dir_z[k] * 0.5 + 0.5, 0.0, 1.0)) * 255.0 + 0.5)
+        is_gravel = gravel[k] > 0.5
+        dir_len = GRAVEL_DIR_LEN if is_gravel else 1.0
+        g = int((clamp(dir_x[k] * dir_len * 0.5 + 0.5, 0.0, 1.0)) * 255.0 + 0.5)
+        b = int((clamp(dir_z[k] * dir_len * 0.5 + 0.5, 0.0, 1.0)) * 255.0 + 0.5)
         a = int((clamp(width_m[k] / ROAD_WIDTH_MAX_M, 0.0, 1.0)) * 255.0 + 0.5)
         if edge < 0.0:
             on_asphalt += 1
+            if is_gravel:
+                gravel_px += 1
         if d < sdf_range:
             near_road += 1
         o = k * 4
@@ -1291,7 +1800,7 @@ def pack_road_sdf(sdf, dir_x, dir_z, width_m, grid, out_path, sdf_range):
         buf[o + 3] = a
     Image.frombytes("RGBA", (grid.w, grid.h), bytes(buf)).save(
         out_path, format="PNG", optimize=True)
-    return on_asphalt, near_road, min_edge, max_edge
+    return on_asphalt, near_road, min_edge, max_edge, gravel_px
 
 
 # ---------------------------------------------------------------------------
@@ -1405,7 +1914,11 @@ def stamp_road_lights(grid, segments, night, road_mask):
     inv_core = 1.0 / ROAD_CORE_M
     inv_glow = 1.0 / ROAD_GLOW_M
 
-    for ax, az, bx, bz, road_w in segments:
+    for seg in segments:
+        ax, az, bx, bz, road_w = seg[:5]
+        gravel = seg[5] if len(seg) > 5 else 0
+        if gravel:
+            continue          # no street lighting on a raw dirt track
         half_w = max(1.0, road_w * 0.5)
         glow = ROAD_GLOW_M
         # Wider classes are lit brighter and carry their ramp further. The
@@ -1985,6 +2498,11 @@ def main():
     out_dir = resolve_path(cfg["outDir"])
     os.makedirs(out_dir, exist_ok=True)
 
+    pbfs_cached = _cached_pbfs("roads")
+    if pbfs_cached:
+        print(f"[roads:pbf] {len(pbfs_cached)} cached Geofabrik .osm.pbf -> "
+              f"offline road extraction (no Overpass)")
+
     size_m = float(cfg["sizeM"])
     half = size_m * 0.5
     hd = cfg["hdBox"]
@@ -2002,6 +2520,17 @@ def main():
     link_cache = resolve_path(os.path.join(
         "theaters", ".bake_state", f"{theatre_id}_link_roads.json"))
     link_roads, local_tunnel_ways = fetch_link_roads(cfg, link_cache)
+    # primary/secondary are fetched separately: the imported payload is missing
+    # long stretches of the regional network, and neither class was ever in the
+    # HD local set, so nothing filled them in.
+    regional_cache = resolve_path(os.path.join(
+        "theaters", ".bake_state", f"{theatre_id}_regional_roads.json"))
+    regional_roads = fetch_regional_roads(cfg, regional_cache)
+    # Gravel / dirt tracks and unpaved-surface local roads. They ride in the
+    # same SDF: paved asphalt still wins where the two overlap.
+    gravel_cache = resolve_path(os.path.join(
+        "theaters", ".bake_state", f"{theatre_id}_gravel_roads.json"))
+    gravel_roads = fetch_gravel_roads(cfg, gravel_cache)
     # The v1 local cache predates tunnel bookkeeping; the tunnel-only fetch just
     # made retagging it possible without re-downloading the whole network.
     local_roads, retagged_tunnels = mark_local_tunnels(local_roads,
@@ -2012,7 +2541,7 @@ def main():
     # corridor. Ways under a tunnel bore are dropped here, before dedupe, so a
     # bore can neither paint asphalt on the ridge nor shadow the real road.
     raw_roads, width_counts, tunnel_ways = remap_road_widths(
-        major_roads + local_roads + link_roads)
+        major_roads + local_roads + link_roads + regional_roads + gravel_roads)
     if tunnel_ways:
         print(f"[roads] {tunnel_ways} tunnel=yes ways skipped from the road "
               f"SDF and the DEM flatten pass")
@@ -2037,14 +2566,18 @@ def main():
     # asphalt (`rwDry`: sea + baked river sheet), so no ground ribbon shows
     # through a river crossing and the deck is never doubled.
     sdf_segments = ground_segments + bridge_segments
+    gravel_segments = sum(1 for seg in sdf_segments if len(seg) > 5 and seg[5])
+    gravel_kept = sum(1 for road in roads if road.get("gravel"))
     print(f"[roads] {theatre_id}: {len(major_roads)} imported + "
-          f"{len(local_roads)} local + {len(link_roads)} ramp/service OSM "
-          f"ways -> {clean_stats['kept']} kept "
+          f"{len(local_roads)} local + {len(link_roads)} ramp/service + "
+          f"{len(regional_roads)} regional + {len(gravel_roads)} gravel/dirt "
+          f"OSM ways -> {clean_stats['kept']} kept "
           f"({clean_stats['short']} stubs < {MIN_WAY_LEN_M:.0f} m dropped, "
           f"{clean_stats['duplicate']} duplicates dropped) -> "
           f"{len(ground_segments)} ground + {len(bridge_segments)} bridge "
           f"segments in the road SDF ({bridges} bridge ways, decks stay 3D, "
-          f"{len(approach_ramps)} synthetic approach ramps)")
+          f"{len(approach_ramps)} synthetic approach ramps, "
+          f"{gravel_segments} gravel/dirt segments from {gravel_kept} ways)")
     if local_roads:
         label_of = {v: k for k, v in LOCAL_ROAD_WIDTHS.items()}
         counts = {}
@@ -2071,6 +2604,15 @@ def main():
         if link_bridges:
             print(f"[roads:link] {link_bridges} bridge ways among the ramps "
                   f"(approaches baked into the SDF, decks stay 3D)")
+    if regional_roads:
+        counts = {}
+        for road in regional_roads:
+            cls = road_class_of(road) or "other"
+            counts[cls] = counts.get(cls, 0) + 1
+        print("[roads:regional] " + ", ".join(
+            f"{cls} ({ROAD_CLASS_WIDTH_M.get(cls, 0.0):g} m): {cnt}"
+            for cls, cnt in sorted(counts.items(),
+                                   key=lambda kv: (-kv[1], kv[0]))))
 
     # -- Road SDFs ----------------------------------------------------------
     tiers = [
@@ -2084,18 +2626,19 @@ def main():
         print(f"[roads:{name}] x[{grid.x_min:.0f}..{grid.x_max:.0f}] "
               f"z[{grid.z_min:.0f}..{grid.z_max:.0f}] {grid.w}x{grid.h} "
               f"({grid.sx:.2f} x {grid.sz:.2f} m/px)")
-        sdf, dir_x, dir_z, width_m = rasterize_road_sdf(
+        sdf, dir_x, dir_z, width_m, gravel = rasterize_road_sdf(
             grid, sdf_segments, name, name, sdf_range)
         out_path = os.path.join(out_dir, fname)
         t0 = time.time()
-        on_asphalt, near_road, lo, hi = pack_road_sdf(
-            sdf, dir_x, dir_z, width_m, grid, out_path, sdf_range)
-        del sdf, dir_x, dir_z, width_m
+        on_asphalt, near_road, lo, hi, gravel_px = pack_road_sdf(
+            sdf, dir_x, dir_z, width_m, gravel, grid, out_path, sdf_range)
+        del sdf, dir_x, dir_z, width_m, gravel
         n = grid.w * grid.h
         print(f"[roads:{name}] packed in {time.time() - t0:.1f}s -> "
               f"{fname} ({os.path.getsize(out_path) / 1e6:.2f} MB)")
         print(f"[roads:{name}] asphalt px {on_asphalt} "
-              f"({100.0 * on_asphalt / n:.2f}%), within {sdf_range:.0f} m "
+              f"({100.0 * on_asphalt / n:.2f}%), gravel/dirt px {gravel_px} "
+              f"({100.0 * gravel_px / n:.2f}%), within {sdf_range:.0f} m "
               f"{near_road} ({100.0 * near_road / n:.2f}%), signed edge "
               f"distance {lo:.1f}..{hi:.1f} m")
         road_meta[name] = {
@@ -2123,6 +2666,11 @@ def main():
             "importedWays": len(major_roads),
             "localWays": len(local_roads),
             "linkWays": len(link_roads),
+            "regionalWays": len(regional_roads),
+            "gravelWays": gravel_kept,
+            "gravelSourceWays": len(gravel_roads),
+            "gravelSegments": gravel_segments,
+            "gravelPx": gravel_px,
             "bridgeApproachRamps": len(approach_ramps),
             "tunnelWaysSkipped": tunnel_ways,
             "localTunnelsRetagged": retagged_tunnels,
@@ -2132,12 +2680,24 @@ def main():
             "droppedStubWays": clean_stats["short"],
             "droppedDuplicateWays": clean_stats["duplicate"],
             "localRoadWidths": dict(LOCAL_ROAD_WIDTHS),
+            "regionalRoadWidths": dict(REGIONAL_ROAD_WIDTHS),
             "channels": {
                 "r": "signedEdgeDistNorm",
                 "g": "dirX",
                 "b": "dirZ",
                 "a": "widthNorm",
             },
+            "surfaceFlags": {
+                "encode": "length(vec2(g, b) * 2 - 1)",
+                "pavedDirLen": 1.0,
+                "gravelDirLen": GRAVEL_DIR_LEN,
+                "gravelThreshold": 0.65,
+                "note": "gbLength < 0.65 => gravel/dirt, otherwise paved asphalt",
+            },
+            "gravelSurfaces": list(UNPAVED_SURFACES),
+            "gravelTrackGrades": ["grade1", "grade2", "grade3", "grade4",
+                                  "untagged"],
+            "gravelTrackExclude": ["tracktype=grade5", "access=private"],
         }
 
     # -- City bump + night lights ------------------------------------------

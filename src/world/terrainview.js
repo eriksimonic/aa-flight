@@ -1318,7 +1318,7 @@ ${DETAIL_WATER}
                     * step( 0.0, rwUvReg.y ) * step( rwUvReg.y, 1.0 );
       if ( rwInReg > 0.5 ) {
         vec4 rwTex = texture2D( uRoadSdfReg, clamp( rwUvReg, 0.0, 1.0 ) );
-        // HD inset (~20 m texels) hands over to the ~98 m regional bake across a
+        // HD inset (~9.8 m texels) hands over to the ~24 m regional bake across a
         // 0.02 uv band, so the seam never shows as a doubled road edge.
         vec2 rwUvHd = ( rwP - uRoadHdBounds.xy ) * uRoadHdBounds.zw;
         float rwHdEdge = min( min( rwUvHd.x, 1.0 - rwUvHd.x ),
@@ -1339,6 +1339,10 @@ ${DETAIL_WATER}
         vec2 rwDirRaw = ( rwTex.gb - 0.5 ) * 2.0;
         float rwDirLen = length( rwDirRaw );
         roadDirXZ = rwDirLen > 0.05 ? rwDirRaw / rwDirLen : vec2( 0.0, 1.0 );
+        // Baked surface class: paved asphalt stores a unit tangent (length 1.0)
+        // while gravel/dirt stores the same tangent at 0.42, so a GB length
+        // below ~0.65 means unpaved karst dirt -- no extra texture needed.
+        float roadGravel = 1.0 - smoothstep( 0.52, 0.80, rwDirLen );
         roadWidthM = rwTex.a * uRoadMaxWidthM * rwGate;
         float rwHalfW = roadWidthM * 0.5;
         // Metres from the centreline, for the dashes and lane bands: 0 on the
@@ -1369,10 +1373,11 @@ ${DETAIL_WATER}
           float aa = max( fw * 0.85, clamp( pxM * 0.25, 0.25, 0.90 ) );
           float cov = clamp( rwHalfW / max( fw * 0.75, 0.001 ), 0.18, 1.0 );
 
-          // -- Gravel / dusty verge, 0..2.5 m outside the asphalt edge.
+          // -- Gravel / dusty verge, 0..2.5 m outside the paved asphalt edge
+          // (suppressed on unpaved gravel/dirt tracks so they don't grow borders).
           float rwShoulder = smoothstep( 0.0, 0.35, roadEdgeM )
                            * ( 1.0 - smoothstep( 1.9, 2.75, roadEdgeM ) )
-                           * rwWidthGate;
+                           * rwWidthGate * ( 1.0 - roadGravel );
           if ( rwShoulder > 0.001 ) {
             float rwPebFade = twNyquist( 5.0, pxM );
             float rwPeb = 0.5;
@@ -1413,14 +1418,60 @@ ${DETAIL_WATER}
             // Crumbly, darker asphalt edge just inside the shoulder line.
             float rwEdgeDark = 1.0 - smoothstep( 0.0, 0.55, abs( roadDistM - ( rwHalfW - 0.26 ) ) );
             rwAsphalt *= 1.0 - rwEdgeDark * 0.22;
-            terrAlb = mix( terrAlb, rwAsphalt, roadMask );
+
+            // -- Gravel / dirt surface: derived from the ground it crosses.
+            // A fixed tan painted every unpaved track as a pale stripe, so the
+            // base is the surrounding albedo lifted ~10%, pulled toward stone,
+            // then tinted by the local biome: karst limestone reads faintly
+            // silver, valley/meadow dust turns ochre, forest floor stays a
+            // muted earthy brown. Grain is Nyquist-filtered and the wheel
+            // tracks are gentle, so it never shimmers or stripes.
+            float rwDirtFade = twNyquist( 0.85, pxM );
+            float rwDirtGrain = 0.5;
+            if ( rwDirtFade > 0.004 ) {
+              rwDirtGrain = thNoise( rwP * ( 1.0 / 0.85 ), 751.0 ).x * 0.55
+                          + thNoise( rwP * ( 1.0 / 3.2 ), 757.0 ).x * 0.45;
+              rwDirtGrain = mix( 0.5, rwDirtGrain, rwDirtFade );
+            }
+            // Keep most of the local hue out of the base so grass green can
+            // never bleed through as a green track; a third is enough to tie
+            // the gravel to its surroundings.
+            vec3 rwDirtBase = mix( vec3( dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) ) ),
+                                   terrAlb, 0.30 );
+            // Biome tint on the green ratio (0.333 == neutral grey): faint
+            // silver limestone -> dusty meadow ochre -> muted forest earth.
+            float rwDirtWarm = smoothstep( 0.335, 0.44, gRatio );
+            vec3 rwDirtTint = mix( vec3( 1.05, 1.06, 1.08 ),
+                                   vec3( 1.13, 1.06, 0.86 ), rwDirtWarm );
+            rwDirtTint = mix( rwDirtTint, vec3( 1.06, 1.00, 0.90 ),
+                              smoothstep( 0.30, 0.85, forestMask ) );
+            // Only ~10% brighter than the surrounding ground: just enough to
+            // read as a worn track, never as a bright white line.
+            vec3 rwDirt = rwDirtBase * rwDirtTint * 1.10;
+            rwDirt *= mix( 0.90, 1.10, rwDirtGrain );
+            // Subtle darker wheel tracks either side of the crown.
+            float rwDirtLat = abs( roadDistM - roadWidthM * 0.24 );
+            float rwDirtTrack = 1.0 - smoothstep( 0.35, 1.05, rwDirtLat );
+            rwDirt *= 1.0 - rwDirtTrack * 0.10;
+            // Loose limestone aggregate catches a little more light.
+            rwDirt *= 1.0 + rwAgg * 0.35;
+            // Soft ceiling so sun-bleached karst ground cannot clip to white.
+            rwDirt = min( rwDirt, vec3( 0.78 ) );
+            vec3 rwSurface = mix( rwAsphalt, rwDirt, roadGravel );
+            // Soft gravel blend: a paved carriageway keeps its hard edge,
+            // while an unpaved track feathers into the surrounding ground at
+            // ~half strength so its verges blend instead of striping.
+            float rwSurfW = roadMask * mix( 1.0, 0.52, roadGravel );
+            terrAlb = mix( terrAlb, rwSurface, rwSurfW );
 
             // -- Dashed white centreline + thin painted edge lines. Only for
             // real lanes (>= 7 m) and only while a pixel still resolves them
             // (Nyquist-visible < 1.8 m/px), so markings never shimmer at range.
+            // A gravel/dirt track carries no paint: roadGravel fades them out.
             float rwMarkFade = ( 1.0 - smoothstep( 0.9, 1.8, pxM ) )
                              * smoothstep( 6.2, 7.2, roadWidthM )
-                             * roadMask;
+                             * roadMask
+                             * ( 1.0 - roadGravel );
             if ( rwMarkFade > 0.002 ) {
               // Dashes advance along the baked tangent: 9 m period, ~55% paint.
               float rwAlong = dot( rwP, roadDirXZ );

@@ -1,5 +1,115 @@
 # Session Handoff — Falcon Infinite
 
+## 2026-11-29 — Terrain Bake Overhaul, Offline OSM PBF Pipeline, Gravel Roads & 2D Inspector
+
+**Branch:** `main` → `origin/main`
+**Base commit:** `36f4c1d` — "Terrain bake overhaul: signed-edge 4096 road/river SDFs, OSM land-use, night lights, tree exclusions, traffic, and 500km grid baker"
+**Working tree:** 15 modified, 4 untracked at session end (plus this handoff's doc edits) — nothing committed
+**Gate:** `npm test && npm run build` — **33/33 suites, 0 failures**, clean Vite production bundle (verified this session)
+
+### What was built & fixed
+
+#### 1. 2D Road & Overpass Defect Inspector — `public/road_inspector.html`
+
+New single-file canvas tool (~75 KB, no build step, no dependencies), served by Vite
+from `public/` at **`/road_inspector.html`**. It is the review surface for every
+road/ortho bake before a grid run.
+
+- **Layers:** satellite ortho (regional + HD), **HD road SDF** (`4096²`) and
+  **Regional road SDF** (`4096²`) with independent opacity and High Contrast /
+  Asphalt styles, **bridges / overpasses**, **HD/Reg seam box**, and the
+  **10 km chunk grid `A1`–`J10`**.
+- **Asphalt vs. gravel** is decoded from the baked GB tangent length
+  (`gbLength < 0.65` → gravel), with a legend for asphalt, gravel, town
+  footprint and rivers.
+- **Final Bake composite:** one layer stacking ortho + land-use tint + rivers +
+  roads (asphalt and gravel). **Towns / city footprint** is an independent
+  toggle drawn from the baked `city_night` mask, so the base layers can be
+  inspected with the city footprint off.
+- **Defect workflow:** `Shift+click` (or **Mark Defect Mode**) drops a pin that
+  records chunk, world X/Z and span; pins are listed in the sidebar and
+  **Copy Defect Report** exports the set as Markdown.
+- **Status bar:** world X/Z, chunk, zone (HD / Reg), scale, span.
+
+#### 2. Regional roads at full resolution
+
+- `primary` / `secondary` / `*_link` are now extracted over the whole theatre:
+  **11,346 regional ways**. The imported `<id>_osm.json` had gaps on R2-444
+  Ajdovščina–Vipava–Nova Gorica and Podnanos–Nanos, which previously left
+  interrupted SDF ribbons.
+- `roadsReg` (`vipava_roads_sdf.png`) re-baked from `1024×1024` (97.8 m/px) to
+  **`4096×4096` (24.42 m/px)** — the 32 m scalloped blobs on the A1 east of
+  Razdrto are gone.
+
+#### 3. Offline Geofabrik `.osm.pbf` cache + single-pass `pyosmium` extractor
+
+- New `scripts/osm_pbf.py`: downloads and caches
+  `slovenia-latest.osm.pbf` (301 MiB) and `nord-est-latest.osm.pbf` (599 MiB)
+  in gitignored **`theaters/.bake_cache/osm/`**. CLI: `--status`,
+  `--download [--preset vipava|grid500km] [--force]`.
+- `extract_road_sets_from_pbf()` walks each PBF **once** and fills every
+  requested bucket (regional, `*_link`, local, gravel-by-track,
+  gravel-by-surface), returning bake-ready dicts with `b`, `t`,
+  `surface`, `tracktype` and `access` carried through.
+- Wired directly into `scripts/bake_road_sdf.py`: an all-local read replaces
+  the Overpass tile walk. In-session timing: **~18 s cold extraction,
+  ~0.05 s once cached**, with zero Overpass rate limits.
+
+#### 4. Gravel / dirt roads with biome-adaptive shading
+
+- **8,455 accepted ways** (8,800 source; short/duplicate ways drop out) from
+  `highway=track` plus unpaved `surface=*` (`gravel`, `fine_gravel`,
+  `compacted`, `unpaved`, `dirt`, `earth`, `ground`, `pebblestone`, `sand`,
+  `mud`, `rock`, `grass`). `tracktype=grade5` and `access=private` are skipped.
+- Encoded in the **same RGBA SDF** — no extra texture: paved ways store a unit
+  tangent in G/B, gravel stores the same tangent scaled to **`0.42`**;
+  `gbLength < 0.65` selects gravel. Paved wins over gravel within 2 m, so a
+  track never repaints a street it crosses.
+- In `src/world/terrainview.js`: gravel albedo is the surrounding ground lifted
+  **×1.10**, only 30% local hue, tinted by biome (karst **silver**, meadow
+  **ochre**, forest **muted earth**), soft **52%** blend, gentle wheel tracks,
+  **no painted markings**, and the `rwShoulder` verge is suppressed on gravel
+  so tracks do not grow pale borders.
+
+### Current state & verification
+
+- `npm test && npm run build` is green: 33 headless suites, 0 failures, Vite
+  production bundle clean.
+- **Working tree:** 15 modified, 4 untracked at session end, uncommitted (this
+  handoff adds `README.md` and the two `docs/*.md` updates on top). New files:
+  `public/road_inspector.html`, `scripts/osm_pbf.py`,
+  `theaters/.bake_state/vipava_gravel_roads.json`,
+  `theaters/.bake_state/vipava_regional_roads.json`.
+- `theaters/.bake_cache/` is gitignored — the ~900 MiB of PBF extracts are
+  never committed.
+- `/usr/bin/python3` (3.14.4) has `osmium` (pyosmium) **4.3.2** and Pillow
+  **12.1.1**. `numpy` is still not installed: bakers stay pure Pillow + loops.
+- Re-baked this session: `public/media/vipava_roads_sdf{,_hd}.png`,
+  `vipava_city_night{,_hd}.png`, `vipava_dem{,_hd}.png`,
+  `vipava_landscape_meta.json`, `vipava_manifest.json`.
+
+### Prioritized next steps
+
+1. **3D overpass & viaduct fixes** (`src/world/roadnet.js`): proper ~**5.5 m**
+   clearance, a thin concrete deck fascia instead of the current **1.6 m**
+   hanging asphalt skirt (`SKIRT_DEPTH`), smooth abutment ramps, and no
+   ground-SDF double-baking under bridge spans.
+2. **Progressive `2K → 4K → 8K` road SDF streaming:** an `8192×8192` HD tier
+   with `4K` / `2K` progressive loads, guarded by
+   **`maxTextureSize >= 8192`**.
+3. **Land-use-aware CIELAB ortho mosaic seam harmonization**
+   (`scripts/harmonize_ortho.py`) to remove satellite-pass brightness and
+   seasonal seams.
+4. **Inspect & tune towns/cities** using the new Final Bake + Towns 2D layers
+   in `road_inspector.html`.
+5. **Run the 500 × 500 km 5 × 5 tiled grid bake** (`scripts/bake_grid_500km.py`
+   + `scripts/osm_pbf.py --download --preset grid500km`) once center-tile
+   tuning is complete.
+
+---
+
+# Archived Session — 2026-11-28
+
 **Date:** 2026-11-28
 **Branch:** `main` → `origin/main`
 **HEAD / base commit:** `fc05844` — "Realism pass: shadows, organic forests, night lighting, MSAA+FXAA, sticky settings, flight resume, and Free Map F-16 spawn"

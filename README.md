@@ -105,6 +105,27 @@ src/
 tests/                    settlement generator + flight model
 ```
 
+## Terrain Pipeline & Developer Tools
+
+The Vipava theatre is baked once into static assets under `public/media/` and
+read at runtime — no per-frame regeneration.
+
+- **Full bake (resumable):**
+  `python3 scripts/bake_theater.py --config theaters/vipava.json`
+  (steps: DEM → polders → rivers → ortho → OSM → sea → water SDF → road SDF →
+  manifest; use `--dry-run` or `--only roads_sdf,manifest` while iterating).
+- **Offline OSM cache:** `python3 scripts/osm_pbf.py --download` caches
+  Geofabrik `.osm.pbf` extracts in gitignored `theaters/.bake_cache/osm/`, so
+  road bakes never hit Overpass. `--status` shows what is cached;
+  `--preset grid500km` fetches the 500 km set.
+- **2D inspection:** `/road_inspector.html` (source
+  `public/road_inspector.html`) overlays ortho, HD/regional road SDFs,
+  asphalt vs. gravel, bridges, the HD/Reg seam and the `A1`–`J10` chunk grid,
+  plus a **Final Bake** composite and an independent **Towns** layer. Use it
+  to pin road/overpass defects and export a Markdown report before a bake.
+- **Design log:** `docs/TERRAIN_BAKE_DECISIONS.md` records why each bake
+  choice was made, the channel packings and the remaining queue.
+
 ## Technical notes
 
 - 1 unit = 1 metre. Y up. Airport pads are flattened in the analytic height

@@ -5,7 +5,9 @@ Architecture decision log for the Vipava theatre (`100 × 100 km` around
 
 **Status:** accepted and implemented, except where a section is explicitly
 marked *Planned next*.
-**Scope:** `scripts/bake_*.py` (offline bakes), `src/world/terrainview.js`,
+**Scope:** `scripts/bake_*.py` (offline bakes), `scripts/osm_pbf.py` (offline
+OSM cache/extractor), `public/road_inspector.html` (2D bake review), plus
+`src/world/terrainview.js`,
 `src/world/water.js`, `src/world/vegetation.js`, `src/world/traffic_roads.js`,
 `src/world/buildings.js` (runtime consumers), `README.md` (licensing).
 **Ground rule:** all terrain is baked once into static PNG/JSON assets and is
@@ -40,6 +42,8 @@ the same trade-offs.
 | D15 | Traffic | Lane-coherent, headway-spaced, camera-angle-aware lights | `src/world/traffic_roads.js` |
 | D16 | Licensing | ODbL 1.0 attribution; commercial-safe ortho guidance | `README.md` |
 | D17 | Scale-out | 5 × 5 / 100 km tile orchestrator for the 500 km box | `scripts/bake_grid_500km.py` |
+| D18 | Roads | Gravel/dirt ways in the same RGBA SDF (`0.42` GB tangent), biome-tinted, no verge borders | `bake_road_sdf.py`, `terrainview.js` |
+| D19 | Data | Offline Geofabrik `.osm.pbf` cache + single-pass `pyosmium` road extractor | `scripts/osm_pbf.py`, `theaters/.bake_cache/osm/` |
 
 ---
 
@@ -48,12 +52,15 @@ the same trade-offs.
 ### 1.1 HD road SDF (D1)
 
 **Decision:** bake the road network into a `4096 × 4096` RGBA signed-distance
-field over the HD box, plus a `1024 × 1024` regional tier over the full
+field over the HD box, plus a `4096 × 4096` regional tier over the full
 100 × 100 km theatre.
 
 At 4096² over the ~40 × 30 km HD box a texel is ~9.8 × 7.3 m, which is the
 finest sampling that still fits the asset budget (a few MB per tier after PNG
-optimisation). Bilinear filtering of that field reconstructs a continuous
+optimisation). The regional tier used to be 1024² (97.8 m/px): the
+min-render-width floor then inflated every carriageway to a 32 m scalloped
+blob, most visibly on the A1 east of Razdrto, so it is baked at 4096²
+(24.4 m/px) as well. Bilinear filtering of that field reconstructs a continuous
 ribbon for every carriageway, so the asphalt is a *texture lookup*, not
 geometry: no per-road draw calls, no z-fighting with the terrain, and the same
 field feeds headlight stamping, tree exclusion and traffic lane placement.
@@ -161,6 +168,15 @@ the deck looked like it floated off the end of the road. Over water the
 terrain shader masks baked asphalt (`rwDry`), so a bridge never shows a
 doubled ribbon under its deck.
 
+The imported `<id>_osm.json` also has gaps in the *regional* network (R2-444
+Ajdovščina–Vipava–Nova Gorica, Podnanos–Nanos) and carries no class tag, so a
+missing stretch was invisible to the bake. `primary` / `secondary` are
+therefore fetched from Overpass over the whole theatre in their own cached,
+tile-by-tile pass (`<id>_regional_roads.json`); without it every junction on a
+missing regional road stayed interrupted in both SDF tiers. The HD local pass
+(`tertiary` / `unclassified` / `residential`) is keyed by its class set, so a
+changed request refetches instead of silently keeping a stale cache.
+
 ### 1.6 `tunnel=yes` exclusion (D4)
 
 **Decision:** ways tagged `tunnel=yes` (or `t == 1`) are dropped before
@@ -196,6 +212,30 @@ the flattening is baked, so runtime cost is zero.
   same pass, or the night lights lag the asphalt by one OSM update.
 - `ROAD_SDF_MAX_DIST = 60 m` is a shader contract (`uRoadSdfRangeM`); changing
   it requires re-baking every theatre.
+
+### 1.9 Gravel / dirt roads in the same RGBA SDF (D18)
+
+**Decision:** `highway=track` and any `unclassified` / `service` /
+`residential` / `tertiary` way tagged with an unpaved `surface` (`gravel`,
+`fine_gravel`, `compacted`, `unpaved`, `dirt`, `earth`, `ground`,
+`pebblestone`, `sand`, `mud`, `rock`, `grass`) are extracted from the local
+`.osm.pbf` cache and baked into the existing road SDF — no extra texture.
+`tracktype=grade5` and `access=private` tracks are skipped; grade1–grade4 and
+untagged tracks are kept.
+
+| Channel | Paved | Gravel / dirt |
+| --- | --- | --- |
+| R | signed edge distance (unchanged) | signed edge distance |
+| G | `dirX * 0.5 + 0.5` (unit tangent) | `dirX * 0.42 * 0.5 + 0.5` |
+| B | `dirZ * 0.5 + 0.5` (unit tangent) | `dirZ * 0.42 * 0.5 + 0.5` |
+| A | width / 32 m | width / 32 m |
+
+Decode: `gbLength = length(vec2(g, b) * 2 - 1)`; `~1.0` is asphalt and
+`~0.42` is gravel, so `gbLength < 0.65` selects the dusty karst palette.
+Rasterisation compares edge distance, and when a paved and a gravel way
+overlap within `GRAVEL_PAVED_TOL_M` (2 m) the paved way wins, so a track never
+repaints a street it crosses. `gravelWays`, `gravelSegments` and `gravelPx`
+are recorded in `<id>_landscape_meta.json`.
 
 ---
 
@@ -575,3 +615,154 @@ exist. Parameterising those stages per tile is the gate to a full 500 km bake.
 - **Traffic on tile seams:** lane polylines are built per theatre; a 500 km
   world will need cross-tile stitching or the traffic will stop at every tile
   border.
+
+---
+
+## 13. Offline OSM PBF Pipeline, Gravel Roads & 2D Inspector (2026-11-29)
+
+**Status:** the items below are implemented; the numbered queue at the end is
+what remains before the 500 × 500 km bake.
+
+### 13.1 Hard-cached local `.osm.pbf` extracts (done)
+
+Public Overpass mirrors are too slow and rate-limited for iterative
+center-tile tuning, let alone a 25-tile bake. `scripts/osm_pbf.py` downloads
+Geofabrik regional extracts once into gitignored
+**`theaters/.bake_cache/osm/`** (currently `slovenia-latest.osm.pbf`,
+301 MiB, and `nord-est-latest.osm.pbf`, 599 MiB; the `grid500km` preset adds
+Croatia and Austria). `--status` reports what is cached, `--download` fetches
+only the missing files.
+
+`extract_road_sets_from_pbf()` walks each PBF **once** with `pyosmium` and
+fills every requested bucket in that pass — regional, `*_link`, local,
+gravel-by-track and gravel-by-surface — returning the exact road dicts
+`bake_road_sdf.py` consumes (`b`, `t`, `surface`, `tracktype`, `access`
+included). Projection constants are shared with `bake_road_sdf.py`, so an
+offline extract lands in the same metre plane as the Overpass fetches it
+replaces. Measured: ~18 s cold, ~0.05 s cached, no network retries.
+
+### 13.2 Regional roads and 4096² `roadsReg` (done)
+
+`primary` / `secondary` / `*_link` over the whole theatre: **11,346 ways**.
+The regional SDF (`vipava_roads_sdf.png`) was re-baked from 1024²
+(97.8 m/px) to **4096² (24.42 m/px)**. At 1024² the minimum-width floor
+inflated every regional carriageway into a ~32 m scalloped blob (worst on the
+A1 east of Razdrto); at 4096² bilinear reconstruction gives a continuous
+ribbon.
+
+### 13.3 Gravel / dirt roads, biome blending, no gravel borders (done)
+
+**8,455 accepted ways** (8,800 source): every `highway=track` plus unpaved
+`surface=*` on the classes that also carry asphalt, skipping
+`tracktype=grade5` and `access=private`. No extra texture: paved ways store a
+unit tangent in G/B, gravel stores the same tangent at **0.42**, and
+`gbLength < 0.65` selects gravel. Paved wins within `GRAVEL_PAVED_TOL_M`
+(2 m), so a track never repaints a street it crosses.
+
+Runtime (`src/world/terrainview.js`):
+
+- The gravel base is the **surrounding albedo lifted ×1.10**, retaining only
+  30% of the local hue so grass cannot bleed through as a green stripe.
+- A **biome tint** on the green ratio: karst limestone reads faintly silver,
+  valley/meadow dust ochre, forest floor muted earthy brown.
+- Soft **52%** blend into the ground (paved keeps its hard edge), gentle wheel
+  tracks, a 0.78 ceiling against sun-bleached clipping, and **no painted
+  markings** on unpaved ways.
+- `rwShoulder` is multiplied by `(1 - roadGravel)`, so a gravel track does
+  **not** grow the pale paved verge — that was the "borders" artifact.
+
+Statistics land in `<id>_landscape_meta.json` (`gravelWays`, `gravelSegments`,
+`gravelPx`) and the source cache in
+`theaters/.bake_state/vipava_gravel_roads.json`.
+
+### 13.4 2D Road & Overpass Defect Inspector (done)
+
+`public/road_inspector.html`, served at **`/road_inspector.html`** by the Vite
+dev server and preview. It draws the regional and HD ortho, both road SDF
+tiers (High Contrast / Asphalt styles), bridges, the HD/Reg seam box and the
+10 km **`A1`–`J10`** chunk grid; asphalt and gravel are distinguished from the
+baked GB length. The **Final Bake** composite stacks ortho + land-use tint +
+rivers + roads, with the **Towns / city footprint** layer as an independent
+toggle. Defects are pinned with `Shift+click` and exported as a Markdown
+report. All road/ortho tuning is verified here first, in 2D, before a grid
+bake.
+
+### 13.5 Remaining center-tile queue (in order)
+
+1. **3D overpass & viaduct fixes** (`src/world/roadnet.js`): proper ~5.5 m
+   clearance, a thin concrete deck fascia instead of the 1.6 m hanging asphalt
+   skirt, smooth abutment ramps, and no ground-SDF double-baking under bridge
+   spans.
+2. **Progressive `2K → 4K → 8K` road SDF streaming:** add an `8192×8192` HD
+   tier and load `4K` then `8K` progressively, guarded by
+   `maxTextureSize >= 8192` so smaller GPUs stay on `2K`/`4K`.
+3. **Land-use-aware CIELAB ortho mosaic seam harmonization**
+   (`scripts/harmonize_ortho.py`) to remove satellite-pass brightness and
+   seasonal seams between mosaic tiles.
+4. **Inspect & tune towns / cities** with the Final Bake + Towns layers in
+   `road_inspector.html`.
+5. **Run the 500 × 500 km 5 × 5 grid bake** (`scripts/bake_grid_500km.py`
+   with `scripts/osm_pbf.py --download --preset grid500km`) once the center
+   tile is clean.
+
+---
+
+## 14. Tools & Commands Quick Reference
+
+All commands run from the repository root. `python3` is `/usr/bin/python3`
+(Python 3.14, `osmium` 4.3.2 + Pillow; no `numpy`).
+
+### Build the terrain
+
+```bash
+# One-time / refresh offline OSM cache (gitignored, hundreds of MB)
+python3 scripts/osm_pbf.py --status
+python3 scripts/osm_pbf.py --download --preset vipava
+python3 scripts/osm_pbf.py --download --preset grid500km
+
+# Full theatre DAG (dem -> polders -> rivers -> ortho -> osm -> sea ->
+# water_sdf -> roads_sdf -> manifest), resumable via .bake_state markers
+python3 scripts/bake_theater.py --config theaters/vipava.json
+python3 scripts/bake_theater.py --config theaters/vipava.json --dry-run
+python3 scripts/bake_theater.py --config theaters/vipava.json \
+    --only roads_sdf,manifest
+```
+
+Runtime and tests:
+
+```bash
+npm run dev                       # http://127.0.0.1:5173
+npm test && npm run build         # 33 headless suites + Vite bundle
+```
+
+### Data sources & caches
+
+| Path | Contents | Committed |
+| --- | --- | --- |
+| `theaters/.bake_cache/osm/` | Geofabrik `.osm.pbf` extracts (Slovenia, NE Italy, + Croatia/Austria for the grid) | **no** — gitignored |
+| `theaters/.bake_state/` | Per-stage markers, Overpass tile caches, road/gravel/regional source JSON | yes (except the land-use Overpass cache) |
+| `public/media/` | Baked artefacts: DEM, ortho tiers, road/river SDFs, land-use, night map, sea, manifests and `*_meta.json` | yes |
+
+### Baker scripts
+
+| Script | Role |
+| --- | --- |
+| `scripts/osm_pbf.py` | Download/status for the offline PBF cache; single-pass road extractor used by `bake_road_sdf.py` |
+| `scripts/bake_road_sdf.py` | 4096² HD + 4096² regional road SDF (signed edge + tangent + width, gravel flag), DEM corridor flattening, city-night stamp. `--config <theater>`, `--[no-]flatten-dem`, `--[no-]city-hd` |
+| `scripts/bake_river_sdf.py` | River/water SDF + lake-basin DEM flattening (`--no-flatten-dem` to skip) |
+| `scripts/bake_landuse.py` | Tiled OSM land-use bake to `2048²` HD + `1024²` regional class masks (`--meta`, `--force`, `--area`) |
+| `scripts/bake_adriatic_sea.py` | Adriatic sea mask / depth texture (`vipava_sea.png`) |
+| `scripts/bake_theater.py` | Resumable orchestrator for the whole DAG; `--config`, `--only`, `--skip`, `--force`, `--dry-run` |
+| `scripts/bake_grid_500km.py` | 5 × 5 / 100 km tile orchestrator for the 500 km box; `--dry-run`, `--tile R,C`, `--force`, `--skip-landuse`, `--pace S` |
+
+Supporting one-off bakers in the same DAG: `bake_vipava.py` (DEM),
+`bake_vipava_macro.py`, `bake_vipava_ortho.py` + `harmonize_vipava_ortho.py`,
+`bake_vipava_osm.py`, `bake_vipava_water.py`, `carve_vipava_rivers.py`,
+`fix_grado_polders.py`.
+
+### Interactive tools
+
+| Tool | Use |
+| --- | --- |
+| `public/road_inspector.html` → `/road_inspector.html` | 2D review of ortho, HD/Reg road SDFs, asphalt vs gravel, bridges, HD/Reg seam, `A1`–`J10` chunks, Final Bake + Towns layers, defect pinning and Markdown export |
+| In-game `F9` terrain/colour editor | `src/ui/terrain_editor.js`; saves to `public/media/vipava_edits.json` via the dev middleware (localStorage fallback in a static build) |

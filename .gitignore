@@ -4,4 +4,7 @@ dist/
 *.log
 .vite/
 scripts/__pycache__/
+# Geofabrik .osm.pbf extracts run to hundreds of MB -- downloaded on demand
+# by scripts/osm_pbf.py, never committed.
+theaters/.bake_cache/
 theaters/.bake_state/vipava_landuse_osm.json

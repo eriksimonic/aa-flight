@@ -271,10 +271,10 @@ def expected_dims(cfg):
         f"{tid}_dem_hd.png": (2048, 2048),
         f"{tid}_dem_macro.png": (1024, 1024),
         f"{tid}_sea.png": (1024, 1024),
-        f"{tid}_rivers_sdf_hd.png": (2048, 2048),
+        f"{tid}_rivers_sdf_hd.png": (4096, 4096),
         f"{tid}_rivers_sdf.png": (1024, 1024),
-        f"{tid}_roads_sdf_hd.png": (2048, 2048),
-        f"{tid}_roads_sdf.png": (1024, 1024),
+        f"{tid}_roads_sdf_hd.png": (4096, 4096),
+        f"{tid}_roads_sdf.png": (4096, 4096),
         f"{tid}_city_night.png": (2048, 2048),
     }
     return {os.path.join(out_dir, k): v for k, v in grid.items()}
