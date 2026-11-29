@@ -3,6 +3,91 @@
 import * as THREE from 'three';
 import { loftRings, loftArch } from './geometry.js';
 
+/** Linear interpolation of a ring list (sorted by z) at z. */
+function ringAt(rings, z) {
+  if (z <= rings[0].z) return rings[0];
+  for (let i = 1; i < rings.length; i++) {
+    const b = rings[i];
+    if (z <= b.z) {
+      const a = rings[i - 1];
+      const t = (z - a.z) / (b.z - a.z);
+      const o = {};
+      for (const k of ['rx', 'ry', 'y']) o[k] = a[k] + (b[k] - a[k]) * t;
+      return o;
+    }
+  }
+  return rings[rings.length - 1];
+}
+
+/**
+ * Canopy sill fairing for one side. 'skin' runs from just inside the fuselage
+ * flank (y = 0.42) out and up to the canopy base; 'frame' is a slim strip
+ * hugging the bubble's lower edge. Built as a strip loft with outward normals.
+ */
+function sillGeometry(side, fuselageRings, canopyRings, kind) {
+  const Z0 = -4.12;
+  const Z1 = -0.99;
+  const NZ = 34;
+  const prof = [];
+  for (let k = 0; k <= NZ; k++) {
+    const z = Z0 + (Z1 - Z0) * (k / NZ);
+    const c = ringAt(canopyRings, z);
+    const f = ringAt(fuselageRings, z);
+    const st = Math.min(0.995, (0.42 - f.y) / f.ry);
+    const xf = f.rx * Math.sqrt(1 - st * st);
+    // Broad cockpit shoulders: over the tub the fairing bulges to x >= 0.575
+    // so the interior side consoles never poke through the skin.
+    const w = Math.min(1, Math.max(0, (z + 4.1) / 0.5));
+    const xc = c.rx;
+    const yc = c.y;
+    let pts;
+    if (kind === 'frame') {
+      pts = [[xc - 0.004, yc + 0.028], [xc + 0.018, yc + 0.020], [xc + 0.026, yc - 0.004], [xc + 0.014, yc - 0.016]];
+    } else {
+      // Quadratic Bezier: canopy edge -> bulge -> fuselage flank.
+      const p0 = [xc + 0.010, yc - 0.010];
+      const xb = Math.max(xc, xf) * (1 - w) + Math.max(xc, xf, 0.575) * w;
+      const p1 = [xb + 0.035, 0.56];
+      const p2 = [xf - 0.010, 0.42];
+      pts = [];
+      for (let i = 0; i <= 6; i++) {
+        const t = i / 6;
+        const u = 1 - t;
+        pts.push([u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]]);
+      }
+    }
+    prof.push({ z, pts });
+  }
+  const n = prof[0].pts.length;
+  const pos = [];
+  const uv = [];
+  for (let k = 0; k < prof.length; k++) {
+    for (let i = 0; i < n; i++) {
+      const [x, y] = prof[k].pts[i];
+      pos.push(side * x, y, prof[k].z);
+      uv.push(side > 0 ? 0.06 + 0.04 * (i / (n - 1)) : 0.44 - 0.04 * (i / (n - 1)), 0.08 + 0.22 * (k / NZ));
+    }
+  }
+  const idx = [];
+  for (let k = 0; k < prof.length - 1; k++) {
+    for (let i = 0; i < n - 1; i++) {
+      const a = k * n + i;
+      const b = a + 1;
+      const c = a + n;
+      const d = c + 1;
+      // Points run top -> bottom; for the right side (+x) this winding faces outward.
+      if (side > 0) idx.push(a, c, b, b, c, d);
+      else idx.push(a, b, c, b, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function buildForebody(group, M, navLights) {
   const { bodyMat, spineMat, darkTrimMat, radomeMat, metalMat, titaniumMat, intakeInnerMat, intakeThroatMat, glassMat, frameMat } = M;
   // -------------------------------------------------------------------------
@@ -122,13 +207,6 @@ export function buildForebody(group, M, navLights) {
     group.add(muzzleFace);
   }
 
-  // External canopy sill fairings close the gap between the skin and the bubble.
-  for (const side of [-1, 1]) {
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.15, 3.10), bodyMat);
-    sill.position.set(side * 0.548, 0.690, -2.42);
-    sill.rotation.z = -side * 0.13;
-    group.add(sill);
-  }
 
   // Anti-glare shield shelf: the raised frost panel the forward windscreen
   // seats on (the slim forebody deck is narrower than the canopy base).
@@ -301,11 +379,12 @@ export function buildForebody(group, M, navLights) {
   canopy.renderOrder = 4;
   group.add(canopy);
 
-  // Crisp dark sill rails (no forward bow: the F-16 windscreen is frameless).
+  // Lofted canopy sill fairings: a smooth, outward-bulging skin from the
+  // fuselage flank (y = 0.42) up under the bubble's base, plus a slim dark
+  // canopy frame strip along the edge (the windscreen itself is frameless).
   for (const side of [-1, 1]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.05, 2.72), frameMat);
-    rail.position.set(side * 0.552, 0.726, -2.42);
-    group.add(rail);
+    group.add(new THREE.Mesh(sillGeometry(side, fuselageRings, canopyRings, 'skin'), bodyMat));
+    group.add(new THREE.Mesh(sillGeometry(side, fuselageRings, canopyRings, 'frame'), frameMat));
   }
   // Single sculpted rear canopy hinge bow.
   const aftArch = new THREE.Mesh(new THREE.TorusGeometry(0.505, 0.026, 8, 22, Math.PI), frameMat);

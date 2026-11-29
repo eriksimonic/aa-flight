@@ -12,6 +12,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { createF16, updateF16Visual } from '../aircraft/f16.js';
 import { createCockpit } from '../aircraft/cockpit.js';
 import { createApron, createSkyDome, TIME_OF_DAY } from './hangar_scene.js';
+import { CONFIG } from '../config.js';
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -23,6 +24,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 4000);
+camera.near = 0.05;
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
@@ -39,7 +41,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const hemi = new THREE.HemisphereLight(0xbfd6ee, 0x5a5348, 0.6);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 3);
-sun.castShadow = true;
+sun.castShadow = new URLSearchParams(location.search).get('shadow') !== '0';
 sun.shadow.mapSize.set(4096, 4096);
 sun.shadow.camera.left = -11; sun.shadow.camera.right = 11;
 sun.shadow.camera.top = 11; sun.shadow.camera.bottom = -11;
@@ -118,15 +120,15 @@ const CAMS = {
 };
 let camMode = 'FRONT ¾';
 let lookYaw = 0;
-let lookPitch = -0.12;
+let lookPitch = -0.056; // same -3.2° framing pitch as the in-game cockpit rig
 function setCam(name) {
   camMode = name;
   const c = CAMS[name];
   controls.enabled = !c.cockpit;
   if (c.cockpit) {
     lookYaw = 0;
-    lookPitch = -0.12;
-    camera.fov = 75;
+    lookPitch = -0.056;
+    camera.fov = CONFIG.camera.cockpitFov;
   } else {
     camera.fov = 38;
     camera.position.set(...c.pos);
@@ -237,9 +239,11 @@ resize();
 
 const _e = new THREE.Euler();
 let lastT = performance.now();
+const debugTitle = new URLSearchParams(location.search).has('debug');
 function frame() {
   const now = performance.now();
-  const dt = Math.min(0.05, (now - lastT) / 1000);
+  // Headless virtual time can stall performance.now(): fall back to 60 Hz steps.
+  const dt = now > lastT ? Math.min(0.05, (now - lastT) / 1000) : 1 / 60;
   lastT = now;
   if (spin) jet.rotation.y += dt * 0.18;
   const inCockpit = !!CAMS[camMode].cockpit;
@@ -260,7 +264,18 @@ function frame() {
     controls.update();
   }
   composer.render();
+  if (debugTitle) document.title = `ab=${jet.userData._ab.toFixed(3)} sz=${jet.userData.burnerGroup.scale.z.toFixed(3)} gi=${jet.userData.burnerGlow.material.uniforms.uIntensity.value.toFixed(2)} t=${jet.userData._time.toFixed(2)}`;
   requestAnimationFrame(frame);
 }
+// A WebGL context lost during start-up (seen on headless Vulkan) leaves the
+// canvas textures and env map dead after the restore: just reload (max 3x).
+canvas.addEventListener('webglcontextlost', () => {
+  const n = Number(sessionStorage.getItem('hangarReloads') || 0);
+  if (n < 3) {
+    sessionStorage.setItem('hangarReloads', String(n + 1));
+    location.reload();
+  }
+});
+setTimeout(() => sessionStorage.removeItem('hangarReloads'), 4000);
 window.__hangar = { jet, flight, camera, setCam, applyTimeOfDay, setStores };
 frame();

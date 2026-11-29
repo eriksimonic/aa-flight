@@ -3,6 +3,41 @@
 import * as THREE from 'three';
 import { createAirfoilSurface, loftRings } from './geometry.js';
 
+/**
+ * One speedbrake paddle: a 2 cm crescent (radius 0.17..0.19 about the boom
+ * axis) spanning the outboard quadrant above (vert = 1) or below (-1) the
+ * boom, extruded 0.82 m aft and tapering with the boom.
+ */
+function speedbrakeGeometry(side, vert) {
+  const a0 = vert > 0 ? -0.15 : -1.75;
+  const a1 = vert > 0 ? 1.75 : 0.15;
+  const s = new THREE.Shape();
+  const N = 10;
+  for (let i = 0; i <= N; i++) {
+    const a = a0 + (a1 - a0) * (i / N);
+    const x = Math.cos(a) * 0.195 * side;
+    const y = Math.sin(a) * 0.235;
+    if (i === 0) s.moveTo(x, y);
+    else s.lineTo(x, y);
+  }
+  for (let i = N; i >= 0; i--) {
+    const a = a0 + (a1 - a0) * (i / N);
+    s.lineTo(Math.cos(a) * 0.172 * side, Math.sin(a) * 0.212);
+  }
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.82, bevelEnabled: false, curveSegments: 1 });
+  // Taper toward the trailing edge like the boom.
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getZ(i) / 0.82;
+    const k = 1 - 0.28 * t;
+    p.setX(i, p.getX(i) * k);
+    p.setY(i, p.getY(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 export function buildTail(group, M, navLights) {
   const { bodyMat, darkTrimMat, metalMat } = M;
   // -------------------------------------------------------------------------
@@ -148,8 +183,9 @@ export function buildTail(group, M, navLights) {
     for (const vert of [-1, 1]) {
       const sbPivot = new THREE.Group();
       sbPivot.position.set(side * 0.600, 0.120 + vert * 0.18, 5.72);
-      const petal = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.30, 0.78), darkTrimMat);
-      petal.position.set(side * 0.03, vert * 0.10, 0.24);
+      // Curved clam-shell paddle conforming to the boom (arc around its axis).
+      const petal = new THREE.Mesh(speedbrakeGeometry(side, vert), bodyMat);
+      petal.position.set(side * 0.04, -vert * 0.18, -0.30);
       sbPivot.add(petal);
       group.add(sbPivot);
       speedbrakes.push({ side, vert, pivot: sbPivot });

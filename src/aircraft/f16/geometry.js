@@ -1,5 +1,6 @@
 // Solid, outward-wound procedural geometry builders for the F-16 airframe.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // ---------------------------------------------------------------------------
 // Solid, properly outward-wound geometry builders
@@ -266,4 +267,87 @@ export function nozzleRingGeometry({ stations, count = 16, feather = 0.012, over
   geo.setIndex(idx);
   geo.computeVertexNormals();
   return geo;
+}
+
+// ---------------------------------------------------------------------------
+// Batching helpers: keep the draw-call / mesh budget low while the part count
+// grows. Parts are { geo, mat, matrix? }; geometries are cloned, baked into the
+// part matrix and reduced to position/normal/uv so any builder can be merged.
+// ---------------------------------------------------------------------------
+function normalizeGeo(geo, matrix) {
+  let g = geo.index ? geo.clone() : geo.clone();
+  if (matrix) g.applyMatrix4(matrix);
+  for (const name of Object.keys(g.attributes)) {
+    if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+  }
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (!g.attributes.uv) {
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+  }
+  if (!g.index) {
+    const n = g.attributes.position.count;
+    const idx = new (n > 65535 ? Uint32Array : Uint16Array)(n);
+    for (let i = 0; i < n; i++) idx[i] = i;
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
+  g.morphAttributes = {};
+  return g;
+}
+
+/**
+ * Merge parts into ONE mesh (one geometry group per material). Returns a Mesh
+ * whose material is a single material or an array.
+ */
+export function mergeParts(parts, name = '') {
+  const byMat = new Map();
+  for (const p of parts) {
+    if (!byMat.has(p.mat)) byMat.set(p.mat, []);
+    byMat.get(p.mat).push(normalizeGeo(p.geo, p.matrix));
+  }
+  const mats = [...byMat.keys()];
+  const geos = mats.map((m) => mergeGeometries(byMat.get(m), false));
+  const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos, true);
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geo, mats.length === 1 ? mats[0] : mats);
+  mesh.name = name;
+  return mesh;
+}
+
+/** Part descriptor with a TRS matrix (rotation as Euler XYZ). */
+export function part(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(sx, sy, sz),
+  );
+  return { geo, mat, matrix: m };
+}
+
+/**
+ * Collapse every static, opaque, unnamed Mesh that is a DIRECT child of
+ * `group` into one mesh per material. Animated pivots, named meshes (tests
+ * and the cockpit look them up), transparent/additive effects and sprites are
+ * left untouched.
+ */
+export function mergeStaticChildren(group, keep = new Set()) {
+  const byMat = new Map();
+  const victims = [];
+  for (const o of group.children) {
+    if (!o.isMesh || o.name || keep.has(o) || Array.isArray(o.material)) continue;
+    const m = o.material;
+    if (!m || m.transparent || m.blending === THREE.AdditiveBlending) continue;
+    o.updateMatrix();
+    if (!byMat.has(m)) byMat.set(m, []);
+    byMat.get(m).push({ geo: o.geometry, mat: m, matrix: o.matrix.clone() });
+    victims.push(o);
+  }
+  for (const o of victims) group.remove(o);
+  for (const [m, parts] of byMat) {
+    const mesh = mergeParts(parts);
+    mesh.name = '';
+    mesh.userData.merged = true;
+    group.add(mesh);
+    void m;
+  }
 }

@@ -115,12 +115,12 @@ function strafeBurst(world, pos, diveDeg, speed, shots = 10) {
   ws.selectWeapon('MK82');
   const b1 = ws.fire(flight);
   ok(b1.fired === true && ws.ammo.MK82 === 5, 'MK82 drops and decrements');
-  ok(Math.abs(b1.position.x - 2.1) < 0.01, 'first MK82 on right pylon', b1.position.x.toFixed(2));
+  ok(Math.abs(b1.position.x - 3.265) < 0.01, 'first MK82 from the right TER (station 7) outboard shoulder', b1.position.x.toFixed(2));
   ok(Math.abs(b1.velocity.y - (flight.velocity.y - 2.5)) < 1e-6, 'MK82 inherits velocity + ejection');
   ws.update(0.5, flight, flatWorld);
   const b2 = ws.fire(flight);
   ok(b2.fired === true && ws.ammo.MK82 === 4, 'MK82 fires again after cooldown');
-  ok(Math.abs(b2.position.x + 2.1) < 0.01, 'second MK82 alternates to left pylon', b2.position.x.toFixed(2));
+  ok(Math.abs(b2.position.x + 3.265) < 0.01, 'second MK82 alternates to the left TER (station 3)', b2.position.x.toFixed(2));
 
   const f1 = ws.deployFlare(flight);
   ok(f1.deployed === true && ws.ammo.FLARE === 29, 'flare deployment decrements store');

@@ -29,15 +29,15 @@ const HAS_DOM = typeof document !== 'undefined';
 // FS 37038 instrument faces, FS 36231 gull-grey structure, dead-matte glare
 // shield, ACES II olive shell (reference §6).
 const C = {
-  body: 0x3b3f3e,
-  panel: 0x141715,
-  panelLight: 0x2a2f2b,
-  shield: 0x2c2f2c,
+  body: 0x464a4d, // FS 36231 dark gull grey tub, sidewalls, coaming sides
+  panel: 0x141617, // FS 37038 lusterless black instrument / console faces
+  panelLight: 0x35393c, // lighter FS 36231 bezels and knee panels
+  shield: 0x232526, // dead-matte black glare shield
   seat: 0x2f3429,
   cushion: 0x4b5140,
   harness: 0x3a3d33,
-  metal: 0x8b8f88,
-  anodized: 0x1c1f1d,
+  metal: 0x8b8f92,
+  anodized: 0x1b1d1f,
   suit: 0x4b5340,
   glove: 0x2c3229,
   hudGreen: '#7dff9f',
@@ -1021,14 +1021,14 @@ const ATLAS_COLS = 4;
 const ATLAS_ROWS = 6;
 
 function drawConsoleAtlas(ctx, W, H) {
-  ctx.fillStyle = '#1a1e1b';
+  ctx.fillStyle = '#1b1d1f';
   ctx.fillRect(0, 0, W, H);
   const cw = W / ATLAS_COLS;
   const ch = H / ATLAS_ROWS;
   for (let i = 0; i < CONSOLE_PANELS.length; i++) {
     const x = (i % ATLAS_COLS) * cw;
     const y = Math.floor(i / ATLAS_COLS) * ch;
-    ctx.fillStyle = '#151816';
+    ctx.fillStyle = '#151718';
     ctx.fillRect(x + 1, y + 1, cw - 2, ch - 2);
     ctx.strokeStyle = '#39413a';
     ctx.lineWidth = 1;
@@ -1156,15 +1156,15 @@ export function createCockpit() {
   // ---- shared materials (every detail reuses these instances) ------------
   const matPanel = new THREE.MeshStandardMaterial({
     color: C.body, roughness: 0.8, metalness: 0.1,
-    emissive: 0x141814, emissiveIntensity: 1.0,
+    emissive: 0x131516, emissiveIntensity: 1.0,
   });
   const matDark = new THREE.MeshStandardMaterial({
     color: C.panel, roughness: 0.85, metalness: 0.05,
-    emissive: 0x101411, emissiveIntensity: 1.0,
+    emissive: 0x0f1012, emissiveIntensity: 1.0,
   });
   const matLight = new THREE.MeshStandardMaterial({
     color: C.panelLight, roughness: 0.7, metalness: 0.14,
-    emissive: 0x171d18, emissiveIntensity: 1.0,
+    emissive: 0x16181a, emissiveIntensity: 1.0,
   });
   const matMetal = new THREE.MeshStandardMaterial({ color: C.metal, roughness: 0.35, metalness: 0.8 });
   const matSwitch = new THREE.MeshStandardMaterial({ color: 0x6c7378, roughness: 0.50, metalness: 0.65 });
@@ -1183,7 +1183,7 @@ export function createCockpit() {
   const glareTex = createGlareTexture();
   const matGlare = new THREE.MeshStandardMaterial({
     color: C.shield, map: glareTex || null, bumpMap: glareTex || null, bumpScale: 0.0022,
-    roughness: 0.95, metalness: 0.02, emissive: 0x0b0e0b, emissiveIntensity: 0.7,
+    roughness: 0.95, metalness: 0.02, emissive: 0x0b0c0d, emissiveIntensity: 0.7,
   });
   const matStripe = new THREE.MeshBasicMaterial({
     map: (HAS_DOM ? canvasTex(128, 32, drawJettison) : null)?.tex || null,

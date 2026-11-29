@@ -10,6 +10,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { createF16, updateF16Visual } from '../src/aircraft/f16.js';
+import { FlightModel } from '../src/aircraft/flight.js';
+import { WeaponSystem } from '../src/combat/weapons.js';
 
 let checks = 0;
 const failures = [];
@@ -407,6 +409,50 @@ ok(ud.nozzlePetals.length === 2, 'nozzle iris rings are wired', String(ud.nozzle
   ok(meshes <= 120, 'airframe mesh count stays within the ~120 draw-call budget', String(meshes));
   ok(badShadow === 0, 'transparent/additive meshes never cast shadows', String(badShadow));
   ok(ud.canopy.castShadow === false, 'the bubble canopy is excluded from the shadow pass');
+}
+
+// ---------------------------------------------------------------------------
+// 8b. External stores follow the live ammo (fire -> setLoadout -> hidden)
+// ---------------------------------------------------------------------------
+{
+  const jet = createF16();
+  const st = jet.userData.stores;
+  ok(st && st.aim9.length === 4 && st.mk82.length === 6 && st.bffg.length === 2,
+    'stores: 4 AIM-9X, 6 Mk-82 (2 × TER-9A), 2 BFFG-9000 are modelled');
+  const visible = () => [st.aim9, st.mk82, st.bffg].map((a) => a.filter((m) => m.visible).length).join(',');
+  const fm = new FlightModel();
+  const ws = new WeaponSystem(null);
+  const sync = () => {
+    fm.setLoadout({ fuelLb: 5000, aim9: ws.ammo.AIM9, mk82: ws.ammo.MK82, bffg: ws.ammo.BFFG });
+    updateF16Visual(jet, { ...flightAt(), loadout: fm.loadout }, 1 / 60);
+  };
+  sync();
+  ok(visible() === '4,6,2', 'full combat load shown before firing', visible());
+  // Fire one of each through the real weapon system.
+  const shooter = { position: new THREE.Vector3(0, 3000, 0), velocity: new THREE.Vector3(0, 0, -200),
+    quaternion: new THREE.Quaternion(), onGround: false };
+  const tipR = st.aim9[3];
+  for (const type of ['AIM9', 'MK82', 'BFFG']) {
+    ws.selectWeapon(type);
+    for (const k of Object.keys(ws._cooldown)) ws._cooldown[k] = 0;
+    const r = ws.fire(shooter, null);
+    ok(r.fired, `${type} fires`);
+  }
+  sync();
+  ok(visible() === '3,5,1', 'each fired round disappears from its station', visible());
+  ok(tipR.visible === false, 'first AIM-9 leaves the right wingtip rail (where it spawns)');
+  // Release point sits on the hidden store (within its length).
+  jet.updateMatrixWorld(true);
+  const hiddenMk = st.mk82.find((m) => !m.visible);
+  ok(hiddenMk && Math.abs(hiddenMk.position.x - 3.265) < 0.02, 'first Mk-82 leaves the right TER outboard shoulder',
+    hiddenMk ? hiddenMk.position.x.toFixed(3) : 'none');
+  // Wingman / menu (no loadout) shows the full load; ground clearance holds.
+  updateF16Visual(jet, flightAt(), 1 / 60);
+  ok(visible() === '4,6,2', 'no loadout telemetry -> full load');
+  const sb = new THREE.Box3();
+  for (const m of [...st.aim9, ...st.mk82, ...st.bffg]) sb.expandByObject(m);
+  ok(sb.min.y > -1.45, 'every store clears the ground with gear down (> 11 cm)', sb.min.y.toFixed(3));
+  ok(sb.max.x < 5.06 && sb.min.x > -5.06, 'wingtip AIM-9X keep the span within ~10.1 m', sb.max.x.toFixed(3));
 }
 
 // ---------------------------------------------------------------------------

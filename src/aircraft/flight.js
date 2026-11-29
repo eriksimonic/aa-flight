@@ -207,6 +207,12 @@ export class FlightModel {
     const aim9 = Math.max(0, loadout.aim9 || 0);
     const mk82 = Math.max(0, loadout.mk82 || 0);
     const bffg = Math.max(0, loadout.bffg || 0);
+    // Live store counts drive the exterior model (f16/stores.js hides each
+    // store the moment its round leaves the jet). Reused object: no garbage.
+    if (!this.loadout) this.loadout = { aim9: 0, mk82: 0, bffg: 0 };
+    this.loadout.aim9 = aim9;
+    this.loadout.mk82 = mk82;
+    this.loadout.bffg = bffg;
     this.storesMassKg = aim9 * 85 + mk82 * 241 + bffg * 650;
     this.storesDragCd = aim9 * 0.0008 + mk82 * 0.0022 + bffg * 0.0042;
     this.massKg = EMPTY_MASS_KG + fuelLb * LB_TO_KG + this.storesMassKg;

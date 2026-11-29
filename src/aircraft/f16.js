@@ -25,8 +25,9 @@ import { createExternalPilot } from './f16/pilot.js';
 import { buildForebody } from './f16/forebody.js';
 import { buildWings } from './f16/wings.js';
 import { buildTail } from './f16/tail.js';
-import { buildEngine } from './f16/engine.js';
-import { buildStores } from './f16/stores.js';
+import { buildEngine, updateEngine } from './f16/engine.js';
+import { buildStores, updateStores } from './f16/stores.js';
+import { mergeStaticChildren } from './f16/geometry.js';
 import { buildGear } from './f16/gear.js';
 import { LEF_HINGE_SLOPE, clamp } from './f16/constants.js';
 
@@ -65,6 +66,10 @@ export function createF16() {
     _lef: 0,
   };
 
+  // Batch the static airframe: one mesh per material for every unnamed,
+  // opaque direct child (nav-light bulbs keep their own meshes).
+  mergeStaticChildren(group, new Set(navLights.bulbs));
+
   // Real-time shadows: the opaque airframe casts onto terrain and itself, while
   // glass, additive afterburner glow and the nav-light sprites are skipped (a
   // transparent shadow would blacken the terrain under the canopy).
@@ -88,10 +93,10 @@ export function updateF16Visual(model, flight, dt, mode = 'chase', started = tru
   const inCockpit = started && mode === 'cockpit';
   if (ud.pilotGroup) ud.pilotGroup.visible = !inCockpit;
   if (ud.glassMat) {
-    const targetOpacity = inCockpit ? 0.08 : 0.54;
+    const targetOpacity = inCockpit ? 0.08 : 0.46;
     if (Math.abs(ud.glassMat.opacity - targetOpacity) > 0.005) {
       ud.glassMat.opacity = targetOpacity;
-      ud.glassMat.color.setHex(inCockpit ? 0x9ab8b4 : 0xc6a055);
+      ud.glassMat.color.setHex(inCockpit ? 0x9ab8b4 : 0xb39a62);
       ud.glassMat.roughness = inCockpit ? 0.14 : 0.07;
       ud.glassMat.needsUpdate = true;
     }
@@ -121,27 +126,11 @@ export function updateF16Visual(model, flight, dt, mode = 'chase', started = tru
     // measurement.
   }
 
-  // Afterburner, nozzle iris and plume glow.
-  const ab = flight.afterburner ? 1 : 0;
-  const glow = clamp(((flight.throttle ?? 0) - 0.50) / 0.50, 0, 1);
-  const flicker = 0.92 + 0.08 * Math.sin(ud._time * 65);
-  ud.flameHolder.material.opacity = 0.08 + glow * 0.55 + ab * 0.35;
-  ud.burnerGlow.material.opacity = (glow * 0.38 + ab * 0.52) * flicker;
-  ud.burnerGlow.scale.set(0.85 + ab * 0.22, 0.85 + ab * 0.22, 0.55 + glow * 0.45 + ab * 0.55 * flicker);
-  ud.burnerCore.material.opacity = ab * 0.82 * flicker;
-  ud.burnerCore.scale.set(0.85 + ab * 0.2, 0.85 + ab * 0.2, 0.65 + ab * 0.5 * flicker);
-  for (let i = 0; i < ud.shockDiamonds.length; i++) {
-    const d = ud.shockDiamonds[i];
-    d.material.opacity = ab * (0.72 - i * 0.18) * flicker;
-    d.position.z = 0.42 + i * (0.58 + 0.06 * flicker);
-  }
-  // Collapse the additive plume while the burner is off so it never inflates
-  // the airframe's measured length (and never renders needlessly).
-  ud.burnerGroup.scale.z = 0.001 + ab * 0.999;
+  // F110 nozzle iris, jet-pipe heat glow and afterburner plume.
+  updateEngine(ud, flight, dt, ud._time);
 
-  // GE F110-GE-129 iris: constricted in dry cruise, flared wide in afterburner.
-  const nozzleScale = 0.90 + glow * 0.04 + ab * 0.16;
-  for (const petal of ud.nozzlePetals) petal.scale.set(nozzleScale, nozzleScale, 1);
+  // External stores follow the live ammo count.
+  updateStores(ud, flight.loadout);
 
   // Leading-edge flaps: flight.lefDeg when the sim provides it, else AoA-driven.
   const aoaDeg = Number.isFinite(flight.aoa) ? flight.aoa * (180 / Math.PI) : 0;

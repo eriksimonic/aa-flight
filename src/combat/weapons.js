@@ -5,6 +5,8 @@
 // plain THREE.Vector3 maths so the same code runs with or without a renderer.
 import * as THREE from 'three';
 import { mulberry32 } from '../world/noise.js';
+import { aim9Release, mk82Release, bffgRelease } from '../aircraft/f16/stations.js';
+import { createRoundMesh } from '../aircraft/f16/stores.js';
 
 export const WEAPON_TYPES = ['GUN', 'AIM9', 'MK82', 'BFFG'];
 
@@ -258,7 +260,8 @@ export class WeaponSystem {
     if (type === 'AIM9') {
       const side = this._aim9Side;
       this._aim9Side = -this._aim9Side;
-      const rail = _tmp.set(side * 4.95, -0.1, -0.2).applyQuaternion(q).add(origin);
+      // Leaves from the visible station: wingtip rails first, then stations 2/8.
+      const rail = aim9Release(side, this.ammo.AIM9, _tmp).applyQuaternion(q).add(origin);
       const v = velocity.addScaledVector(forward, def.launchSpeed);
       const valid = !!(lockedTarget && lockedTarget.alive !== false && lockedTarget.position);
       const targetId = valid ? (lockedTarget.id != null ? lockedTarget.id : null) : null;
@@ -287,7 +290,9 @@ export class WeaponSystem {
 
     // Feature 23: BFFG — centerline mega-ordnance rail, boosted off the jet.
     if (type === 'BFFG') {
-      const rail = _tmp.set(0, -1.35, -3.4).applyQuaternion(q).add(origin);
+      // Twin centreline adapter: right round first, then left.
+      const side = this.ammo.BFFG > 1 ? 1 : -1;
+      const rail = bffgRelease(side, _tmp).applyQuaternion(q).add(origin);
       const v = velocity.clone().addScaledVector(forward, def.launchSpeed);
 
       this.ammo.BFFG--;
@@ -313,7 +318,8 @@ export class WeaponSystem {
     // Mk-82
     const side = this._mk82Side;
     this._mk82Side = -this._mk82Side;
-    const pylon = _tmp.set(side * 2.1, -0.55, 0).applyQuaternion(q).add(origin);
+    // TER-9A on stations 3/7: shoulders first, then the bottom bombs.
+    const pylon = mk82Release(side, this.ammo.MK82, _tmp).applyQuaternion(q).add(origin);
     // Ejection is along the aircraft's local -Y (belly), not world-down, so a
     // banked or inverted release throws the bomb away from the airframe.
     _eject.set(0, -def.ejectSpeed, 0).applyQuaternion(q);
@@ -569,7 +575,7 @@ export class WeaponSystem {
     const q = flight.quaternion || _q.identity();
     // Match the pylon of the *next* bomb so the pipper matches the release.
     const side = this._mk82Side;
-    const pos = _tmp.set(side * 2.1, -0.55, 0).applyQuaternion(q).add(flight.position);
+    const pos = mk82Release(side, Math.max(1, this.ammo.MK82), _tmp).applyQuaternion(q).add(flight.position);
     const vel = (flight.velocity ? flight.velocity.clone() : new THREE.Vector3());
     // Identical local -Y ejection to `fire()` so the pipper predicts the bomb
     // that is actually about to leave the pylon, bank angle included.
@@ -1011,6 +1017,17 @@ export class WeaponSystem {
 
   // ------------------------------------------------------------------ visuals
   _makeMesh(type, position) {
+    // Released stores keep the exact exterior model they had on the jet
+    // (aircraft/f16/stores.js), so the round visibly leaves its station.
+    if (type === 'AIM9' || type === 'MK82' || type === 'BFFG') {
+      const round = createRoundMesh(type);
+      if (round) {
+        round.position.copy(position);
+        round.traverse((o) => { o.frustumCulled = false; });
+        this.scene.add(round);
+        return round;
+      }
+    }
     // Feature 23: BFFG mega-ordnance — cyan-white plasma warhead core ringed by
     // golden-amber stabilizers, sized to read clearly from the chase cam.
     if (type === 'BFFG') {

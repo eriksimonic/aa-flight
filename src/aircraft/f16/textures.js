@@ -113,53 +113,68 @@ export function createAirframeTexture() {
     ctx.fillRect(x, y, w, h);
   }
 
-  // Longitudinal & circumferential panel seams.
-  ctx.strokeStyle = 'rgba(42,48,54,0.42)';
-  ctx.lineWidth = 1.15;
-  for (let y = 22; y < H; y += 34) {
+  // Panel layout instead of a uniform grid. uv.x wraps the circumference
+  // (0 right flank, 0.25 spine, 0.5 left flank, 0.75 belly); uv.y runs nose ->
+  // tail over ~11.7 m, so one metre is ~44 px in y but ~280 px in x.
+  // Fuselage frame stations (circumferential seams), irregular like the real
+  // forward / centre / aft fuselage breaks.
+  const frames = [0.05, 0.11, 0.17, 0.235, 0.30, 0.355, 0.43, 0.49, 0.555, 0.62, 0.685, 0.745, 0.80, 0.86, 0.92, 0.965];
+  // Longerons (longitudinal seams): spine edges, upper/lower flank, chine, belly.
+  const longerons = [0.035, 0.105, 0.175, 0.215, 0.285, 0.325, 0.395, 0.465, 0.56, 0.64, 0.71, 0.79, 0.86, 0.94];
+  const seam = (x0, y0, x1, y1, a = 0.36) => {
+    ctx.strokeStyle = `rgba(36,42,48,${a})`;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
     ctx.stroke();
-  }
-  for (let x = 0; x < W; x += 52) {
+    // Sunlit lap edge one pixel over.
+    ctx.strokeStyle = 'rgba(220,230,238,0.10)';
+    ctx.lineWidth = 0.7;
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, H);
+    ctx.moveTo(x0 + (y0 === y1 ? 0 : 1.2), y0 + (y0 === y1 ? 1.2 : 0));
+    ctx.lineTo(x1 + (y0 === y1 ? 0 : 1.2), y1 + (y0 === y1 ? 1.2 : 0));
     ctx.stroke();
+  };
+  for (const f of frames) seam(0, f * H, W, f * H, 0.40);
+  // Longerons run between frames, broken where panels end (staggered).
+  for (let li = 0; li < longerons.length; li++) {
+    const x = longerons[li] * W;
+    for (let fi = 0; fi < frames.length - 1; fi++) {
+      if ((li * 7 + fi * 3) % 5 === 0) continue; // panel spans two bays
+      seam(x, frames[fi] * H, x, frames[fi + 1] * H, 0.32);
+    }
   }
 
-  // Panel-line highlight edge (reads as a riveted lap joint in the sun).
-  ctx.strokeStyle = 'rgba(222,232,240,0.13)';
-  ctx.lineWidth = 0.8;
-  for (let y = 23.5; y < H; y += 34) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
+  // Fastener rows along every seam (Hi-Lok / Dzus spacing).
+  ctx.fillStyle = 'rgba(38,44,50,0.30)';
+  for (const f of frames) {
+    for (let x = 3; x < W; x += 7) ctx.fillRect(x, f * H + 3, 1.1, 1.1);
+  }
+  for (const l of longerons) {
+    for (let y = 2; y < H; y += 4) ctx.fillRect(l * W + 3, y, 1.1, 1.1);
   }
 
-  // Access hatches and inspection doors.
-  ctx.strokeStyle = 'rgba(38,44,50,0.5)';
-  ctx.lineWidth = 1.05;
-  for (let i = 0; i < 44; i++) {
-    const x = rng() * (W - 60);
-    const y = 24 + rng() * (H - 54);
-    const w = 16 + rng() * 46;
-    const h = 10 + rng() * 22;
-    ctx.fillStyle = `rgba(92,102,110,${0.06 + rng() * 0.09})`;
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeRect(x, y, w, h);
-    // Dzus fasteners on two corners.
-    ctx.fillStyle = 'rgba(52,58,64,0.55)';
-    ctx.fillRect(x + 2, y + 2, 2, 2);
-    ctx.fillRect(x + w - 4, y + h - 4, 2, 2);
-  }
-
-  // Rivet rows.
-  ctx.fillStyle = 'rgba(40,46,52,0.26)';
-  for (let y = 26; y < H; y += 34) {
-    for (let x = 6; x < W; x += 13) ctx.fillRect(x, y, 1.2, 1.2);
+  // Access doors: a few per bay, with corner fasteners and a darker hinge line.
+  for (let fi = 0; fi < frames.length - 1; fi++) {
+    const y0 = frames[fi] * H;
+    const y1 = frames[fi + 1] * H;
+    for (let k = 0; k < 3; k++) {
+      const x = rng() * (W - 70);
+      const w = 22 + rng() * 48;
+      const h = Math.max(6, (y1 - y0) * (0.35 + rng() * 0.45));
+      const y = y0 + (y1 - y0 - h) * rng();
+      ctx.fillStyle = `rgba(${rng() < 0.5 ? '96,106,114' : '70,78,86'},${0.05 + rng() * 0.07})`;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(36,42,48,0.48)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(46,52,58,0.6)';
+      ctx.fillRect(x + 2, y + 2, 1.6, 1.6);
+      ctx.fillRect(x + w - 3.6, y + 2, 1.6, 1.6);
+      ctx.fillRect(x + 2, y + h - 3.6, 1.6, 1.6);
+      ctx.fillRect(x + w - 3.6, y + h - 3.6, 1.6, 1.6);
+    }
   }
 
   // Aerial-refuelling slipway box on the dorsal spine (u ≈ 0.25).
@@ -237,20 +252,19 @@ export function createWingTexture(withInsignia = false) {
     ctx.fillRect(rng() * W, rng() * H, 22 + rng() * 90, 10 + rng() * 46);
   }
 
-  // Chordwise panel seams and spanwise spars.
-  ctx.strokeStyle = 'rgba(44,50,56,0.40)';
-  ctx.lineWidth = 1.15;
-  for (let y = 30; y < H; y += 58) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
+  // Chordwise panel seams and spanwise spar lines (irregular wing skin panels).
+  ctx.lineWidth = 1.1;
+  for (const y of [34, 118, 210, 306, 396, 470]) {
+    ctx.strokeStyle = 'rgba(44,50,56,0.40)';
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    ctx.fillStyle = 'rgba(40,46,52,0.26)';
+    for (let x = 3; x < W; x += 6) ctx.fillRect(x, y + 3, 1.1, 1.1);
   }
-  for (let x = 38; x < W; x += 66) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, H);
-    ctx.stroke();
+  for (const x of [52, 168, 300, 420]) {
+    ctx.strokeStyle = 'rgba(44,50,56,0.34)';
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    ctx.fillStyle = 'rgba(40,46,52,0.22)';
+    for (let y = 3; y < H; y += 6) ctx.fillRect(x + 3, y, 1.1, 1.1);
   }
 
   // Walkway boundary near the root; no-step dashes over the flaperon bay.
