@@ -69,6 +69,16 @@ Target: as photoreal as possible, cinematic, mostly low level; 8 GB GPU / WebGL2
 8. [ ] **Volumetric clouds redesign** (`src/sim/clouds.js`) — user: "the design is bad";
    evaluate a true raymarched volumetric layer (low-res + temporal upscale) vs current puffs
 
+## Phase 3 — F-16 cockpit rebuild (user, 2026-11-29: "not finished, half-baked mess")
+Do after Phase 1 has split `src/aircraft/cockpit.js` (2464 lines) and `f16.js` (1675).
+⚠ `tests/cockpit_test.mjs` and `tests/f16_spec_test.mjs` grep the **source text** of these
+files; update those assertions deliberately when code moves.
+1. [ ] Audit: capture cockpit-view shots (add a `camera:'cockpit'` view to the shot runner),
+       list what is missing/broken/placeholder vs. a real F-16C Block 50 pit
+2. [ ] Agree scope with the user (geometry fidelity, which displays/gauges are live,
+       interactivity, night lighting) before implementing
+3. [ ] Implement in small modules (panels, MFDs, HUD glass, canopy/frame, lighting)
+
 ## Backlog carried over from previous handoffs
 - [ ] 3D overpass/viaduct fixes (`roadnet.js`): 5.5 m clearance, deck fascia, abutment ramps
 - [ ] Progressive 2K→4K→8K road SDF streaming (guard `maxTextureSize >= 8192`)
