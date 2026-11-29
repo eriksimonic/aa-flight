@@ -13,7 +13,7 @@
 // y = 1.13 / z = -3.38, canopy rails at x = ±0.56 / y = 0.80 / z = -2.35, rear
 // bow z = -1.00. The bubble therefore stays at y >= 1.38 over z = -3.48..-2.00
 // so the combiner is never clipped, and the fuselage top is cut away for
-// y > 0.62, z ∈ (-3.68, -1.00), |x| < 0.59.
+// y > 0.45, z ∈ (-3.68, -1.00), |x| < 0.59 (the sill fairings cover the flank).
 //
 // The airframe is assembled from small modules in ./f16/: textures (Compass
 // Ghost FS 36118 / FS 36270 / FS 36375 livery, a.k.a. Compass Ghost), geometry builders, forebody

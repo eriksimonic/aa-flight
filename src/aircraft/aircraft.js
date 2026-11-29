@@ -348,14 +348,14 @@ export class Aircraft {
       // face (-2.06) and high enough that the 70° lens frames both MFDs, the
       // 3D ICP, EHSI, throttle/sidestick hands, knees and both sill rails with
       // sky above the glare shield.
-      _v.set(this._headLean, 1.14 + this._headSag, -2.13).applyQuaternion(q).add(pos);
+      _v.set(this._headLean, CONFIG.camera.cockpitEyeY + this._headSag, -2.13).applyQuaternion(q).add(pos);
       cam.position.copy(_v);
       _e.set(0, 0, 0);
       _lookQ.setFromEuler(_e);
       _q.copy(q).multiply(_lookQ);
       // apply head look in aircraft local frame, plus a fixed -3.2° framing
       // pitch that puts the boresight/WAR-HUD combiner on the 0.46h line at 70°.
-      _e.set(this.lookPitch - 0.056, this.lookYaw, this._headTilt, 'YXZ');
+      _e.set(this.lookPitch + CONFIG.camera.cockpitLookPitch, this.lookYaw, this._headTilt, 'YXZ');
       _lookQ.setFromEuler(_e);
       _q.multiply(_lookQ);
       cam.quaternion.copy(_q);

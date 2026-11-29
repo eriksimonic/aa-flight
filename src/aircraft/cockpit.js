@@ -24,24 +24,15 @@
 //    headless Node is completely safe.
 import * as THREE from 'three';
 
-const HAS_DOM = typeof document !== 'undefined';
+import { HAS_DOM, C, clamp01, smoothstep, computeCockpitIndicators } from './cockpit/shared.js';
+import { canvasTex, repaint, screenMaterial, createGlareTexture } from './cockpit/canvas.js';
+import { mergeGeoms, GeoBatch, setInstance, atlasQuad, circleQuad } from './cockpit/geo.js';
+import { buildHood } from './cockpit/hood.js';
+import {
+  drawADI, drawStandbyADI, drawHSI, drawDED, drawRWR, drawAoaTape, drawEyebrowLeft, drawEyebrowRight, drawInstrMode, drawArNws, ICP_W, ICP_H, ICP_KEYS, drawICPFront, drawGearPanel, drawCmds, drawEngineStart, CONSOLE_PANELS, ATLAS_COLS, ATLAS_ROWS, drawConsoleAtlas, GAUGE_LAYOUT, drawGaugeAtlas, drawJettison, drawRainStreaks,
+} from './cockpit/displays.js';
 
-// FS 37038 instrument faces, FS 36231 gull-grey structure, dead-matte glare
-// shield, ACES II olive shell (reference §6).
-const C = {
-  body: 0x464a4d, // FS 36231 dark gull grey tub, sidewalls, coaming sides
-  panel: 0x141617, // FS 37038 lusterless black instrument / console faces
-  panelLight: 0x35393c, // lighter FS 36231 bezels and knee panels
-  shield: 0x232526, // dead-matte black glare shield
-  seat: 0x2f3429,
-  cushion: 0x4b5140,
-  harness: 0x3a3d33,
-  metal: 0x8b8f92,
-  anodized: 0x1b1d1f,
-  suit: 0x4b5340,
-  glove: 0x2c3229,
-  hudGreen: '#7dff9f',
-};
+export { computeCockpitIndicators };
 
 const _sunLocal = new THREE.Vector3();
 const _sunWorld = new THREE.Vector3();
@@ -49,1105 +40,6 @@ const _invQ = new THREE.Quaternion();
 // Cockpit interior centre of interest for the shadow spotlight (MIP + ICP +
 // stick/throttle/seat, not the old 1.00 m-away panel).
 const _sunTarget = new THREE.Vector3(0, 0.70, -2.84);
-
-const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const smoothstep = (edge0, edge1, x) => {
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
-};
-
-// ---------------------------------------------------------------------------
-// Pure cockpit indicator logic (headless-safe: no DOM / WebGL touched)
-// ---------------------------------------------------------------------------
-export function computeCockpitIndicators(flight, env = {}) {
-  const f = flight || {};
-  const e = env || {};
-
-  const aoaDeg = (f.aoa || 0) * (180 / Math.PI);
-  const gearDown = (f.gearPos ?? 0) > 0.5;
-
-  // AoA indexer: amber up-chevron = slow/high AoA, green donut = on-speed,
-  // red down-chevron = fast/low AoA. Only lit airborne with gear down.
-  let aoaState = 'off';
-  if (gearDown && !f.onGround) {
-    if (aoaDeg > 13.0) aoaState = 'slow';
-    else if (aoaDeg >= 10.0) aoaState = 'onspeed';
-    else aoaState = 'fast';
-  }
-
-  // Master caution: stall, overspeed, low fuel, RWR threat or flameout.
-  const kts = (f.speed || 0) * 1.94384;
-  const cautionActive = !!(f.stall || kts > 620 || e.lowFuel || e.rwrThreat || e.flameout);
-  const cautionFlash = cautionActive ? (Math.sin((e.time || 0) * 10) > -0.25) : false;
-
-  // Night backlighting / NVG-friendly flood.
-  const night = Math.max(0, Math.min(1, e.night || 0));
-  const panelEmissive = 0.7 + night * 1.4;
-  const floodIntensity = 1.6 + night * 2.4;
-
-  // Canopy rain streaks.
-  const rain = Math.max(0, Math.min(1, e.rain || 0));
-  const rainOpacity = rain > 0.05 ? Math.min(0.65, rain * 0.65) : 0;
-  const rainScrollSpeed = 0.6 + Math.min(3.5, (f.speed || 0) / 70);
-
-  return {
-    aoaState,
-    cautionActive,
-    cautionFlash,
-    panelEmissive,
-    floodIntensity,
-    rainOpacity,
-    rainScrollSpeed,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Screen / decal canvases
-// ---------------------------------------------------------------------------
-function canvasTex(w, h, draw) {
-  if (!HAS_DOM) return null;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  draw(ctx, w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  // Panel screens are read at about 1:1 from the seat: a mip chain costs a
-  // full generateMipmaps() pass per 10 Hz redraw and buys nothing.
-  t.generateMipmaps = false;
-  t.minFilter = THREE.LinearFilter;
-  return { canvas: c, ctx, tex: t };
-}
-
-function repaint(tex, draw) {
-  if (!tex) return;
-  draw(tex.ctx);
-  tex.tex.needsUpdate = true;
-}
-
-function screenMaterial(tex, fallback = 0x061009) {
-  return tex
-    ? new THREE.MeshBasicMaterial({ map: tex.tex, toneMapped: false })
-    : new THREE.MeshBasicMaterial({ color: fallback, toneMapped: false });
-}
-
-function seeded(seedIn) {
-  let seed = seedIn >>> 0;
-  return () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
-
-// Deterministic matte pebble/wrinkle finish for the glare shield and sill
-// rails. Returns null in headless Node (no DOM, no canvas).
-function createGlareTexture() {
-  if (!HAS_DOM) return null;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#c6cac3';
-  ctx.fillRect(0, 0, 256, 256);
-  const rnd = seeded(0x1f123bb5);
-  for (let i = 0; i < 5400; i++) {
-    const x = rnd() * 256;
-    const y = rnd() * 256;
-    const r = 0.4 + rnd() * 1.9;
-    const v = 150 + Math.floor(rnd() * 92);
-    ctx.fillStyle = `rgba(${v},${v + 4},${v - 3},${(0.08 + rnd() * 0.24).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Weathered machined edge scuffs.
-  ctx.lineWidth = 0.9;
-  for (let i = 0; i < 110; i++) {
-    const x = rnd() * 256;
-    const y = rnd() * 256;
-    ctx.strokeStyle = `rgba(214,218,210,${(0.04 + rnd() * 0.10).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + (rnd() - 0.5) * 30, y + (rnd() - 0.5) * 7);
-    ctx.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(2, 2);
-  t.anisotropy = 4;
-  t.generateMipmaps = false;
-  t.minFilter = THREE.LinearFilter;
-  return t;
-}
-
-// ---------------------------------------------------------------------------
-// Geometry batching (keeps the draw-call budget tiny without addons)
-// ---------------------------------------------------------------------------
-const _bm4 = new THREE.Matrix4();
-const _bq = new THREE.Quaternion();
-const _be = new THREE.Euler();
-const _bp = new THREE.Vector3();
-const _bs = new THREE.Vector3();
-
-function mergeGeoms(parts) {
-  let total = 0;
-  for (const g of parts) total += g.attributes.position.count;
-  const pos = new Float32Array(total * 3);
-  const nor = new Float32Array(total * 3);
-  const uv = new Float32Array(total * 2);
-  let off = 0;
-  for (const g of parts) {
-    const p = g.attributes.position;
-    const n = g.attributes.normal;
-    const t = g.attributes.uv;
-    pos.set(p.array, off * 3);
-    if (n) nor.set(n.array, off * 3);
-    if (t) uv.set(t.array, off * 2);
-    off += p.count;
-    g.dispose();
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-  return geo;
-}
-
-class GeoBatch {
-  constructor(material) {
-    this.material = material;
-    this.parts = [];
-  }
-
-  add(geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    if (g !== geo) geo.dispose();
-    _bq.setFromEuler(_be.set(rx, ry, rz));
-    _bm4.compose(_bp.set(x, y, z), _bq, _bs.set(sx, sy, sz));
-    g.applyMatrix4(_bm4);
-    this.parts.push(g);
-    return this;
-  }
-
-  box(w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) {
-    return this.add(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
-  }
-
-  cyl(rTop, rBot, h, seg, x, y, z, rx = 0, ry = 0, rz = 0) {
-    return this.add(new THREE.CylinderGeometry(rTop, rBot, h, seg), x, y, z, rx, ry, rz);
-  }
-
-  sphere(r, x, y, z, wSeg = 8, hSeg = 6) {
-    return this.add(new THREE.SphereGeometry(r, wSeg, hSeg), x, y, z);
-  }
-
-  torus(r, tube, rSeg, tSeg, x, y, z, rx = 0, ry = 0, rz = 0) {
-    return this.add(new THREE.TorusGeometry(r, tube, rSeg, tSeg), x, y, z, rx, ry, rz);
-  }
-
-  build(parent, name) {
-    if (!this.parts.length) return null;
-    const mesh = new THREE.Mesh(mergeGeoms(this.parts), this.material);
-    if (name) mesh.name = name;
-    this.parts = [];
-    parent.add(mesh);
-    return mesh;
-  }
-}
-
-const _im4 = new THREE.Matrix4();
-const _imq = new THREE.Quaternion();
-const _ime = new THREE.Euler();
-const _imv = new THREE.Vector3();
-const _ims = new THREE.Vector3();
-
-function setInstance(im, i, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
-  _imq.setFromEuler(_ime.set(rx, ry, rz));
-  _im4.compose(_imv.set(x, y, z), _imq, _ims.set(sx, sy, sz));
-  im.setMatrixAt(i, _im4);
-}
-
-// A quad whose UVs sample one cell of the console label atlas.
-function atlasQuad(w, h, u0, v0, u1, v1) {
-  const g = new THREE.PlaneGeometry(w, h);
-  const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
-  }
-  return g;
-}
-
-// A disc quad whose UVs sample one cell of the gauge atlas.
-function circleQuad(r, seg, u0, v0, u1, v1) {
-  const g = new THREE.CircleGeometry(r, seg);
-  const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
-  }
-  return g;
-}
-
-// ---------------------------------------------------------------------------
-// Screen drawing
-// ---------------------------------------------------------------------------
-function drawADI(ctx, W, H, t) {
-  ctx.fillStyle = '#04100a';
-  ctx.fillRect(0, 0, W, H);
-  const cx = W / 2;
-  const cy = H / 2;
-
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate((-t.roll * Math.PI) / 180);
-  const pitchPx = (t.pitch * Math.PI) / 180 * 2.1;
-  ctx.translate(0, pitchPx);
-
-  // sky / ground
-  ctx.fillStyle = '#0d3f2a';
-  ctx.fillRect(-W, -H * 2, W * 2, H * 2);
-  ctx.fillStyle = '#3d2a13';
-  ctx.fillRect(-W, 0, W * 2, H * 2);
-  ctx.strokeStyle = '#8dffb4';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-W, 0);
-  ctx.lineTo(W, 0);
-  ctx.stroke();
-
-  // pitch ladder
-  ctx.font = '11px monospace';
-  ctx.fillStyle = '#8dffb4';
-  ctx.textAlign = 'center';
-  for (let d = -30; d <= 30; d += 10) {
-    if (d === 0) continue;
-    const y = -d * 2.1;
-    const w = d % 20 === 0 ? 46 : 28;
-    ctx.beginPath();
-    ctx.moveTo(-w, y);
-    ctx.lineTo(-14, y);
-    ctx.moveTo(14, y);
-    ctx.lineTo(w, y);
-    ctx.strokeStyle = '#5fae76';
-    ctx.stroke();
-    ctx.fillText(String(Math.abs(d)), -w - 14, y + 4);
-  }
-  ctx.restore();
-
-  // aircraft reference
-  ctx.strokeStyle = '#c8ffd8';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(cx - 34, cy);
-  ctx.lineTo(cx - 12, cy);
-  ctx.lineTo(cx - 5, cy + 7);
-  ctx.moveTo(cx + 34, cy);
-  ctx.lineTo(cx + 12, cy);
-  ctx.lineTo(cx + 5, cy + 7);
-  ctx.stroke();
-
-  // data blocks
-  ctx.font = 'bold 12px monospace';
-  ctx.fillStyle = '#8dffb4';
-  ctx.textAlign = 'left';
-  ctx.fillText('SPD', 10, 20);
-  ctx.font = 'bold 17px monospace';
-  ctx.fillText(String(Math.round(t.kts)).padStart(3, '0'), 10, 38);
-  ctx.font = 'bold 12px monospace';
-  ctx.textAlign = 'right';
-  ctx.fillText('ALT', W - 10, 20);
-  ctx.font = 'bold 17px monospace';
-  ctx.fillText((Math.round(t.altFt / 10) * 10).toString(), W - 10, 38);
-  ctx.font = '10px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('G ' + t.g.toFixed(1), 10, H - 26);
-  ctx.fillText('AOA ' + (t.aoa * 57.3).toFixed(1), 10, H - 14);
-  ctx.textAlign = 'right';
-  ctx.fillText('VS ' + Math.round(t.vs / 100) * 100, W - 10, H - 26);
-  ctx.fillText(t.gear ? 'GEAR DN' : 'GEAR UP', W - 10, H - 14);
-  if (t.stall) {
-    ctx.fillStyle = '#ff5b4a';
-    ctx.font = 'bold 14px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('STALL', W / 2, H - 16);
-  }
-}
-
-// Standby attitude indicator: a classic instrument ball — blue sky over brown
-// ground, white horizon + pitch bars, a fixed bank scale and the yellow
-// inverted-V aircraft symbol. (The 100 mm MFD raster uses drawADI above; a
-// 30 mm standby gauge cannot resolve its SPD/ALT data blocks, so it gets its
-// own scale-free face.)
-function drawStandbyADI(ctx, W, H) {
-  const cx = W / 2;
-  const cy = H / 2;
-  const R = Math.min(W, H) * 0.47;
-  ctx.fillStyle = '#0b0e0c';
-  ctx.fillRect(0, 0, W, H);
-
-  // attitude ball
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, Math.PI * 2);
-  ctx.clip();
-  ctx.fillStyle = '#2266a8';
-  ctx.fillRect(cx - R, cy - R, R * 2, R);
-  ctx.fillStyle = '#8a5a2a';
-  ctx.fillRect(cx - R, cy, R * 2, R);
-  ctx.strokeStyle = '#f2f6f0';
-  ctx.lineWidth = Math.max(1.5, W / 70);
-  ctx.beginPath();
-  ctx.moveTo(cx - R, cy);
-  ctx.lineTo(cx + R, cy);
-  ctx.stroke();
-  // pitch bars every 5°, longer every 10°
-  ctx.lineWidth = Math.max(1, W / 110);
-  for (let d = -20; d <= 20; d += 5) {
-    if (d === 0) continue;
-    const y = cy - d * (H / 120);
-    const w = (Math.abs(d) % 10 === 0 ? 0.20 : 0.11) * W;
-    ctx.beginPath();
-    ctx.moveTo(cx - w, y);
-    ctx.lineTo(cx - w * 0.34, y);
-    ctx.moveTo(cx + w * 0.34, y);
-    ctx.lineTo(cx + w, y);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // fixed bank scale
-  ctx.strokeStyle = '#e9eee6';
-  ctx.lineWidth = Math.max(1, W / 100);
-  for (const a of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
-    const rad = ((a - 90) * Math.PI) / 180;
-    const r0 = R * 0.88;
-    const r1 = R * (a % 30 === 0 ? 1.0 : 0.95);
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(rad) * r0, cy + Math.sin(rad) * r0);
-    ctx.lineTo(cx + Math.cos(rad) * r1, cy + Math.sin(rad) * r1);
-    ctx.stroke();
-  }
-
-  // yellow aircraft reference: wings + inverted V
-  ctx.strokeStyle = '#ffcc22';
-  ctx.lineWidth = Math.max(2, W / 34);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - R * 0.60, cy);
-  ctx.lineTo(cx - R * 0.20, cy);
-  ctx.lineTo(cx, cy + R * 0.24);
-  ctx.lineTo(cx + R * 0.20, cy);
-  ctx.lineTo(cx + R * 0.60, cy);
-  ctx.stroke();
-  ctx.lineCap = 'butt';
-
-  // bezel
-  ctx.strokeStyle = '#20241f';
-  ctx.lineWidth = Math.max(2, W / 26);
-  ctx.beginPath();
-  ctx.arc(cx, cy, R + ctx.lineWidth / 2, 0, Math.PI * 2);
-  ctx.stroke();
-}
-
-function drawHSI(ctx, W, H, t) {
-  ctx.fillStyle = '#04100a';
-  ctx.fillRect(0, 0, W, H);
-  const cx = W / 2;
-  const cy = H / 2 + 8;
-  const R = W * 0.34;
-
-  ctx.strokeStyle = '#3f8a5a';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // compass rose
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate((-t.heading * Math.PI) / 180);
-  ctx.font = '10px monospace';
-  ctx.fillStyle = '#8dffb4';
-  ctx.textAlign = 'center';
-  for (let a = 0; a < 360; a += 10) {
-    const rad = (a * Math.PI) / 180;
-    const big = a % 30 === 0;
-    const r1 = R - (big ? 12 : 6);
-    ctx.beginPath();
-    ctx.moveTo(Math.sin(rad) * r1, -Math.cos(rad) * r1);
-    ctx.lineTo(Math.sin(rad) * R, -Math.cos(rad) * R);
-    ctx.strokeStyle = big ? '#8dffb4' : '#3f8a5a';
-    ctx.stroke();
-    if (a % 90 === 0) {
-      const lbl = ['N', 'E', 'S', 'W'][a / 90];
-      ctx.fillText(lbl, Math.sin(rad) * (R - 24), -Math.cos(rad) * (R - 24) + 4);
-    }
-  }
-  // waypoint
-  if (t.airport) {
-    const brg = ((t.airport.bearing - t.heading) * Math.PI) / 180;
-    ctx.strokeStyle = '#ffd479';
-    ctx.fillStyle = '#ffd479';
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.sin(brg) * R * 0.86, cy - Math.cos(brg) * R * 0.86);
-    ctx.lineTo(cx + Math.sin(brg + 0.05) * R * 0.72, cy - Math.cos(brg + 0.05) * R * 0.72);
-    ctx.lineTo(cx + Math.sin(brg - 0.05) * R * 0.72, cy - Math.cos(brg - 0.05) * R * 0.72);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // aircraft symbol
-  ctx.strokeStyle = '#e7fff0';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 14);
-  ctx.lineTo(cx, cy + 14);
-  ctx.moveTo(cx - 10, cy);
-  ctx.lineTo(cx + 10, cy);
-  ctx.stroke();
-
-  // heading readout
-  ctx.fillStyle = '#8dffb4';
-  ctx.font = 'bold 16px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(String(Math.round(t.heading)).padStart(3, '0') + '°', cx, 26);
-
-  if (t.airport) {
-    ctx.font = '10px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(t.airport.code || '----', 10, H - 28);
-    ctx.fillText((t.airport.name || '').slice(0, 20), 10, H - 16);
-    ctx.textAlign = 'right';
-    ctx.fillText((t.airport.dist / 1000).toFixed(1) + ' NM', W - 10, H - 16);
-  }
-  // wind
-  ctx.font = '10px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#7fbf94';
-  ctx.fillText('WIND ' + String(Math.round(t.windDir)).padStart(3, '0') + '/' + Math.round(t.windKts), cx, H - 6);
-}
-
-// DED: 5 rows × 24 characters, LED green.
-function drawDED(ctx, W, H) {
-  ctx.fillStyle = '#06130b';
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#8dffb4';
-  ctx.font = 'bold 15px monospace';
-  ctx.textAlign = 'left';
-  const lines = [
-    'VIPER  1.03   CAT I',
-    'UHF  251.000',
-    'TACAN 098X',
-    'STPT 04  142.300',
-    'WIND 210/12',
-  ];
-  for (let i = 0; i < lines.length; i++) {
-    ctx.fillStyle = i === 0 ? '#c8ffd8' : '#8dffb4';
-    ctx.fillText(lines[i], 8, 19 + i * 17);
-  }
-}
-
-function drawRWR(ctx, W, H) {
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#04100a';
-  ctx.fillRect(0, 0, W, H);
-  const cx = W / 2;
-  const cy = H / 2;
-  const R = W * 0.42;
-  ctx.strokeStyle = '#2f7a4a';
-  ctx.lineWidth = 1.5;
-  for (const k of [0.34, 0.68, 1]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, R * k, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = '#1f5232';
-  ctx.lineWidth = 1;
-  for (let a = 0; a < 360; a += 30) {
-    const rad = (a * Math.PI) / 180;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.sin(rad) * R * 0.3, cy - Math.cos(rad) * R * 0.3);
-    ctx.lineTo(cx + Math.sin(rad) * R, cy - Math.cos(rad) * R);
-    ctx.stroke();
-  }
-  // deterministic threat blips
-  const blips = [[42, 0.55, '#ffd479'], [128, 0.35, '#ff7a5c'], [256, 0.78, '#ffd479'], [318, 0.45, '#8dffb4']];
-  for (const [az, rad, col] of blips) {
-    const a = (az * Math.PI) / 180;
-    const x = cx + Math.sin(a) * R * rad;
-    const y = cy - Math.cos(a) * R * rad;
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.moveTo(x, y - 5);
-    ctx.lineTo(x + 4, y + 4);
-    ctx.lineTo(x - 4, y + 4);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.fillStyle = '#8dffb4';
-  ctx.font = 'bold 9px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('ALR-56M', cx, H - 6);
-  ctx.fillStyle = '#c8ffd8';
-  ctx.font = '8px monospace';
-  ctx.fillText('SEARCH', cx, 12);
-}
-
-// AoA tape: ±32° vertical tape with the on-speed index at 11°.
-function drawAoaTape(ctx, W, H, aoaDeg) {
-  ctx.fillStyle = '#0b0f0c';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#2f3a31';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(2, 2, W - 4, H - 4);
-  const cx = W * 0.62;
-  const dyPerDeg = H / 64;
-  const cy = H / 2 + (aoaDeg - 11) * dyPerDeg;
-  ctx.strokeStyle = '#7fbf94';
-  ctx.lineWidth = 1;
-  ctx.font = '9px monospace';
-  ctx.fillStyle = '#8dffb4';
-  ctx.textAlign = 'right';
-  for (let d = -6; d <= 32; d += 2) {
-    const y = cy - (d - 11) * dyPerDeg;
-    if (y < 4 || y > H - 4) continue;
-    const big = d % 4 === 0;
-    ctx.beginPath();
-    ctx.moveTo(cx + (big ? 6 : 10), y);
-    ctx.lineTo(W - 5, y);
-    ctx.stroke();
-    if (big) ctx.fillText(String(d), cx - 2, y + 3);
-  }
-  // on-speed bracket at 11°
-  const yOn = cy;
-  ctx.strokeStyle = '#33ff77';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(4, yOn - 5);
-  ctx.lineTo(10, yOn);
-  ctx.lineTo(4, yOn + 5);
-  ctx.stroke();
-  // current-AoA pointer
-  const yCur = cy;
-  ctx.fillStyle = '#e7fff0';
-  ctx.beginPath();
-  ctx.moveTo(W - 6, yCur - 4);
-  ctx.lineTo(W - 14, yCur);
-  ctx.lineTo(W - 6, yCur + 4);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawMiniGauge(ctx, W, H, label, value, max, unit) {
-  ctx.fillStyle = '#0b0f0c';
-  ctx.fillRect(0, 0, W, H);
-  const cx = W / 2;
-  const cy = H / 2 + 2;
-  const R = W * 0.44;
-  ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, Math.PI * 2);
-  ctx.fillStyle = '#090c0a';
-  ctx.fill();
-  ctx.strokeStyle = '#3d4a40';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.strokeStyle = '#8dffb4';
-  ctx.lineWidth = 0.8;
-  for (let i = 0; i <= 8; i++) {
-    const a = Math.PI * 0.78 + (i / 8) * Math.PI * 1.44;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * R * 0.78, cy + Math.sin(a) * R * 0.78);
-    ctx.lineTo(cx + Math.cos(a) * R * 0.94, cy + Math.sin(a) * R * 0.94);
-    ctx.stroke();
-  }
-  const frac = Math.min(1, Math.max(0, value / max));
-  const a = Math.PI * 0.78 + frac * Math.PI * 1.44;
-  ctx.strokeStyle = '#e8fff0';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + Math.cos(a) * R * 0.7, cy + Math.sin(a) * R * 0.7);
-  ctx.stroke();
-  ctx.fillStyle = '#8dffb4';
-  ctx.font = 'bold 7px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(label, cx, 10);
-  ctx.fillText(Math.round(value) + unit, cx, H - 4);
-}
-
-// Left eyebrow lamp legends: 3 rows, 9 annunciators + the master-caution lamp
-// window (drawn dark; the lamp itself is a separate mesh so it can flash).
-function drawEyebrowLeft(ctx, W, H) {
-  ctx.clearRect(0, 0, W, H);
-  const rowY = [0.200, 0.5, 0.800];
-  const row1 = [['TF FAIL', -0.105], ['DBU ON', 0], ['TO/LDG CONFIG', 0.105]];
-  const row2 = [['ENG FIRE', -0.115], ['ENGINE', -0.038], ['HYD/OIL PRESS', 0.038], ['FLCS', 0.115]];
-  const row3 = [['CANOPY', 0.02], ['OXY LOW', 0.105]];
-  ctx.font = 'bold 11px monospace';
-  ctx.textAlign = 'center';
-  const put = (text, lx, ry) => {
-    const u = 0.5 + lx / 0.27;
-    const v = ry * H;
-    ctx.fillStyle = '#0a0d0b';
-    ctx.fillRect(u * W - 26, v - 8, 52, 10);
-    ctx.fillStyle = '#cfd8cb';
-    ctx.fillText(text, u * W, v + 15);
-  };
-  for (const [t, x] of row1) put(t, x, rowY[0]);
-  for (const [t, x] of row2) put(t, x, rowY[1]);
-  for (const [t, x] of row3) put(t, x, rowY[2]);
-  // master caution label under its wide lamp
-  ctx.fillStyle = '#cfd8cb';
-  ctx.fillText('MASTER CAUTION', (0.5 - 0.100 / 0.27) * W, rowY[2] * H + 15);
-}
-
-// Right eyebrow lighting-plate face: HUD up-front block, Threat Warning Prime
-// legends, RWR and standby-ADI frames (the two round displays sit on top).
-function drawEyebrowRight(ctx, W, H) {
-  ctx.fillStyle = '#101312';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#39413a';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(2, 2, W - 4, H - 4);
-  const px = (lx) => (0.5 + lx / 0.29) * W;
-  const py = (ly) => (0.5 - ly / 0.085) * H;
-  // HUD up-front control block
-  const bx = px(-0.100);
-  const bw = (0.085 / 0.29) * W;
-  const bh = (0.078 / 0.085) * H;
-  ctx.fillStyle = '#181c19';
-  ctx.fillRect(bx - bw / 2, py(0) - bh / 2, bw, bh);
-  ctx.strokeStyle = '#3a423b';
-  ctx.strokeRect(bx - bw / 2, py(0) - bh / 2, bw, bh);
-  ctx.fillStyle = '#cfd8cb';
-  ctx.font = 'bold 10px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('HUD', bx, py(0) - bh * 0.22);
-  ctx.fillStyle = '#8fa08f';
-  ctx.font = '8px monospace';
-  ctx.fillText('SYMB  RASTER  CONT', bx, py(0) + bh * 0.34);
-  // Threat Warning Prime legends
-  const tx = px(0.020);
-  ctx.fillStyle = '#cfd8cb';
-  ctx.font = 'bold 8px monospace';
-  ctx.fillText('THREAT', tx, py(0.020));
-  ctx.fillText('WARNING', tx, py(0.006));
-  ctx.fillStyle = '#8fa08f';
-  ctx.font = '7px monospace';
-  ctx.fillText('HANDOFF', tx, py(-0.010));
-  ctx.fillText('MSL LAUNCH', tx, py(-0.022));
-  ctx.fillText('PRIORITY', tx, py(-0.034));
-  // display captions
-  ctx.fillStyle = '#8fa08f';
-  ctx.font = 'bold 8px monospace';
-  ctx.fillText('ALR-56M', px(-0.045), py(-0.040));
-  ctx.fillText('STBY ADI', px(0.090), py(-0.034));
-  // Dzus screw heads
-  ctx.fillStyle = '#46504a';
-  for (let k = 0; k < 4; k++) {
-    ctx.beginPath();
-    ctx.arc(k % 2 ? W - 7 : 7, k < 2 ? 7 : H - 7, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function drawInstrMode(ctx, W, H) {
-  ctx.fillStyle = '#151816';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#3a423b';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
-  ctx.fillStyle = '#cfd8cb';
-  ctx.font = 'bold 9px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('INSTR MODE', 5, 12);
-  ctx.fillStyle = '#8fa08f';
-  ctx.font = '8px monospace';
-  ctx.fillText('ILS TCN   TCN   NAV   ILS NAV', 5, 24);
-  ctx.fillStyle = '#c9cdc4';
-  ctx.beginPath();
-  ctx.arc(W * 0.82, H * 0.72, 4, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawArNws(ctx, W, H) {
-  ctx.fillStyle = '#111413';
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#33ff77';
-  ctx.beginPath();
-  ctx.arc(W / 2, H * 0.24, H * 0.13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#ffb020';
-  ctx.beginPath();
-  ctx.arc(W / 2, H * 0.70, H * 0.13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#cfd8cb';
-  ctx.font = 'bold 13px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('AR', W / 2, H * 0.45);
-  ctx.fillText('NWS', W / 2, H * 0.93);
-}
-
-// ---------------------------------------------------------------------------
-// F-16C ICP key field. One table drives both the painted face (drawICPFront)
-// and the instanced keycaps, so a legend can never drift off its key.
-// Units: metres in the `icp` group frame (+x pilot's right, +y up, +z aft).
-// ---------------------------------------------------------------------------
-const ICP_W = 0.140;
-const ICP_H = 0.120;
-// [label, x, y, width, height]
-const ICP_KEYS = [
-  // top row — mode select keys
-  ['COM1', -0.0560, 0.0400, 0.0165, 0.0100],
-  ['COM2', -0.0336, 0.0400, 0.0165, 0.0100],
-  ['IFF', -0.0112, 0.0400, 0.0165, 0.0100],
-  ['LIST', 0.0112, 0.0400, 0.0165, 0.0100],
-  ['A-A', 0.0336, 0.0400, 0.0165, 0.0100],
-  ['A-G', 0.0560, 0.0400, 0.0165, 0.0100],
-  // 3 × 3 numeric block
-  ['1', -0.0470, 0.0190, 0.0195, 0.0100],
-  ['2', -0.0220, 0.0190, 0.0195, 0.0100],
-  ['3', 0.0030, 0.0190, 0.0195, 0.0100],
-  ['4', -0.0470, -0.0020, 0.0195, 0.0100],
-  ['5', -0.0220, -0.0020, 0.0195, 0.0100],
-  ['6', 0.0030, -0.0020, 0.0195, 0.0100],
-  ['7', -0.0470, -0.0230, 0.0195, 0.0100],
-  ['8', -0.0220, -0.0230, 0.0195, 0.0100],
-  ['9', 0.0030, -0.0230, 0.0195, 0.0100],
-  // data-entry column
-  ['RCL', 0.0430, 0.0190, 0.0260, 0.0100],
-  ['ENTR', 0.0430, -0.0020, 0.0260, 0.0100],
-  // bottom row
-  ['0', -0.0470, -0.0440, 0.0195, 0.0100],
-  ['M-SEL', -0.0095, -0.0440, 0.0480, 0.0100],
-  ['WX', 0.0430, -0.0440, 0.0260, 0.0100],
-];
-
-// ICP face plate: printed key legends, thumbwheel windows and the DCS/steer
-// wells. The raised keycaps sit in the upper half of each printed key so the
-// legend stays readable underneath them.
-function drawICPFront(ctx, W, H) {
-  ctx.fillStyle = '#191d1b';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#333a35';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, W - 2, H - 2);
-  const px = (x) => W * (0.5 + x / ICP_W);
-  const py = (y) => H * (0.5 - y / ICP_H);
-  const sx = W / ICP_W;
-  const sy = H / ICP_H;
-
-  ctx.textAlign = 'center';
-  for (const [label, kx, ky, kw, kh] of ICP_KEYS) {
-    const w = kw * sx;
-    const h = (kh + 0.0062) * sy;
-    const top = py(ky + 0.0019) - h / 2;
-    ctx.fillStyle = '#101312';
-    ctx.fillRect(px(kx) - w / 2, top, w, h);
-    ctx.strokeStyle = '#3d453e';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(px(kx) - w / 2 + 0.5, top + 0.5, w - 1, h - 1);
-    // legend under the raised cap
-    ctx.fillStyle = '#d6ded2';
-    ctx.font = 'bold ' + Math.round(0.0046 * sy) + 'px monospace';
-    ctx.fillText(label, px(kx), py(ky - 0.0052));
-  }
-
-  // four knurled thumbwheel windows along the top edge
-  for (let i = 0; i < 4; i++) {
-    const x = -0.048 + i * 0.030;
-    ctx.fillStyle = '#080a09';
-    ctx.fillRect(px(x) - 0.013 * sx, py(0.0645), 0.026 * sx, 0.014 * sy);
-    ctx.strokeStyle = '#2b312c';
-    ctx.lineWidth = 1;
-    for (let k = 1; k < 5; k++) {
-      const yy = py(0.0645) + (0.014 * sy * k) / 5;
-      ctx.beginPath();
-      ctx.moveTo(px(x) - 0.013 * sx, yy);
-      ctx.lineTo(px(x) + 0.013 * sx, yy);
-      ctx.stroke();
-    }
-  }
-
-  // lower lip: steer / DCS selector wells
-  ctx.fillStyle = '#0d100e';
-  ctx.fillRect(px(-0.060), py(-0.0500), 0.050 * sx, 0.009 * sy);
-  ctx.fillRect(px(0.006), py(-0.0500), 0.048 * sx, 0.009 * sy);
-  ctx.fillStyle = '#8f9c8f';
-  ctx.font = Math.round(0.0038 * sy) + 'px monospace';
-  ctx.fillText('STEER', px(-0.035), py(-0.0535));
-  ctx.fillText('DCLT', px(0.030), py(-0.0535));
-}
-
-function drawGearPanel(ctx, W, H) {
-  ctx.fillStyle = '#151816';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#3a423b';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(2, 2, W - 4, H - 4);
-  ctx.fillStyle = '#cfd8cb';
-  ctx.font = 'bold 15px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('LG', 14, 26);
-  ctx.fillStyle = '#9aa89a';
-  ctx.font = '9px monospace';
-  ctx.fillText('DN LOCK REL', 14, 42);
-  // three green gear-down lamp windows, top right
-  for (let i = 0; i < 3; i++) {
-    ctx.fillStyle = '#0d2413';
-    ctx.fillRect(148 + i * 34, 20, 26, 16);
-    ctx.fillStyle = '#33ff77';
-    ctx.fillRect(151 + i * 34, 23, 20, 10);
-  }
-  // five legend rows down the aft edge, each with its toggle well at x = 46
-  const rows = ['HOOK', 'GND JETT', 'BRAKES', 'PARK BRK', 'STORES'];
-  ctx.textAlign = 'left';
-  for (let i = 0; i < rows.length; i++) {
-    const y = 74 + i * 40;
-    ctx.fillStyle = '#0a0d0b';
-    ctx.beginPath();
-    ctx.arc(46, y, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#39413a';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = '#9aa89a';
-    ctx.font = 'bold 13px monospace';
-    ctx.fillText(rows[i], 66, y + 5);
-  }
-  ctx.fillStyle = '#6f7b6f';
-  ctx.font = '9px monospace';
-  ctx.textAlign = 'right';
-  ctx.fillText('GEAR DOWN', 240, 250);
-}
-
-function drawCmds(ctx, W, H) {
-  ctx.fillStyle = '#151816';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#3a423b';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(2, 2, W - 4, H - 4);
-  ctx.fillStyle = '#cfd8cb';
-  ctx.font = 'bold 15px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('CMDS', 10, 24);
-  // 3 × 2 toggle matrix: legends above each well
-  const labels = [['RWR', 'JMR', 'MWS'], ['CH', 'FL', 'JETT']];
-  const cols = [60, 128, 196];
-  for (let r = 0; r < 2; r++) {
-    for (let c = 0; c < 3; c++) {
-      const x = cols[c];
-      const y = 70 + r * 60;
-      ctx.fillStyle = '#9aa89a';
-      ctx.font = 'bold 12px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(labels[r][c], x, y - 14);
-      ctx.fillStyle = '#0a0d0b';
-      ctx.beginPath();
-      ctx.arc(x, y, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#39413a';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-  }
-  // status lamps
-  ctx.fillStyle = '#33ff77';
-  ctx.fillRect(206, 148, 9, 9);
-  ctx.fillStyle = '#ffd479';
-  ctx.fillRect(228, 148, 9, 9);
-  ctx.fillStyle = '#9aa89a';
-  ctx.font = '9px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('GO', 204, 170);
-  ctx.fillText('RDY', 226, 170);
-}
-
-// ENGINE START panel face. Mirrored in X because it is mounted on the left
-// console's inboard side wall (rot.y = +π/2 turns the plane's +x to −z).
-function drawEngineStart(ctx, W, H) {
-  ctx.fillStyle = '#151816';
-  ctx.fillRect(0, 0, W, H);
-  ctx.save();
-  ctx.translate(W, 0);
-  ctx.scale(-1, 1);
-  ctx.strokeStyle = '#3a423b';
-  ctx.strokeRect(1, 1, W - 2, H - 2);
-  ctx.fillStyle = '#cfd8cb';
-  ctx.font = 'bold 10px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('ENGINE', W / 2, 14);
-  ctx.fillText('START', W / 2, 26);
-  ctx.font = '8px monospace';
-  ctx.fillStyle = '#9aa89a';
-  const rows = ['RUN', 'JFS', 'EEC', 'FUEL', 'MAX PWR'];
-  for (let i = 0; i < rows.length; i++) ctx.fillText(rows[i], W / 2, 46 + i * 24);
-  ctx.restore();
-}
-
-// Labelled Dzus sub-panel atlas: 4 columns × 6 rows of console panel faces.
-const CONSOLE_PANELS = [
-  ['TEST', 'FIRE DET  OXY QTY  PROBE HEAT  EPU GEN  FLCS PWR'],
-  ['MISC ARM', 'RF  LASER  MASTER ARM  ALT REL  A/P ROLL  A/P PITCH'],
-  ['FLCS', 'DIGITAL  ALT FLAPS  MAN TF FLYUP  FLCS/BIT  SERVO'],
-  ['FUEL', 'FUEL MASTER  TANK INERTING  ENG FEED  AIR REFUEL'],
-  ['AUX COMM', 'IFF MASTER  M-4 CODE  CNI  REPLY  MONITOR'],
-  ['EXT LIGHT', 'ANTI COLL  POSITION  WING/TRAIL  FUSELAGE  FORM'],
-  ['EPU / ELEC', 'EPU  MAIN PWR  CAUTION RESET  GEN  BATT'],
-  ['AUDIO 1', 'COMM1  COMM2  MSL  TF  THREAT  SECURE VOICE'],
-  ['AUDIO 2', 'INTERCOM  TACAN  ILS  HOT MIC'],
-  ['MAN TRIM', 'ROLL TRIM  YAW TRIM  PITCH TRIM  TRIM AP/DISC'],
-  ['UHF', 'PRESET  A-3-2-T  MANUAL  TONE  VOL  SQUELCH'],
-  ['ECM', 'OPR  XMIT  DIM  RESET  BIT  PROGRAM 1-5'],
-  ['AVTR', 'CTVS  AVTR  TEST  DISPLAY SELECT'],
-  ['SNSR PWR', 'RDR  ALT  TGP  HTS'],
-  ['HUD', 'VV/VAH  ATT/FPM  DED DATA  DEPR RET  CAS  ALT RADAR'],
-  ['AVIONICS', 'FCC  SMS  MFD  UFC  INS  GPS  DL  MAP  MMC  ST STA'],
-  ['ANTI-ICE', 'ENGINE  IFF  UHF'],
-  ['AIR COND', 'TEMP  AIR SOURCE'],
-  ['INT LIGHT', 'CONSOLES  INST PNL  DED  CONSOLES FLD  INST FLD'],
-  ['DTU', 'CARTRIDGE  STATUS'],
-  ['NUCLEAR', 'CONSENT  SUIT PRESS'],
-  ['KY-58', 'MODE  VOLUME  FILL  CODE  ZEROIZE  PLAIN'],
-];
-
-const ATLAS_COLS = 4;
-const ATLAS_ROWS = 6;
-
-function drawConsoleAtlas(ctx, W, H) {
-  ctx.fillStyle = '#1b1d1f';
-  ctx.fillRect(0, 0, W, H);
-  const cw = W / ATLAS_COLS;
-  const ch = H / ATLAS_ROWS;
-  for (let i = 0; i < CONSOLE_PANELS.length; i++) {
-    const x = (i % ATLAS_COLS) * cw;
-    const y = Math.floor(i / ATLAS_COLS) * ch;
-    ctx.fillStyle = '#151718';
-    ctx.fillRect(x + 1, y + 1, cw - 2, ch - 2);
-    ctx.strokeStyle = '#39413a';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 2.5, y + 2.5, cw - 5, ch - 5);
-    ctx.fillStyle = '#cfd8cb';
-    ctx.font = 'bold 11px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(CONSOLE_PANELS[i][0], x + 6, y + 16);
-    ctx.fillStyle = '#8fa08f';
-    ctx.font = '7px monospace';
-    // wrap the legend into two short rows
-    const words = CONSOLE_PANELS[i][1].split('  ');
-    let line = '';
-    let row = 0;
-    const flush = () => {
-      if (!line) return;
-      ctx.fillText(line, x + 6, y + 32 + row * 10);
-      row++;
-      line = '';
-    };
-    for (const w of words) {
-      const next = line ? line + '  ' + w : w;
-      if (ctx.measureText(next).width > cw - 12) flush();
-      line = line ? line + '  ' + w : w;
-    }
-    flush();
-    // four Dzus screw heads
-    ctx.fillStyle = '#46504a';
-    for (let k = 0; k < 4; k++) {
-      ctx.beginPath();
-      const sx = x + 7 + (k % 2) * (cw - 14);
-      const sy = y + 7 + Math.floor(k / 2) * (ch - 14);
-      ctx.arc(sx, sy, 1.7, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-}
-
-// MIP gauge field: 9 instruments on one 3 × 3 face atlas (one mesh, one 10 Hz
-// redraw) — left wing ASI/ALT/VVI, right wing engine cluster + oil/hyd.
-const GAUGE_LAYOUT = [
-  { key: 'asi', label: 'ASI', max: 600, unit: '', x: -0.290, y: 0.797, dia: 0.083 },
-  { key: 'alt', label: 'ALT', max: 50000, unit: '', x: -0.290, y: 0.674, dia: 0.083 },
-  { key: 'vvi', label: 'VVI', max: 6000, unit: '', x: -0.290, y: 0.550, dia: 0.083 },
-  { key: 'rpm', label: 'RPM', max: 110, unit: '', x: 0.255, y: 0.882, dia: 0.060 },
-  { key: 'ftit', label: 'FTIT', max: 1000, unit: '', x: 0.315, y: 0.882, dia: 0.060 },
-  { key: 'noz', label: 'NOZ', max: 100, unit: '', x: 0.255, y: 0.756, dia: 0.060 },
-  { key: 'ff', label: 'FF', max: 10000, unit: '', x: 0.315, y: 0.756, dia: 0.060 },
-  { key: 'oil', label: 'OIL', max: 100, unit: '', x: 0.255, y: 0.631, dia: 0.045 },
-  { key: 'hyd', label: 'HYD', max: 3000, unit: '', x: 0.315, y: 0.631, dia: 0.045 },
-];
-
-function drawGaugeAtlas(ctx, W, H, vals) {
-  const cw = W / 3;
-  const ch = H / 3;
-  for (let i = 0; i < GAUGE_LAYOUT.length; i++) {
-    const g = GAUGE_LAYOUT[i];
-    ctx.save();
-    ctx.translate((i % 3) * cw, Math.floor(i / 3) * ch);
-    drawMiniGauge(ctx, cw, ch, g.label, vals[i] ?? 0, g.max, g.unit);
-    ctx.restore();
-  }
-}
-
-function drawJettison(ctx, W, H) {
-  ctx.fillStyle = '#1b1d1a';
-  ctx.fillRect(0, 0, W, H);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(2, 2, W - 4, H - 4);
-  ctx.clip();
-  for (let i = -H; i < W + H; i += 14) {
-    ctx.strokeStyle = '#d9b23a';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + H, H);
-    ctx.stroke();
-  }
-  ctx.restore();
-  ctx.fillStyle = '#141512';
-  ctx.fillRect(W * 0.16, H * 0.22, W * 0.68, H * 0.56);
-  ctx.fillStyle = '#ffd479';
-  ctx.font = 'bold 10px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('EMER JETT', W / 2, H * 0.62);
-}
-
-// ---------------------------------------------------------------------------
-// Canopy rain streak texture (deterministic procedural streaks + droplets)
-// ---------------------------------------------------------------------------
-function drawRainStreaks(ctx, W, H) {
-  ctx.clearRect(0, 0, W, H);
-  const rnd = seeded(0x9e3779b9);
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 110; i++) {
-    const x = rnd() * W;
-    const y = rnd() * H;
-    const len = 16 + rnd() * 96;
-    const lean = 0.10 + rnd() * 0.16;
-    const alpha = 0.05 + rnd() * 0.20;
-    ctx.strokeStyle = `rgba(198, 226, 240, ${alpha.toFixed(3)})`;
-    ctx.lineWidth = 0.6 + rnd() * 1.9;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + len * lean, y + len);
-    ctx.stroke();
-  }
-  for (let i = 0; i < 46; i++) {
-    const x = rnd() * W;
-    const y = rnd() * H;
-    const r = 0.6 + rnd() * 2.4;
-    ctx.fillStyle = `rgba(210, 235, 246, ${(0.05 + rnd() * 0.16).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.ellipse(x, y, r, r * 1.7, 0.15, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
 // ---------------------------------------------------------------------------
 export function createCockpit() {
   const group = new THREE.Group();
@@ -1238,10 +130,10 @@ export function createCockpit() {
   for (const side of [-1, 1]) {
     const x = side * 0.545;
     bAnod.box(0.08, 0.062, 2.44, x, 0.792, -2.28);
-    bMetal.box(0.092, 0.016, 2.44, x, 0.826, -2.28);
+    bPanel.box(0.092, 0.016, 2.44, x, 0.826, -2.28); // painted, not polished
     bAnod.box(0.06, 0.03, 2.44, x, 0.758, -2.28);
     // rail tube
-    bMetal.cyl(0.021, 0.021, 2.44, 8, x, 0.742, -2.28, Math.PI / 2, 0, 0);
+    bAnod.cyl(0.021, 0.021, 2.44, 8, x, 0.742, -2.28, Math.PI / 2, 0, 0);
     // canopy locking hooks
     for (let i = 0; i < 4; i++) {
       bMetal.box(0.028, 0.05, 0.045, x - side * 0.03, 0.762, -3.16 + i * 0.62);
@@ -1265,17 +157,17 @@ export function createCockpit() {
   // the side cheeks tucked against the rail inner faces — no floating wings.
   // The aft edge stops at z −3.15 so the eyebrow annunciator faces (mounted on
   // its aft face) and the HUD-flanking indexers stay clear of the overhang.
-  bGlare.box(1.04, 0.040, 0.29, 0, 1.025, -3.295, 0.06, 0, 0);
-  bGlare.box(0.98, 0.035, 0.14, 0, 0.985, -3.460, 0.50, 0, 0);
+  bGlare.box(0.94, 0.040, 0.29, 0, 1.025, -3.295, 0.06, 0, 0);
+  bGlare.box(0.90, 0.035, 0.14, 0, 0.985, -3.460, 0.50, 0, 0);
   for (const side of [-1, 1]) {
     // strip the eyebrow panels bolt onto
     bGlare.box(0.42, 0.045, 0.024, side * 0.30, 0.987, -3.152, -0.46, 0, 0);
-    bGlare.box(0.07, 0.05, 0.24, side * 0.515, 1.005, -3.28, 0, 0, side * 0.12);
-    // forward coaming cheek: closes the sky gap between the glare-shield edge
-    // (±0.52 at y 0.99) and the canopy sill rail (±0.545 at y 0.80), so the tub
-    // wraps continuously around the front dash with no holes.
-    bGlare.box(0.060, 0.200, 0.380, side * 0.5275, 0.905, -3.190, 0, 0, side * 0.06);
   }
+  // Faceted hood (cockpit/hood.js): the diagonal side cheeks drop from the
+  // deck onto the sill rails — this is also the forward coaming cheek that
+  // closes the sky gap between the glare-shield edge and the canopy sill —
+  // with dark side panels beneath and knee-well grilles below the MIP.
+  buildHood({ glare: bGlare, dark: bDark, black: bBlack, light: bLight, metal: bMetal, switches: bMetal });
 
   // ---- Main Instrument Panel ---------------------------------------------
   // Plate 0.70 × 0.42 × 0.06, tilt −0.262 rad, centre (0, 0.726, −3.22).
@@ -1657,15 +549,16 @@ export function createCockpit() {
   }
 
   // ---- WAR HUD ------------------------------------------------------------
-  // Combiner 0.200 × 0.160 × 0.006 at (0, 1.105, −3.150), rot.x 0.14.
+  // Combiner 0.210 × 0.230 × 0.006 at (0, 1.175, −3.150), rot.x 0.14: tall
+  // two-post WAR HUD frame on the deck, centred on the (raised) design eye.
   const hud = new THREE.Group();
   hud.name = 'hud';
-  hud.position.set(0, 1.105, -3.150);
+  hud.position.set(0, 1.175, -3.150);
   hud.rotation.x = 0.14;
   group.add(hud);
   {
-    const hw = 0.100;
-    const hh = 0.080;
+    const hw = 0.105;
+    const hh = 0.115;
     const r = 0.014;
     const shape = new THREE.Shape();
     shape.moveTo(-hw + r, -hh);
@@ -1684,7 +577,7 @@ export function createCockpit() {
     const glass = new THREE.Mesh(
       glassGeo,
       new THREE.MeshBasicMaterial({
-        color: 0x38d870, transparent: true, opacity: 0.016,
+        color: 0x9fe8c0, transparent: true, opacity: 0.028,
         side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       }),
     );
@@ -1697,12 +590,17 @@ export function createCockpit() {
     // through the glare shield (y = 1.02) or hangs in front of the MFDs.
     const bStrut = new GeoBatch(matAnod);
     for (const side of [-1, 1]) {
-      bStrut.box(0.012, 0.175, 0.012, side * 0.115, 0.000, -0.005);
-      bStrut.box(0.024, 0.011, 0.030, side * 0.115, -0.0860, -0.005);
-      bStrut.cyl(0.0045, 0.0045, 0.009, 6, side * 0.115, -0.0775, 0.010, Math.PI / 2, 0, 0);
+      // slim posts from the deck up past the combiner, slightly toed in
+      bStrut.cyl(0.0065, 0.0075, 0.270, 8, side * 0.122, -0.005, -0.004, 0, 0, side * 0.03);
+      // feet on the deck
+      bStrut.box(0.026, 0.012, 0.034, side * 0.124, -0.1355, -0.004);
     }
-    bStrut.box(0.230, 0.014, 0.014, 0, 0.086, -0.005);
-    bStrut.box(0.230, 0.014, 0.014, 0, -0.086, -0.005);
+    // top bow joining the posts, bottom rail of the combiner
+    bStrut.cyl(0.0060, 0.0060, 0.250, 8, 0, 0.129, -0.004, 0, 0, Math.PI / 2);
+    // slim clamp blocks holding the combiner edges to the posts
+    for (const side of [-1, 1]) {
+      for (const y of [-0.095, 0.095]) bStrut.box(0.018, 0.016, 0.012, side * 0.113, y, -0.003);
+    }
     bStrut.build(hud, 'hudFrame');
   }
   // collimator base + optical lens dish set into the glare shield
@@ -1739,13 +637,9 @@ export function createCockpit() {
   // panels bolt flat onto it, so nothing floats in front of daylight any more.
   const FAIRING_FACE = 0.485;
   for (const side of [-1, 1]) {
-    bPanel.box(0.045, 0.345, 0.470, side * (FAIRING_FACE + 0.0225), 0.6475, -2.985);
-    // angled transition cheek from the MIP side edge up into the glare shield:
-    // it closes the whole slot between |x| 0.35 and the tub wall, from the
-    // console top (0.475) to the underside of the eyebrow plates (0.930).
-    bPanel.box(0.200, 0.455, 0.130, side * 0.420, 0.7025, -3.155, 0, 0, side * 0.055);
-    // outboard wedge filling the last corner beside the eyebrow plate
-    bPanel.box(0.080, 0.075, 0.130, side * 0.480, 0.960, -3.155, 0, 0, side * 0.03);
+    bDark.box(0.045, 0.345, 0.470, side * (FAIRING_FACE + 0.0225), 0.6475, -2.985);
+    // (The old pale transition cheek beside the MIP is replaced by the dark
+    // hood side panels in cockpit/hood.js.)
   }
 
   // Labelled Dzus sub-panels: one atlas, one draw call, 23 panel faces.
@@ -2156,20 +1050,40 @@ export function createCockpit() {
   group.add(firstPersonBody);
 
   const bLegs = new GeoBatch(matSuit);
+  const bBoots = new GeoBatch(matBlack);
+  // Rounded limb segment (capsule) from point a to point b.
+  const limb = (batch, a, b, r, sx = 1) => {
+    const A = new THREE.Vector3(...a);
+    const B = new THREE.Vector3(...b);
+    const dir = new THREE.Vector3().subVectors(B, A);
+    const len = Math.max(0.001, dir.length() - 2 * r);
+    const g = new THREE.CapsuleGeometry(r, len, 4, 12);
+    g.scale(sx, 1, 1);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    g.applyMatrix4(new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
+    batch.parts.push(g.index ? g.toNonIndexed() : g);
+  };
   for (const side of [-1, 1]) {
-    const x = side * 0.160;
-    // thigh (hip -> knee, knee below the console forward edge)
-    bLegs.box(0.155, 0.135, 0.400, x, 0.430, -2.560, -0.16, side * -0.03, 0);
-    // knee + shin down to the rudder pedals
-    bLegs.box(0.145, 0.145, 0.160, x, 0.395, -2.700, -0.3);
-    bLegs.box(0.130, 0.220, 0.150, x, 0.330, -2.800, -0.18);
-    bLegs.box(0.140, 0.090, 0.230, x, 0.285, -2.930, -0.05);
-    // G-suit compression bladders + straps
-    bLegs.box(0.165, 0.055, 0.100, x, 0.385, -2.620, -0.2);
-    bLegs.box(0.035, 0.140, 0.300, x + side * 0.085, 0.440, -2.560, -0.16);
-    bLegs.box(0.160, 0.020, 0.045, x, 0.500, -2.450, -0.16);
-    bLegs.box(0.160, 0.020, 0.045, x, 0.490, -2.660, -0.16);
+    const x = side * 0.155;
+    const hip = [x, 0.415, -2.330];
+    const knee = [side * 0.165, 0.470, -2.740];
+    const ankle = [side * 0.170, 0.300, -2.930];
+    // thigh (slightly flattened), knee cap, shin
+    limb(bLegs, hip, knee, 0.078, 1.12);
+    limb(bLegs, knee, ankle, 0.060);
+    bLegs.sphere(0.066, knee[0], knee[1] + 0.004, knee[2] - 0.004, 14, 10);
+    // CSU-13 G-suit bladders over thigh and calf, with lacing straps
+    limb(bLegs, [x + side * 0.012, 0.455, -2.420], [side * 0.163, 0.488, -2.660], 0.084, 1.05);
+    limb(bLegs, [side * 0.168, 0.430, -2.790], [side * 0.170, 0.340, -2.890], 0.064);
+    for (const t of [0.25, 0.55, 0.85]) {
+      const zz = -2.33 + (-2.74 + 2.33) * t;
+      const yy = 0.415 + (0.47 - 0.415) * t;
+      bBoots.torus(0.086, 0.006, 4, 16, x + side * 0.004 * t, yy + 0.004, zz, Math.PI / 2 - 0.13, 0, 0);
+    }
+    // flight boots on the pedals
+    limb(bBoots, [side * 0.170, 0.300, -2.905], [side * 0.170, 0.268, -3.050], 0.048, 1.15);
   }
+  bBoots.build(firstPersonBody, 'pilotBoots');
   bLegs.build(firstPersonBody, 'pilotLegs');
 
   const bKB = new GeoBatch(matBlack);
@@ -2201,11 +1115,16 @@ export function createCockpit() {
   // throttle and the force-sensing stick exactly.
   function makeGlove(gripX, gripY, gripZ, yaw) {
     const b = new GeoBatch(matGlove);
-    b.box(0.072, 0.075, 0.085, 0, 0, 0);
+    // Rounded palm wrapped around the grip, four curled fingers, thumb on top.
+    const pc = new THREE.CapsuleGeometry(0.030, 0.030, 4, 10);
+    pc.scale(1.15, 1, 1.25);
+    b.add(pc, 0, 0, 0.004);
     for (let i = 0; i < 4; i++) {
-      b.box(0.016, 0.056, 0.020, -0.027 + i * 0.018, -0.012, -0.046, -0.25);
+      b.add(new THREE.CapsuleGeometry(0.0085, 0.030, 3, 8), -0.026 + i * 0.0175, -0.010 - Math.abs(i - 1.5) * 0.004, -0.040, -0.55, 0, 0);
     }
-    b.box(0.022, 0.040, 0.055, 0.036, -0.012, -0.012, 0, 0, 0.5);
+    b.add(new THREE.CapsuleGeometry(0.0095, 0.032, 3, 8), 0.033, 0.016, -0.014, 0.4, 0, 0.9);
+    // cuff
+    b.add(new THREE.CylinderGeometry(0.036, 0.040, 0.030, 12), 0, -0.006, 0.050, Math.PI / 2 - 0.3, 0, 0);
     const glove = new THREE.Mesh(mergeGeoms(b.parts), matGlove);
     b.parts = [];
     glove.position.set(gripX, gripY, gripZ);
@@ -2239,7 +1158,7 @@ export function createCockpit() {
   group.add(canopyRain);
 
   // ---- interior flood lights ---------------------------------------------
-  const light = new THREE.PointLight(0xcfffe0, 2.2, 5.0, 2);
+  const light = new THREE.PointLight(0xf2f6ee, 2.2, 5.0, 2);
   light.position.set(0, 1.02, -2.55);
   group.add(light);
   const fill = new THREE.PointLight(0x9fc9ff, 0.9, 3.4, 2);
@@ -2342,11 +1261,15 @@ export function createCockpit() {
     cautionMat.emissiveIntensity = ind.cautionFlash ? 3.2 : (ind.cautionActive ? 0.4 : 0.05);
 
     // night backlighting + NVG-friendly interior flood
-    matPanel.emissiveIntensity = ind.panelEmissive;
-    matDark.emissiveIntensity = ind.panelEmissive * 0.85;
-    matLight.emissiveIntensity = ind.panelEmissive * 0.9;
+    // Backlighting stays a soft glow: a night cockpit is dark, not grey.
+    matPanel.emissiveIntensity = ind.panelEmissive * 0.45;
+    matDark.emissiveIntensity = ind.panelEmissive * 0.40;
+    matLight.emissiveIntensity = ind.panelEmissive * 0.45;
     matGlare.emissiveIntensity = ind.panelEmissive * 0.55;
-    light.intensity = ind.floodIntensity;
+    // Flood/fill lights are for night; by day they only lift the shadows a
+    // touch (a full-strength point light washed the panel out blue-white).
+    light.intensity = ind.floodIntensity * (0.12 + 0.23 * indEnv.night);
+    fill.intensity = 0.35 * indEnv.night;
     // Intensity 0 is not free: three.js keeps both PointLights in the lit
     // shader loops (NUM_POINT_LIGHTS stays 3). Hide them outside the cockpit.
     light.visible = fill.visible = !!e.cockpitView;

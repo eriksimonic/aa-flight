@@ -298,7 +298,7 @@ for (const side of [-1, 1]) {
     const cy = (fp.getY(a) + fp.getY(b) + fp.getY(c)) / 3;
     const cz = (fp.getZ(a) + fp.getZ(b) + fp.getZ(c)) / 3;
     const cx = (fp.getX(a) + fp.getX(b) + fp.getX(c)) / 3;
-    if (cy > 0.62 && cz > -3.68 && cz < -1.0 && Math.abs(cx) < 0.5) blockedFaces++;
+    if (cy > 0.45 && cz > -3.68 && cz < -1.0 && Math.abs(cx) < 0.5) blockedFaces++;
     if (cy > 0.70 && cz > -3.6 && cz < -1.1 && Math.abs(cx) < 0.5) openFaces++;
   }
   ok(blockedFaces === 0, 'fuselage top is cut away over the cockpit tub', String(blockedFaces));
@@ -471,7 +471,7 @@ ok(ud.nozzlePetals.length === 2, 'nozzle iris rings are wired', String(ud.nozzle
   ok(/export function updateF16Visual\(model, flight, dt, mode = 'chase', started = true\)/.test(src),
     'updateF16Visual keeps its exact signature');
   ok(/cz > -3\.68 && cz < -1\.00 && Math\.abs\(cx\) < 0\.59/.test(src),
-    'the cockpit cutout matches cockpit.js (y > 0.62, z -3.68..-1.00, |x| < 0.59)');
+    'the cockpit cutout matches cockpit.js (y > 0.45, z -3.68..-1.00, |x| < 0.59)');
   ok(/mulberry32\(/.test(src), 'procedural textures are seeded deterministically');
   for (const token of ['FS 36118', 'FS 36270', 'FS 36375', 'Compass Ghost', 'LAU-129', 'MCID']) {
     ok(src.includes(token), `f16.js documents ${token}`);

@@ -44,7 +44,11 @@ export const CONFIG = {
     chaseDistance: 26,
     chaseHeight: 7.5,
     wingOffset: [7.5, 1.6, 4.0],
-    cockpitFov: 84,
+    // Wide helmet-cam lens (vertical FOV; ~130° across at 16:9) from a raised
+    // eye point so the pilot sees well over the nose and the canopy sides.
+    cockpitFov: 100,
+    cockpitEyeY: 1.24,
+    cockpitLookPitch: -0.035,
     externalFov: 66,
     mouseSensitivity: 0.0022,
   },

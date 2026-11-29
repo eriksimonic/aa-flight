@@ -180,7 +180,9 @@ export function buildForebody(group, M, navLights) {
       const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
       const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
       const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
-      const inCockpit = cy > 0.62 && cz > -3.68 && cz < -1.00 && Math.abs(cx) < 0.59;
+      // Cut from y 0.45: the tub is wider than the skin at the panel, and the
+      // lofted sill fairing covers the flank from y 0.42 up on the outside.
+      const inCockpit = cy > 0.45 && cz > -3.68 && cz < -1.00 && Math.abs(cx) < 0.59;
       if (!inCockpit) keep.push(a, b, c);
     }
     fuselageGeo.setIndex(keep);

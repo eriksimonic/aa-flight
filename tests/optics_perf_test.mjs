@@ -370,7 +370,7 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   //    camera lens cancels the barrel zoom at the centre, so the jet and HUD
   //    keep their exact comfortable scale while the outer frame wraps to the
   //    full 84 deg (cockpit) / 66 deg (external) fisheye angle.
-  ok(CONFIG.camera.cockpitFov === 84, 'cockpit lens is an 84 deg fisheye',
+  ok(CONFIG.camera.cockpitFov === 100, 'cockpit lens is a 100 deg wide fisheye',
     `got ${CONFIG.camera.cockpitFov}`);
   ok(CONFIG.camera.externalFov === 66, 'external lens is a 66 deg fisheye',
     `got ${CONFIG.camera.externalFov}`);

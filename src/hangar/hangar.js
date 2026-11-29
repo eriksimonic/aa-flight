@@ -120,14 +120,14 @@ const CAMS = {
 };
 let camMode = 'FRONT ¾';
 let lookYaw = 0;
-let lookPitch = -0.056; // same -3.2° framing pitch as the in-game cockpit rig
+let lookPitch = CONFIG.camera.cockpitLookPitch; // same framing pitch as the in-game cockpit rig
 function setCam(name) {
   camMode = name;
   const c = CAMS[name];
   controls.enabled = !c.cockpit;
   if (c.cockpit) {
     lookYaw = 0;
-    lookPitch = -0.056;
+    lookPitch = CONFIG.camera.cockpitLookPitch;
     camera.fov = CONFIG.camera.cockpitFov;
   } else {
     camera.fov = 38;
@@ -257,7 +257,7 @@ function frame() {
   });
   if (inCockpit) {
     jet.updateMatrixWorld(true);
-    camera.position.set(0, 1.14, -2.13).applyMatrix4(jet.matrixWorld);
+    camera.position.set(0, CONFIG.camera.cockpitEyeY, -2.13).applyMatrix4(jet.matrixWorld);
     _e.set(lookPitch, lookYaw, 0, 'YXZ');
     camera.quaternion.copy(jet.quaternion).multiply(new THREE.Quaternion().setFromEuler(_e));
   } else {
