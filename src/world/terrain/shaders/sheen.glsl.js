@@ -96,29 +96,8 @@ export const DETAIL_SHEEN = /* glsl */`
                  * ( pow( coreGlow, 1.10 ) * hazeAmp * darkPocket * areaGate
                      * ( 1.0 + cityBump * 0.45 ) * ( 1.0 - terrWaterW ) );
 
-      // B) Sparse, very sharp 1-2 m plaza / courtyard / window pinpoints inside
-      // dense town cores only. A 30 m jittered lattice with per-cell occupancy
-      // skips most cells; the dot radius stays 1.2-2.1 m up close and expands
-      // by footprint area (energy conserving) only as the pixel outgrows it.
-      // This is the strong sodium CORE sitting inside the ~5% wide haze glow.
-      float plazaGate = smoothstep( 0.14, 0.34, nightUrban )
-                      * smoothstep( 0.10, 0.26, nightGlow )
-                      * ( 1.0 - smoothstep( 0.0, 0.55, roadMask ) )
-                      * ( 0.08 + 0.92 * streetPool )
-                      * twNyquist( 30.0, pxL );
-      if ( plazaGate > 0.002 ) {
-        vec2 plCell = floor( vTerrWorld.xz * ( 1.0 / 30.0 ) );
-        vec2 plJit = thHash2( plCell, 311.0 );
-        float plOn = step( 0.34, fract( plJit.x * 7.31 + plJit.y * 3.17 ) );
-        vec2 plPos = ( plCell + 0.20 + 0.60 * plJit ) * 30.0;
-        float plR0 = 1.2 + 0.9 * plJit.y;             // 1.2-2.1 m up close
-        float plR = clamp( pxL * 1.10, plR0, 5.0 );
-        float plAmp = ( plR0 * plR0 ) / ( plR * plR );
-        float plDot = 1.0 - smoothstep( 0.30 * plR, plR,
-                                        length( vTerrWorld.xz - plPos ) );
-        nightEmis += vec3( 1.0, 0.62, 0.26 )
-                   * ( plDot * plOn * plAmp * plazaGate * 0.85 );
-      }
+      // (B) The random plaza/courtyard pinpoints were removed: they read as
+      // glowing discs on lawns. Lights now come only from streets and windows.
     }
 
     // C) Razor-sharp sodium streetlamps strictly on the baked street network.

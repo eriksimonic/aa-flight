@@ -18,6 +18,13 @@ export const STREET_MESH_RANGE = 1400;
 // hysteresis still has every street inside STREET_MESH_RANGE under its ribbons.
 export const STREET_MESH_REBUILD_M = 300;
 export const STREET_MESH_MARGIN = 350;
+// Night street lighting on the baked town streets (rebuild.js / buildings.js):
+// lamp spacing along the way (m; also the town-street texture repeat, so the
+// material's pool phase matches the lamp heads), lamp-head draw range, and the
+// building count in a 300 m square that makes a street "built-up" (lit).
+export const STREET_LAMP_SPACING = 34;
+export const STREET_LAMP_RANGE = 1100;
+export const STREET_LIT_MIN_BUILDINGS = 10;
 
 export const COLLAPSE_MIN = 2.4; // seconds
 export const COLLAPSE_SPAN = 1.4; // extra seconds, hashed per building (2.4..3.8 s)
@@ -75,8 +82,10 @@ export const _c = new THREE.Color();
 // Scratch light colours for the per-frame sky uniforms: night ambient is a
 // dark cool slate-blue and the moon fill is cool blue. Module-level so the
 // update loop allocates nothing.
-export const _nightAmb = new THREE.Color(0.010, 0.014, 0.024);
-export const _moonCol = new THREE.Color(0.020, 0.030, 0.048);
+// Night ambient/moon for the box LOD, at the living_vipava_test 20% sRGB caps;
+// box roofs add their own night sky fill (materials.js) so they never read black.
+export const _nightAmb = new THREE.Color(0.022, 0.030, 0.035);
+export const _moonCol = new THREE.Color(0.028, 0.040, 0.058);
 export const _m = new THREE.Matrix4();
 export const _q = new THREE.Quaternion();
 export const _p = new THREE.Vector3();

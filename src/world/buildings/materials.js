@@ -274,6 +274,10 @@ export function makeBuildingMaterial() {
           // bright kitchen/living room (1.05). Overall emission sits ~20% below the
           // old 1.45x so facades read as lived-in, not floodlit.
           float brightness = mix(0.38 + 0.60 * h21(cell * 3.17 + instCell + 7.1), 0.68, nyqLit) + 0.07 * rnd * (1.0 - nyqLit);
+          // Far facades: the window average is physically fine, but a night
+          // photo resolves it as a few points (night_lights.js window sprites),
+          // not a uniformly glowing tan wall, so the averaged term is damped.
+          lit *= mix(1.0, 0.28, nyqLit);
           col += winColor * lit * uNight * 1.15 * brightness;
           // Softer transition out of every lit room: a dim halo bleeds just past
           // the crisp cutout (light does not stop dead at the frame) and a faint
@@ -347,6 +351,9 @@ export function makeBuildingMaterial() {
         // as one soft mass, so the dark cap keeps a share of the wall radiance
         // (ambient + warm window bounce) instead of stamping a hard black lid on
         // every building.
+        // Night sky fill on roofs (they face the whole sky dome): without it a
+        // far roof crushes to black next to the moonlit terrain.
+        roofCol += roofBase * vec3(0.045, 0.060, 0.085) * uNight;
         roofCol = mix(roofCol, wallCol, uNight * 0.22);
         col = mix(col, roofCol, roof);
 

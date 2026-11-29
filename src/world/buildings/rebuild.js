@@ -1,4 +1,4 @@
-import { CUSTOM_SETTLEMENT_ID, LARGE_SETTLEMENT_RADIUS, LOD_THRESHOLDS, PLINTH_STONE, ROOF_INDUSTRIAL, ROOF_SLATE, ROOF_TAUPE, ROOF_TERRACOTTA, SHADOW_NEAR_R, STREET_MESH_MARGIN, STREET_MESH_RANGE, STREET_MESH_REBUILD_M, STREET_RANGE, STREET_REBUILD_DIST, _c, _e, _m, _p, _q, _s, buildingKey } from './constants.js';
+import { CUSTOM_SETTLEMENT_ID, LARGE_SETTLEMENT_RADIUS, LOD_THRESHOLDS, PLINTH_STONE, ROOF_INDUSTRIAL, ROOF_SLATE, ROOF_TAUPE, ROOF_TERRACOTTA, SHADOW_NEAR_R, STREET_MESH_MARGIN, STREET_MESH_RANGE, STREET_MESH_REBUILD_M, STREET_LAMP_RANGE, STREET_LAMP_SPACING, STREET_LIT_MIN_BUILDINGS, STREET_RANGE, STREET_REBUILD_DIST, _c, _e, _m, _p, _q, _s, buildingKey } from './constants.js';
 import { buildStreetRibbonData } from './street_ribbons.js';
 import { shade } from './util.js';
 import { clamp, hash2 } from '../noise.js';
@@ -602,13 +602,14 @@ export class BuildingRebuildMethods {
     }
   }
 
-  _rebuildStreetRibbons(streets, mesh = this.roadMesh, lift = undefined, taper = 0) {
+  _rebuildStreetRibbons(streets, mesh = this.roadMesh, lift = undefined, taper = 0, lane = undefined) {
     const data = buildStreetRibbonData(streets, terrainHeight,
-      { ...(lift === undefined ? {} : { lift }), taper });
+      { ...(lift === undefined ? {} : { lift }), taper, ...(lane === undefined ? {} : { lane }) });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+    if (data.lits) geo.setAttribute('aLit', new THREE.BufferAttribute(data.lits, 1));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
     geo.computeBoundingSphere();
     mesh.geometry.dispose();
@@ -629,6 +630,7 @@ export class BuildingRebuildMethods {
     if (!this.customStreets) {
       this.customRoadMesh.visible = false;
       this.customGravelMesh.visible = false;
+      if (this.streetLampMesh) this.streetLampMesh.count = 0;
       this._customStreetX = undefined;
       this._customStreetZ = undefined;
       this.stats.customStreets = 0;
@@ -639,7 +641,8 @@ export class BuildingRebuildMethods {
     if (mdx * mdx + mdz * mdz <= STREET_MESH_REBUILD_M * STREET_MESH_REBUILD_M) return;
 
     const { paved, gravel } = this._gatherCustomStreets(camX, camZ, STREET_MESH_RANGE + STREET_MESH_MARGIN);
-    this._rebuildStreetRibbons(paved, this.customRoadMesh, 0.34);
+    this._rebuildStreetRibbons(paved, this.customRoadMesh, 0.34, 0, STREET_LAMP_SPACING);
+    this._placeStreetLamps(paved, camX, camZ);
     this._rebuildStreetRibbons(gravel, this.customGravelMesh, 0.30, 3.0);
     this._customStreetX = camX;
     this._customStreetZ = camZ;
@@ -665,11 +668,14 @@ export class BuildingRebuildMethods {
       for (const way of tile.ways) {
         const pts = way.pts;
         const out = way.unpaved ? gravel : paved;
+        let s0 = 0;
         for (let i = 0; i + 3 < pts.length; i += 2) {
           const x1 = pts[i];
           const z1 = pts[i + 1];
           const x2 = pts[i + 2];
           const z2 = pts[i + 3];
+          const segS = s0;
+          s0 += Math.hypot(x2 - x1, z2 - z1);
           // Segment vs camera: nearest point on the segment, squared distance.
           const sx = x2 - x1;
           const sz = z2 - z1;
@@ -679,10 +685,87 @@ export class BuildingRebuildMethods {
           const px = x1 + sx * t - camX;
           const pz = z1 + sz * t - camZ;
           if (px * px + pz * pz > r2) continue;
-          out.push({ x1, z1, x2, z2, width: way.width });
+          const lit = !way.unpaved && this._streetIsLit((x1 + x2) * 0.5, (z1 + z2) * 0.5);
+          out.push({ x1, z1, x2, z2, width: way.width, s0: segS, lit });
         }
       }
     }
     return { paved, gravel };
+  }
+
+  /**
+   * Built-up test for street lighting: >= STREET_LIT_MIN_BUILDINGS baked
+   * buildings in the 300 m square around the point (100 m density grid, built
+   * lazily per building set). Village and town streets are lit; roads across
+   * open country stay dark, as in Slovenia / Friuli.
+   */
+  _streetIsLit(x, z) {
+    const list = this.customSettlement?.buildings;
+    if (!list) return false;
+    if (this._litGridSrc !== list) {
+      this._litGridSrc = list;
+      const g = new Map();
+      for (const b of list) {
+        const k = Math.floor(b.x / 100) * 100003 + Math.floor(b.z / 100);
+        g.set(k, (g.get(k) || 0) + 1);
+      }
+      this._litGrid = g;
+    }
+    const ci = Math.floor(x / 100);
+    const cj = Math.floor(z / 100);
+    let n = 0;
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) n += this._litGrid.get((ci + i) * 100003 + cj + j) || 0;
+    }
+    return n >= STREET_LIT_MIN_BUILDINGS;
+  }
+
+  /**
+   * Lamp heads over the lit town streets, at the same stations as the pools the
+   * town-street material draws (every STREET_LAMP_SPACING m along the way,
+   * alternating kerbs: even stations on the u = 0 side, odd on u = 1).
+   */
+  _placeStreetLamps(paved, camX, camZ) {
+    const mesh = this.streetLampMesh;
+    if (!mesh) return;
+    const cap = mesh.instanceMatrix.count;
+    const sp = STREET_LAMP_SPACING;
+    const r2 = STREET_LAMP_RANGE * STREET_LAMP_RANGE;
+    let n = 0;
+    for (const r of paved) {
+      if (!r.lit || n >= cap) continue;
+      const dx = r.x2 - r.x1;
+      const dz = r.z2 - r.z1;
+      const l = Math.hypot(dx, dz);
+      if (!(l > 0.5)) continue;
+      const tx = dx / l;
+      const tz = dz / l;
+      const s0 = r.s0 || 0;
+      for (let k = Math.ceil(s0 / sp - 0.5); n < cap; k++) {
+        const sAlong = (k + 0.5) * sp - s0;
+        if (sAlong > l) break;
+        if (sAlong < 0) continue;
+        const cx = r.x1 + tx * sAlong;
+        const cz = r.z1 + tz * sAlong;
+        const ddx = cx - camX;
+        const ddz = cz - camZ;
+        if (ddx * ddx + ddz * ddz > r2) continue;
+        // u = 0 edge is at +(-tz, tx) (street_ribbons.js left vertex).
+        const side = (k & 1) ? -1 : 1;
+        const off = r.width * 0.5 + 0.9;
+        const lx = cx - tz * off * side;
+        const lz = cz + tx * off * side;
+        const ly = terrainHeight(lx, lz);
+        if (!Number.isFinite(ly) || ly < 0.25) continue;
+        _p.set(lx, ly + 7.5, lz);
+        _q.identity();
+        _s.set(0.8, 0.45, 0.8);
+        _m.compose(_p, _q, _s);
+        mesh.setMatrixAt(n++, _m);
+      }
+    }
+    mesh.count = n;
+    this._uploadInstances('streetLamp', mesh, n);
+    this.stats.streetLamps = n;
   }
 }

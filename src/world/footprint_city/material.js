@@ -218,6 +218,7 @@ const FRAG = /* glsl */`
         float lit = mix(mix(rollA, rollB, smoothstep(0.0, 0.015, fract(swT))), occ, nyqLit) * win;
         vec3 winCol = mix(mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.62, 0.25), step(0.5, cs)), vec3(1.0, 0.70, 0.33), nyqLit);
         float bright = mix(0.38 + 0.60 * h21(cell * 3.17 + vec2(hH * 13.0, 7.1)), 0.68, nyqLit);
+        lit *= mix(1.0, 0.28, nyqLit); // far average reads as tan walls (see box shader)
         emis += winCol * lit * uNight * 1.10 * bright;
         emis += vec3(1.0, 0.55, 0.18) * lit * uNight * 0.05 * bright;
       }

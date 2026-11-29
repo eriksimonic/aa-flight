@@ -55,6 +55,9 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
   const positions = new Float32Array(vertexCount * 3);
   const normals = new Float32Array(vertexCount * 3);
   const uvs = new Float32Array(vertexCount * 2);
+  // Per-vertex street-lighting flag (segment `lit`, default 0): town streets
+  // that get night lamp pools in the town-street material.
+  const lits = new Float32Array(vertexCount);
   const indices = new Uint32Array(quads * 18);
 
   let vp = 0; // vertex cursor
@@ -87,7 +90,11 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
       const qz = cz - rz * h;
       const ly = heightAt(lx, lz) + lift;
       const qy = heightAt(qx, qz) + lift;
-      const v = (t * l) / lane;
+      // `s0` = distance along the way at the segment start, so the texture and
+      // the night lamp pools run on continuously across polyline joints.
+      const v = ((r.s0 || 0) + t * l) / lane;
+      const litV = r.lit ? 1 : 0;
+      lits[vp] = litV; lits[vp + 1] = litV; lits[vp + 2] = litV; lits[vp + 3] = litV;
 
       // 0 top-left, 1 top-right, 2 skirt-left, 3 skirt-right
       positions[vp * 3 + 0] = lx;
@@ -188,6 +195,7 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
     positions,
     normals,
     uvs,
+    lits,
     indices,
     segmentCount: segments,
     roadCount: prep.length,

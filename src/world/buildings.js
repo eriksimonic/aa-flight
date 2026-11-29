@@ -11,7 +11,7 @@
 // DOM/WebGL call, so `tests/cities_destruction_test.mjs` can drive applyBlast,
 // craters and rubble collapse directly under Node.
 
-import { RUIN_FIRE_LIFE, STREET_MESH_REBUILD_M, _moonCol, _nightAmb } from './buildings/constants.js';
+import { RUIN_FIRE_LIFE, STREET_LAMP_SPACING, STREET_MESH_REBUILD_M, _moonCol, _nightAmb } from './buildings/constants.js';
 import { makeBuildingMaterial, makePlinthMaterial, makeRoofMaterial } from './buildings/materials.js';
 import { makeGableRoofGeometry, makeHipRoofGeometry } from './buildings/roof_geometry.js';
 import { makeCraterTexture, makeStreetTexture, makeUrbanTexture } from './buildings/textures.js';
@@ -259,6 +259,32 @@ export class BuildingSystem {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -4,
     });
+    // Night: sodium lamp pools on built-up streets (aLit), one pool per
+    // STREET_LAMP_SPACING m on alternating kerbs, phase-locked to the lamp heads
+    // (uv.y = metres along the way / spacing, uv.x = 0..1 across).
+    this._streetNight = { value: 0 };
+    this.customRoadMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.uStreetNight = this._streetNight;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aLit;\nvarying vec2 vStreetUv;\nvarying float vStreetLit;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStreetUv = uv;\nvStreetLit = aLit;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uStreetNight;\nvarying vec2 vStreetUv;\nvarying float vStreetLit;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (uStreetNight > 0.001 && vStreetLit > 0.5) {
+          float k = floor(vStreetUv.y);
+          float dl = (fract(vStreetUv.y) - 0.5) * ${STREET_LAMP_SPACING.toFixed(1)};
+          float sideU = mod(k, 2.0);
+          float across = abs(vStreetUv.x - sideU);
+          float pool = exp(-dl * dl / (2.0 * 6.0 * 6.0)) * (1.0 - 0.6 * across);
+          // Sub-pixel pools fade to their mean so far streets read as an even
+          // warm line instead of crawling dashes.
+          float fw = fwidth(vStreetUv.y);
+          pool = mix(pool, 0.24, smoothstep(0.15, 0.6, fw));
+          totalEmissiveRadiance += vec3(1.0, 0.56, 0.20) * (0.11 * pool + 0.004) * uStreetNight;
+        }`);
+    };
+    this.customRoadMaterial.customProgramCacheKey = () => 'town-streets-night-v1';
     this.customRoadMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.customRoadMaterial);
     this.customRoadMesh.frustumCulled = false;
     this.customRoadMesh.receiveShadow = true;
@@ -285,6 +311,14 @@ export class BuildingSystem {
       depthWrite: false,
     });
     this.lightMesh = new THREE.InstancedMesh(bulbGeo, this.lightMaterial, 5000);
+    // Lamp heads over the lit baked town streets (rebuild.js _placeStreetLamps).
+    this.streetLampMesh = new THREE.InstancedMesh(bulbGeo, this.lightMaterial, 6000);
+    this.streetLampMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.streetLampMesh.frustumCulled = false;
+    this.streetLampMesh.count = 0;
+    this.streetLampMesh.visible = false;
+    this.streetLampMesh.name = 'town-street-lamps';
+    this.scene.add(this.streetLampMesh);
     this.lightMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.lightMesh.frustumCulled = false;
     this.lightMesh.count = 0;
@@ -452,6 +486,11 @@ export class BuildingSystem {
       }
       this.lightMaterial.opacity = clamp(sky.night * 1.08, 0, 0.80);
       this.lightMesh.visible = sky.night > 0.12 && this.lightMesh.count > 0;
+      if (this._streetNight) this._streetNight.value = night;
+      if (this.streetLampMesh) {
+        this.streetLampMesh.visible = sky.night > 0.12 && this.streetLampMesh.count > 0
+          && !!this.customRoadMesh?.visible;
+      }
     }
 
     const dx = camera.position.x - this._lastX;
@@ -503,6 +542,7 @@ export class BuildingSystem {
     this.gableRoofMesh?.removeFromParent();
     this.hipRoofMesh?.removeFromParent();
     this.ruinMesh.removeFromParent();
+    this.streetLampMesh?.removeFromParent();
     // collapseMesh shares this.mesh's geometry and this.material, so those are
     // disposed above; only the scene reference is dropped here.
     this.collapseMesh?.removeFromParent();
