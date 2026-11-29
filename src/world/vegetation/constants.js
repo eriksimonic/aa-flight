@@ -86,13 +86,13 @@ export const _c = new THREE.Color();
 
 export const _fwd = new THREE.Vector3();
 
-// sRGB hexes, linearised at placement time. Sun-baked Mediterranean yellow-olive
-// / dry oak / golden sage / dusty olive-brown: dry-summer canopies read warm and
-// low-saturation up close instead of cartoon mid-green; deep Alpine spruce and
-// dark Mediterranean pine stay dark and slightly warm for the conifer belt.
-export const BROADLEAF_COLORS = [0x6b6a37, 0x5c6032, 0x4f5634, 0x7a7040, 0x826f44];
+// sRGB hexes, linearised ONCE by THREE.Color.setHex at placement time (do not
+// chain convertSRGBToLinear again: that crushed albedo to ~0.003-0.04 and made
+// crowns render black). Target linear albedo ~0.04-0.15: deep summer-green
+// broadleaf canopies and dark spruce / pine conifers, sunlit mid-dark green.
+export const BROADLEAF_COLORS = [0x4d6a2e, 0x587a35, 0x46603a, 0x5e7538, 0x6a7a3c];
 
-export const CONIFER_COLORS = [0x354430, 0x3e4b34, 0x2c392a, 0x444b33];
+export const CONIFER_COLORS = [0x3f5a3a, 0x486a40, 0x34503a, 0x4f6640];
 
 // ---------------------------------------------------------------------------
 // Radial walk buckets

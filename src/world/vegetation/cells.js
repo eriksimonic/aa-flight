@@ -161,7 +161,9 @@ export class VegetationCellMethods {
         crownW = hgt * (0.36 + rng() * 0.14);
         crownY = y - 0.2;
         crownH = hgt;
-        _c.setHex(CONIFER_COLORS[(rng() * CONIFER_COLORS.length) | 0]).convertSRGBToLinear();
+        // setHex already converts sRGB -> linear (ColorManagement); a second
+        // convertSRGBToLinear() crushed the albedo to ~0.003-0.04 => black crowns.
+        _c.setHex(CONIFER_COLORS[(rng() * CONIFER_COLORS.length) | 0]);
         // Higher altitudes read darker and cooler.
         _c.multiplyScalar(clamp(1.06 - (y - 450) * 0.00035, 0.78, 1.06) * (0.9 + rng() * 0.16));
       } else {
@@ -171,7 +173,7 @@ export class VegetationCellMethods {
         thick = 0.55 + hgt * 0.045;
         crownW = hgt * (0.30 + rng() * 0.14);
         crownY = y + trunkH * 0.95;
-        _c.setHex(BROADLEAF_COLORS[(rng() * BROADLEAF_COLORS.length) | 0]).convertSRGBToLinear();
+        _c.setHex(BROADLEAF_COLORS[(rng() * BROADLEAF_COLORS.length) | 0]);
         _c.multiplyScalar(0.86 + rng() * 0.26);
       }
 
