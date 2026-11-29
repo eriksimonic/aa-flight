@@ -1,0 +1,289 @@
+// Single-surface water pass. Injected at the very end of the albedo chunk so
+// the sea and the baked river SDFs override every land tint (ortho drape, field
+// patches, forest, shoreline stones). The terrain mesh itself is the water
+// surface: sea vertices are pinned exactly at SEA_LEVEL, so no overlapping
+// plane exists to Z-fight or tear along Grado or any other coastline.
+//
+// State is declared at main() scope so DETAIL_NORMAL can flatten the lighting
+// normal and DETAIL_SHEEN can add Fresnel/sun glitter to the same sheet.
+export const DETAIL_WATER = /* glsl */`
+  vec2 swP = vTerrWorld.xz;
+  float swPx = max( max( fwidth( swP.x ), fwidth( swP.y ) ), 0.05 );
+  float swDayLum = mix( 0.14, 1.0, smoothstep( -0.08, 0.35, uTerrSunDir.y ) );
+  vec3 swView = normalize( cameraPosition - vTerrWorld );
+
+  // -- EMODnet sea: 100 km box, RGBA linear (depth, shoreDist, sediment, mask)
+  vec2 swSeaUvBox = ( swP - uSeaBounds.xy ) * uSeaBounds.zw;
+  // Subtle two-octave world-space warp of the lookup so the baked 97 m texels
+  // read as an organic, crisp coastline up close; fades out before it can
+  // shimmer from cruise altitude.
+  float swCoastW = 1.0 - smoothstep( 12.0, 70.0, swPx );
+  vec2 swCoastOff = vec2( 0.0 );
+  if ( swCoastW > 0.001 ) {
+    swCoastOff = vec2(
+      thNoise( swP * ( 1.0 / 110.0 ), 307.0 ).x - 0.5,
+      thNoise( swP * ( 1.0 / 110.0 ) + 7.3, 311.0 ).x - 0.5
+    ) * ( 0.0011 * swCoastW );
+  }
+  vec2 swSeaUv = swSeaUvBox + swCoastOff;
+  vec4 swSeaTex = texture2D( uSeaMap, clamp( swSeaUv, 0.0, 1.0 ) );
+  float swInSea = step( 0.0, swSeaUvBox.x ) * step( swSeaUvBox.x, 1.0 )
+                * step( 0.0, swSeaUvBox.y ) * step( swSeaUvBox.y, 1.0 );
+  float swSeaEdge = smoothstep( 0.0, 0.012, min(
+    min( swSeaUvBox.x, 1.0 - swSeaUvBox.x ),
+    min( swSeaUvBox.y, 1.0 - swSeaUvBox.y ) ) );
+
+  // Outside the map (or before it loads): a smooth height-field fallback so
+  // every theater still has one continuous single-surface sea.
+  float swDepth = 24.0;
+  float swShoreDist = 250.0;
+  float swSediment = 0.08;
+  float swSeaMask = 1.0 - smoothstep( -0.15, 0.25, vTerrWorld.y );
+  swSeaMask *= 1.0 - smoothstep( 0.05, 0.35, vTerrWorld.y );
+  if ( uHasSeaMap > 0.5 && swInSea > 0.5 ) {
+    swSeaMask = mix( swSeaMask, swSeaTex.a, swSeaEdge );
+    swDepth = mix( swDepth, swSeaTex.r * 35.0, swSeaEdge );
+    swShoreDist = mix( swShoreDist, swSeaTex.g * 250.0, swSeaEdge );
+    swSediment = mix( swSediment, swSeaTex.b, swSeaEdge );
+  }
+
+  float swSeaBlend = smoothstep( 0.18, 0.72, swSeaMask );
+  // Hard elevation gate: the EMODnet mask is baked over a 100 km box, so any
+  // land pixel that happens to fall inside it (or gets warped into it) must
+  // never read as sea. Above ~2.5 m the coast is over; peaks such as the
+  // Dolomites at 2000 m can not turn into moving water.
+  swSeaBlend *= ( 1.0 - smoothstep( 0.8, 2.5, vTerrWorld.y ) );
+
+  // -- Wet sand / damp coastal shingle on the dry side of the waterline -----
+  float swWetNear = max( smoothstep( 0.02, 0.22, swSeaMask ),
+                         1.0 - smoothstep( 0.30, 0.65, vTerrWorld.y ) );
+  float swWetSand = ( 1.0 - smoothstep( 0.55, 0.95, swSeaBlend ) )
+                  * ( 1.0 - smoothstep( 0.65, 1.20, vTerrWorld.y ) )
+                  * swWetNear;
+  swWetSand = clamp( swWetSand, 0.0, 1.0 );
+  terrAlb *= 1.0 - 0.28 * swWetSand;
+
+  // -- Adriatic body: 4-octave waves + EMODnet Beer-Lambert depth + foam ----
+  vec3 swWaveN = vec3( 0.0, 1.0, 0.0 );
+  vec3 swSeaCol = terrAlb;
+  float swSeaFoam = 0.0;
+  if ( swSeaBlend > 0.001 ) {
+    // The 8 octave fetches are only resolvable close in; beyond ~90 m/px every
+    // layer is Nyquist-faded anyway, so skip them and keep a flat normal there.
+    vec2 swTilt = vec2( 0.0 );
+    float swCrest = 0.5;
+    if ( swPx < 90.0 ) {
+      vec3 swL8a   = twLayer( swP, vec2( 0.80, 0.60 ),  1.0 / 8.0,   11.0, vec2( 0.30, -0.42 ),  uTime );
+      vec3 swL8b   = twLayer( swP, vec2( 0.28, -0.96),  1.0 / 8.7,   17.0, vec2( -0.36, -0.31 ), uTime );
+      vec3 swL22a  = twLayer( swP, vec2( -0.42, 0.91),  1.0 / 22.0,  23.0, vec2( -0.46, 0.33 ),  uTime );
+      vec3 swL22b  = twLayer( swP, vec2( 0.94, 0.34),   1.0 / 24.5,  29.0, vec2( 0.38, 0.52 ),   uTime );
+      vec3 swL65a  = twLayer( swP, vec2( 0.62, -0.78),  1.0 / 65.0,  37.0, vec2( 0.30, 0.44 ),   uTime );
+      vec3 swL65b  = twLayer( swP, vec2( -0.87, -0.49), 1.0 / 71.0,  43.0, vec2( -0.40, 0.36 ),  uTime );
+      vec3 swL180a = twLayer( swP, vec2( -0.19, 0.98),  1.0 / 180.0, 53.0, vec2( 0.42, -0.30 ),  uTime );
+      vec3 swL180b = twLayer( swP, vec2( 0.76, 0.65),   1.0 / 195.0, 59.0, vec2( -0.35, -0.46 ), uTime );
+
+      float swF8   = twNyquist( 8.0,   swPx );
+      float swF22  = twNyquist( 22.0,  swPx );
+      float swF65  = twNyquist( 65.0,  swPx );
+      float swF180 = twNyquist( 180.0, swPx );
+
+      swTilt = ( swL8a.yz   + swL8b.yz )   * ( 0.5 * 0.26 ) * swF8
+             + ( swL22a.yz  + swL22b.yz )  * ( 0.5 * 0.70 ) * swF22
+             + ( swL65a.yz  + swL65b.yz )  * ( 0.5 * 1.86 ) * swF65
+             + ( swL180a.yz + swL180b.yz ) * ( 0.5 * 4.02 ) * swF180;
+      swCrest = mix( 0.5, swL22a.x, swF22 ) * 0.42
+              + mix( 0.5, swL65a.x, swF65 ) * 0.33
+              + mix( 0.5, swL180a.x, swF180 ) * 0.25;
+    }
+    swTilt *= min( 1.0, 0.085 / max( length( swTilt ), 1e-5 ) );
+    swWaveN = normalize( vec3( -swTilt.x, 1.0, -swTilt.y ) );
+
+    // EMODnet depth absorption: coastal sediment absorbs red first (luminous
+    // Grado/Monfalcone emerald), clear Istria absorbs blue slowest (deep
+    // Adriatic sapphire).
+    float swSed = clamp( swSediment, 0.0, 1.0 );
+    vec3 swAbsorb = mix( vec3( 0.24, 0.09, 0.04 ), vec3( 0.14, 0.10, 0.16 ), swSed );
+    vec3 swTrans = exp( -swDepth * swAbsorb );
+    vec3 swShallowTint = mix( vec3( 0.10, 0.26, 0.23 ), vec3( 0.18, 0.30, 0.22 ),
+                              1.0 - smoothstep( 0.0, 2.5, swDepth ) );
+    vec3 swBody = vec3( 0.022, 0.075, 0.145 ) * ( 1.0 - swTrans.g * 0.55 )
+                + swShallowTint * swTrans * 1.15;
+    swBody *= swDayLum * ( 0.93 + 0.14 * swCrest );
+
+    // Schlick Fresnel sky reflection (muted like the Gulf of Trieste).
+    vec3 swRefl = reflect( -swView, swWaveN );
+    float swCosV = clamp( dot( swWaveN, swView ), 0.0, 1.0 );
+    float swFres = 0.02 + 0.98 * pow( 1.0 - swCosV, 5.0 );
+    float swSkyGrad = smoothstep( 0.0, 0.55, max( swRefl.y, 0.0 ) );
+    vec3 swSkyRefl = uTerrSkyColor * vec3( 0.92, 0.99, 1.02 );
+    float swSkyLum = dot( swSkyRefl, vec3( 0.2126, 0.7152, 0.0722 ) );
+    swSkyRefl = mix( vec3( swSkyLum ), swSkyRefl, 0.20 + 0.35 * swSkyGrad );
+    swSeaCol = mix( swBody, swSkyRefl * swDayLum, clamp( swFres * 0.78, 0.0, 0.68 ) );
+
+    // Animated beach foam: breaking wave lines rolling up the shore band plus
+    // fine lacy wash at the waterline, Nyquist-faded by pixel footprint.
+    float swFoamN = thNoise( swP * ( 1.0 / 26.0 ), 401.0 ).x * 0.60
+                  + thNoise( swP * ( 1.0 / 7.5 ), 409.0 ).x * 0.40;
+    float swFoamWave = sin( swShoreDist * 0.65 - uTime * 1.45 + swFoamN * 4.5 );
+    float swBreak = smoothstep( 0.25, 0.92, swFoamWave )
+                  * ( 1.0 - smoothstep( 5.0, 28.0, swShoreDist ) );
+    float swLace = ( 1.0 - smoothstep( 0.0, 4.5, swShoreDist ) )
+                 * smoothstep( 0.30, 0.72, thNoise( swP * ( 1.0 / 3.0 ), 419.0 ).x );
+    float swFoamFade = ( 1.0 - smoothstep( 1.2, 9.0, swPx ) )
+                     * smoothstep( 0.15, 0.45, swSeaBlend );
+    swSeaFoam = clamp( swBreak * 0.85 + swLace, 0.0, 1.0 ) * swFoamFade;
+    swSeaCol = mix( swSeaCol, vec3( 0.80, 0.85, 0.84 ) * swDayLum, swSeaFoam * 0.85 );
+  }
+
+  // -- Baked river / stream SDF (HD inset, smooth blend into the regional) --
+  vec2 swRivUvReg = ( swP - uRiverRegBounds.xy ) * uRiverRegBounds.zw;
+  vec2 swRivUvHd = ( swP - uRiverHdBounds.xy ) * uRiverHdBounds.zw;
+  float swInRivReg = step( 0.0, swRivUvReg.x ) * step( swRivUvReg.x, 1.0 )
+                   * step( 0.0, swRivUvReg.y ) * step( swRivUvReg.y, 1.0 );
+  vec4 swRivTex = vec4( 0.5, 0.5, 0.5, 0.0 );
+  float swRivGate = 0.0;
+  if ( uHasRiverMap > 0.5 && swInRivReg > 0.5 ) {
+    vec4 swRivReg = texture2D( uRiverSdfReg, clamp( swRivUvReg, 0.0, 1.0 ) );
+    vec4 swRivHd = texture2D( uRiverSdfHd, clamp( swRivUvHd, 0.0, 1.0 ) );
+    float swHdEdge = min( min( swRivUvHd.x, 1.0 - swRivUvHd.x ),
+                          min( swRivUvHd.y, 1.0 - swRivUvHd.y ) );
+    swRivTex = mix( swRivReg, swRivHd, smoothstep( 0.0, 0.045, swHdEdge ) );
+    float swRegEdge = min( min( swRivUvReg.x, 1.0 - swRivUvReg.x ),
+                           min( swRivUvReg.y, 1.0 - swRivUvReg.y ) );
+    swRivGate = smoothstep( 0.0, 0.02, swRegEdge );
+  }
+
+  // Decode: r 0.5 = bank, negative inside the channel; gb = flow direction;
+  // a = width / 80 m. The SDF is warped by +/-1.5 m of world noise so the
+  // banks meander organically instead of following the baked polygon.
+  float swSdf = ( swRivTex.r - 0.5 ) * 240.0;
+  vec2 swFlow = swRivTex.gb * 2.0 - 1.0;
+  float swFlowLen = length( swFlow );
+  swFlow = swFlowLen > 0.05 ? swFlow / swFlowLen : vec2( 0.0, 0.0 );
+  float swRiverWidth = swRivTex.a * 80.0;
+  float swWarpFade = 1.0 - smoothstep( 2.5, 22.0, swPx );
+  float swSdfWarp = 0.0;
+  if ( swWarpFade > 0.001 ) {
+    swSdfWarp = ( thNoise( swP * ( 1.0 / 36.0 ), 503.0 ).x - 0.5 ) * 2.0 * swWarpFade
+              + ( thNoise( swP * ( 1.0 / 12.0 ), 509.0 ).x - 0.5 ) * 1.0 * swWarpFade;
+  }
+  float swSdfW = swSdf + swSdfWarp;
+
+  float swWidthGate = smoothstep( 1.0, 2.0, swRiverWidth ) * swRivGate * ( 1.0 - swSeaBlend );
+  float swRiverMask = ( 1.0 - smoothstep( -1.5, 1.2, swSdfW ) ) * swWidthGate;
+  float swBank = smoothstep( 0.0, 0.55, swSdfW )
+               * ( 1.0 - smoothstep( 1.8, 6.5, swSdfW ) )
+               * swWidthGate;
+
+  // Still water vs. moving water. The baked SDF carries one flow vector per
+  // texel; lakes and reservoirs (Vogršček, the Vipava impoundments) bake the
+  // neutral (0.5, 0.5) which decodes to a zero-length current, while every real
+  // river arrives with a unit flow direction. swHasFlow therefore reads < 0.5
+  // for a calm mirror lake and >= 0.5 for a flowing channel.
+  float swHasFlow = smoothstep( 0.08, 0.30, swFlowLen * swRivGate );
+
+  vec3 swRiverN = vec3( 0.0, 1.0, 0.0 );
+  vec3 swRiverCol = terrAlb;
+
+  if ( swBank > 0.001 ) {
+    // Damp limestone shingle / river cobbles, blending into the terrain.
+    float swPeb = thNoise( swP * ( 1.0 / 2.6 ), 521.0 ).x * 0.60
+                + thNoise( swP * ( 1.0 / 9.0 ), 523.0 ).x * 0.40;
+    vec3 swGravel = mix( vec3( 0.16, 0.16, 0.145 ), vec3( 0.36, 0.35, 0.30 ), swPeb );
+    swGravel *= 0.82 + 0.30 * thNoise( swP * ( 1.0 / 1.7 ), 527.0 ).x;
+    terrAlb = mix( terrAlb, swGravel * swDayLum, swBank * 0.62 );
+  }
+
+  if ( swRiverMask > 0.001 ) {
+    // Two surface models blended by the baked flow, so a reservoir that feeds a
+    // spillway can never tear between still glass and flowing current.
+    float swLakeW = 1.0 - swHasFlow;
+    vec3 swLakeN = vec3( 0.0, 1.0, 0.0 );
+    vec3 swLakeCol = terrAlb;
+    vec3 swRunN = vec3( 0.0, 1.0, 0.0 );
+    vec3 swRunCol = terrAlb;
+
+    // -- L a k e s : calm, flatish mirror -----------------------------------
+    // Only gentle ISOTROPIC capillary wind ripple touches the sheet (~0.012 of
+    // normal tilt, no direction of travel, no stretch), so Vogršček reads as
+    // still water catching the sky - never a bumpy tree-top canopy.
+    if ( swLakeW > 0.001 ) {
+      vec2 swCapDrift = vec2( 0.31, -0.19 ) * uTime;
+      vec3 swCapA = thNoise( swP * ( 1.0 / 6.5 ) - swCapDrift * 0.10, 617.0 );
+      vec3 swCapB = thNoise( swP * ( 1.0 / 2.4 ) - swCapDrift * 0.22 + swCapA.x * 1.3, 619.0 );
+      vec2 swCapG = swCapA.yz * ( 0.55 / 6.5 ) + swCapB.yz * ( 0.45 / 2.4 );
+      swCapG *= min( 1.0, 0.012 / max( length( swCapG ), 1e-5 ) );
+      swLakeN = normalize( vec3( -swCapG.x, 1.0, -swCapG.y ) );
+
+      // Smooth emerald-teal body: bright shallow shelf at the bank, deeper
+      // green-blue in the basin. No current lines, no whitewater.
+      float swLakeDeep = smoothstep( 1.5, 18.0, -swSdfW );
+      vec3 swLakeBody = mix( vec3( 0.052, 0.165, 0.145 ),
+                             vec3( 0.018, 0.072, 0.085 ), swLakeDeep );
+      swLakeBody *= 0.94 + 0.12 * swCapA.x;
+      swLakeBody *= swDayLum;
+
+      // Crisp, strong Fresnel sky mirror: the whole point of a calm lake is the
+      // high-contrast sheet reflection at grazing view angles.
+      vec3 swLakeRefl = reflect( -swView, swLakeN );
+      float swLCosV = clamp( dot( swLakeN, swView ), 0.0, 1.0 );
+      float swLFres = 0.02 + 0.98 * pow( 1.0 - swLCosV, 5.0 );
+      vec3 swLSky = uTerrSkyColor * vec3( 0.93, 1.00, 1.01 );
+      float swLLum = dot( swLSky, vec3( 0.2126, 0.7152, 0.0722 ) );
+      swLSky = mix( vec3( swLLum ), swLSky,
+                    0.24 + 0.30 * smoothstep( 0.0, 0.60, max( swLakeRefl.y, 0.0 ) ) );
+      swLakeCol = mix( swLakeBody, swLSky * swDayLum, clamp( swLFres * 0.92, 0.0, 0.80 ) );
+    }
+
+    // -- R i v e r s : flowing, elongated downstream ------------------------
+    if ( swHasFlow > 0.001 ) {
+      // Flow-mapped ripples scroll downstream along the baked flow direction and
+      // are stretched ALONG it, so the surface reads as a current, not chop.
+      // The baked vector also carries the DEM grade as its length (0.25 on the
+      // flat valley floor .. 1.0 in a gorge), so a steep reach visibly races
+      // while a drifting valley reach barely creeps.
+      float swFlowSpeed = clamp( swFlowLen, 0.25, 1.0 );
+      vec2 swFlowScroll = swFlow * ( uTime * 2.2 * swFlowSpeed );
+      vec3 swRipA = thNoise( swP * ( 1.0 / 7.0 ) - swFlowScroll * 0.16, 601.0 );
+      vec3 swRipB = thNoise( swP * ( 1.0 / 2.3 ) - swFlowScroll * 0.34 + swRipA.x * 1.4, 607.0 );
+      vec2 swRipG = ( swRipA.yz + swRipB.yz * 0.6 ) * 0.16;
+      // Elongation: the component along the flow is halved, the cross-flow
+      // component kept, so every ripple streak lies downstream.
+      float swRipAlong = dot( swRipG, swFlow );
+      swRipG = swRipG - swFlow * swRipAlong * 0.5;
+      swRipG *= min( 1.0, 0.10 / max( length( swRipG ), 1e-5 ) );
+      swRunN = normalize( vec3( -swRipG.x, 1.0, -swRipG.y ) );
+
+      // Soča / Vipava emerald-teal: deeper blue-green in wide channels, brighter
+      // turquoise over shallow riffles.
+      float swWide = smoothstep( 8.0, 26.0, swRiverWidth );
+      vec3 swRiverBody = mix( vec3( 0.11, 0.30, 0.27 ), vec3( 0.028, 0.115, 0.105 ), swWide );
+      float swRiffleN = thNoise( swP * ( 1.0 / 4.5 ) - swFlowScroll * 0.5, 613.0 ).x;
+      swRiverBody *= 0.90 + 0.20 * swRipA.x;
+      float swRiffle = smoothstep( 0.60, 0.86, swRiffleN * 0.65 + swRipB.x * 0.55 )
+                     * ( 1.0 - smoothstep( 5.0, 18.0, swRiverWidth ) );
+      swRiverBody = mix( swRiverBody, vec3( 0.11, 0.30, 0.27 ) * 1.35, swRiffle * 0.55 );
+      swRiverBody *= swDayLum;
+
+      // Fresnel sky reflection, muted like the inland water system.
+      vec3 swRiverRefl = reflect( -swView, swRunN );
+      float swRCosV = clamp( dot( swRunN, swView ), 0.0, 1.0 );
+      float swRFres = 0.02 + 0.98 * pow( 1.0 - swRCosV, 5.0 );
+      vec3 swRSky = uTerrSkyColor * vec3( 0.90, 0.99, 0.96 );
+      float swRLum = dot( swRSky, vec3( 0.2126, 0.7152, 0.0722 ) );
+      swRSky = mix( vec3( swRLum ), swRSky, 0.30 );
+      swRunCol = mix( swRiverBody, swRSky * swDayLum, clamp( swRFres * 0.52, 0.0, 0.42 ) );
+      // Whitewater riffles breaking over shallow gravel ledges.
+      swRunCol = mix( swRunCol, vec3( 0.72, 0.79, 0.77 ) * swDayLum, swRiffle * 0.30 );
+    }
+
+    swRiverN = normalize( mix( swLakeN, swRunN, swHasFlow ) );
+    swRiverCol = mix( swLakeCol, swRunCol, swHasFlow );
+  }
+
+  terrAlb = mix( terrAlb, swSeaCol, swSeaBlend );
+  terrAlb = mix( terrAlb, swRiverCol, swRiverMask );
+
+  // Combined water weight for the lighting normal + specular passes.
+  float swWaterMask = clamp( swSeaBlend + swRiverMask, 0.0, 1.0 );
+`;
