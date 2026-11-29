@@ -150,16 +150,10 @@ export const DETAIL_NORMAL = /* glsl */`
       }
     }
     cityGrad = cnGrad;
-    // Roof-facet micro-normal: every ~26 m baked block gets its own shallow hip
-    // roof plane, so distant villages (Selo, Branik, Dornberk) show crisp
-    // architectural relief even where the baked height bump is nearly flat.
-    // The pyramid slope is continuous inside a block (zero sparkle) and only
-    // engages once blocks are small on screen.
-    if ( cityUrban > 0.02 ) {
-      vec2 bf = fract( terrP * ( 1.0 / 26.0 ) ) - 0.5;
-      cityGrad += bf * ( 2.4 * cityUrban
-                       * smoothstep( 0.7, 2.6, pxM ) );
-    }
+    // (A world-aligned 26 m "roof-facet" pyramid grid used to be added here. It
+    // stamped a regular lattice over the whole urban mask, fields included,
+    // visible at low sun and 0.7-2.6 m/px. Removed 2026-11-29; distant towns get
+    // relief from the baked building footprints instead — TODO Phase 2 towns.)
     // Bound the combined roof slope: no grazing-angle black specks.
     float cgLen = length( cityGrad );
     cityGrad *= 0.85 / ( 0.85 + cgLen );

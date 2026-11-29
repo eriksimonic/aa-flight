@@ -70,12 +70,11 @@ mean diff < 0.2 vs baseline. Target: no source file > ~800 lines.
 Target: as photoreal as possible, cinematic, mostly low level; 8 GB GPU / WebGL2 budget.
 
 1. [ ] **Kill the global pattern artifacts** (cheapest, biggest win)
-   - **grid/stripe lattice over everything = terrain SHADOW ACNE** (diagnosed 2026-11-29 from a
-     live grab of the user's tab, `scripts/grab_view.mjs`): strong on `high` at 15:58, faint on
-     `medium`, ~gone at 13:00; worst from altitude looking down (shadow frustum → big texels).
-     Repro: `node scripts/shot.mjs --views scripts/shots/views_artifacts.json --width 1610 --height 1198`.
-     Fix candidates: shadow bias/normalBias per preset, terrain receive-only with slope-scaled bias,
-     tighter/cascaded shadow frustum, fade terrain self-shadow with distance (sky.js setShadowQuality)
+   - [x] **grid/stripe lattice** — FIXED 2026-11-29. Not shadow acne (persisted with shadows off):
+     `terrain/shaders/normal.glsl.js` pass 4a-sexies added a world-aligned 26 m `fract()` "roof-facet"
+     pyramid grid to the normal over the whole urban mask (fields included), gated to 0.7–2.6 m/px
+     (hence DPR/altitude dependence) and lit hard at low sun. Term removed. Repro/regression views:
+     `node scripts/shot.mjs --views scripts/shots/views_artifacts.json --width 1610 --height 1198`
    - cobblestone-like cellular pattern on meadows/forest floor (visible in `village_branik_low`)
    - pale blotches on hillsides
 2. [ ] **Towns** — remove the pink tiled-roof grid stamped on the urban mask; urban ground =
