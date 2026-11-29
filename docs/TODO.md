@@ -5,6 +5,26 @@ Ordered. Do not start a phase until the previous one is green
 Implementation goes to Haiku workers (`scripts/agents/haiku_task.sh`, AGENTS.md §1b);
 the primary agent plans, reviews `git diff`, runs the gate and looks at shots.
 
+## Definition of Done
+
+**Product DoD (user, 2026-11-29)** — the visual work is done when:
+1. **Tree lines look good, pseudo-real** — forest edges, hedgerows and tree rows read as natural
+   lines; no black-dot trees at distance.
+2. **Towns look good** — built from the OSM building footprints: near (≲3 km) real footprint
+   meshes with per-footprint roof shapes/materials; far, footprints baked into the city map
+   (roof albedo + height → normal/parallax in the terrain shader), replacing the pink roof grid.
+3. **Coastline renders as a clean line**, not "a mesh of problems". Architecture decision: the sea
+   is baked into the **base terrain mesh** (sea vertices at SEA_LEVEL), waves are **shader-only**,
+   nothing ever goes below 0 m. Remove the overlapping `terrain/water_surface.js` ocean plane +
+   the `discard` below -0.24 m in `terrain/shaders/albedo/base.glsl.js`; coast shape from a baked
+   high-res coastline SDF.
+Visual items need the user's sign-off on before/after shots (or a live `scripts/grab_view.mjs` grab).
+
+**Per-change DoD:** `npm test && npm run build` green · headless-Node invariants (AGENTS.md §2) ·
+primary agent reviewed the diff · committed · TODO ticked. Refactors additionally: shader hashes
+identical, `freeid.cjs` clean, 11-view diff < 0.2 mean. Visual changes: before/after shots of the
+baseline views + the item's repro views. (Proposed, awaiting user OK: frame-time gate ≤ +10%.)
+
 ## Phase 0 — Tooling ✅ (2026-11-29)
 - [x] MCP bridge: `set_camera` (place / x,z / agl / heading / pitch / fov), `wait_for_idle`,
       `capture_screenshot {hud:false}`, `set_environment {theater:'vipava'}`
@@ -39,11 +59,11 @@ mean diff < 0.2 vs baseline. Target: no source file > ~800 lines.
      shader strings must stay byte-identical
 2. [x] `src/world/buildings.js` (2948 → 416; `buildings/` helpers + damage/streaming/rebuild mixins) → materials (building/plinth/roof + GLSL), roof geometry,
    procedural textures, LOD/streaming, destruction/craters, quays
-3. [ ] `src/main.js` (2959) → `app/boot.js`, `app/theater.js`, `app/freecam_mode.js`,
+3. [x] `src/main.js` (2959 → 546; `src/app/*.js` mixins) → `app/boot.js`, `app/theater.js`, `app/freecam_mode.js`,
    `app/settings_persist.js`, `app/flight_loop.js`, input bindings
 4. [ ] `scripts/bake_road_sdf.py` (2823) → `scripts/bake/` package: config/constants, OSM loading,
    SDF raster, flatten, city/night bake, CLI
-5. [ ] Then, as needed: `cockpit.js`, `vfx.js`, `vegetation.js`, `f16.js`, `tactical.js`, `hud.js`,
+5. [ ] Then, as needed (done: `vfx.js` → `sim/vfx/`, `vegetation.js` → `world/vegetation/`, `dem.js` → `world/dem/`): `cockpit.js`, `f16.js`, `tactical.js`, `hud.js`,
    `mcp_bridge.js`, `terrain_editor.js`, `bake_river_sdf.py`, `dem.js`, `settlements.js`
 
 ## Phase 2 — Visual realism (each item: before/after shots from views_baseline + new views)
