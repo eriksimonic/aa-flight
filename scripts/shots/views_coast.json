@@ -1,0 +1,8 @@
+[
+  { "name": "coast_trieste_low", "place": "trieste", "x": 600, "agl": 120, "heading": 260, "pitch": -8 },
+  { "name": "coast_trieste_top", "place": "trieste", "agl": 900, "heading": 0, "pitch": -80 },
+  { "name": "coast_izola_low", "place": "izola", "z": -400, "agl": 80, "heading": 200, "pitch": -6 },
+  { "name": "coast_piran_top", "place": "piran", "agl": 700, "heading": 0, "pitch": -75 },
+  { "name": "coast_koper_oblique", "place": "koper", "z": -1500, "agl": 400, "heading": 240, "pitch": -18 },
+  { "name": "coast_trieste_low_17", "place": "trieste", "x": 600, "agl": 120, "heading": 260, "pitch": -8, "hour": 17.5 }
+]
