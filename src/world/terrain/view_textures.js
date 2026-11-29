@@ -6,7 +6,7 @@ import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_T
 import { buildUrbanNightLights, buildTownGlowSources } from './night_lights.js';
 
 // Sprite budget for the urban night-light Points cloud (one draw call).
-const NIGHT_LIGHT_BUDGET = 10000;
+const NIGHT_LIGHT_BUDGET = 30000;
 
 export class TerrainTextureMethods {
   /**

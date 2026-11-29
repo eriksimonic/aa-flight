@@ -100,6 +100,26 @@ export const DETAIL_SHEEN = /* glsl */`
       // glowing discs on lawns. Lights now come only from streets and windows.
     }
 
+    // A2) Lit street surfaces. From the air a town's light is mostly lit asphalt,
+    // pavements and lower facades under the lamps (street luminance is 20-100x
+    // moonlit fields), not the bulbs themselves. Inside built-up fabric every
+    // paved street glows sodium on the asphalt with a ~7 m spill past the kerb,
+    // brighter toward town centres (baked light energy). Continuous along the
+    // road, so it never aliases at distance; within ~1.7 km the 3D street
+    // ribbons (buildings.js lamp pools) cover the asphalt and only the spill
+    // shows. This carries the town brightness the sub-pixel lamp dots (C) lose.
+    if ( uHasRoadMap > 0.5 && roadWidthM > 1.5 && roadEdgeM < 10.0
+         && nightUrban > 0.12 && nightGlow > 0.08 ) {
+      // Gate on built-up fabric x baked light energy: high only in real village
+      // and town cores, so roads through scattered hillside houses and between
+      // villages stay dark (the blurred fabric map alone lit far too much).
+      float litCore = nightUrban * nightGlow;
+      float litGate = smoothstep( 0.05, 0.22, litCore ) * ( 1.0 - terrWaterW );
+      float litSpill = exp( -max( roadEdgeM, 0.0 ) / 5.0 );
+      float litAmp = 0.035 + 0.17 * smoothstep( 0.15, 0.6, litCore );
+      nightEmis += vec3( 1.0, 0.56, 0.20 ) * ( litSpill * litGate * litAmp );
+    }
+
     // C) Razor-sharp sodium streetlamps strictly on the baked street network.
     // One jittered lamp per 36 m of tangent on each asphalt edge (|sdf| < 1.4
     // m), only where built-up fabric exists (cityUrban > 0.06). The dot is a
