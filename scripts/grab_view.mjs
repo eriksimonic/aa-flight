@@ -66,7 +66,20 @@ try {
     }
   }
   if (!tele) throw new Error('browser tab never connected (is the game open on the Vite dev URL?)');
-  const shot = await tool('capture_screenshot', { hud });
+  // get_telemetry can answer from the server's cache before the tab reconnects
+  // (the page's poll backoff grows while no server is up), so retry the capture.
+  let shot = null;
+  for (let i = 0; i < 120 && !shot; i++) {
+    try {
+      shot = await tool('capture_screenshot', { hud });
+    } catch (e) {
+      if (!/BRIDGE_OFFLINE|timed? ?out/i.test(e.message)) throw e;
+      if (i === 0) process.stderr.write('[grab] tab not polling yet, retrying for up to 2 min…\n');
+      await sleep(1000);
+    }
+  }
+  if (!shot) throw new Error('browser tab never connected (is the game open on the Vite dev URL?)');
+  tele = await tool('get_telemetry');
   const img = shot.content.find((c) => c.type === 'image');
   if (!img) throw new Error('no image in capture_screenshot result');
   writeFileSync(join(outDir, name + '.png'), Buffer.from(img.data, 'base64'));
