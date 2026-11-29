@@ -10,7 +10,9 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { McpBridge, attachMcpBridge, buildTelemetry } from '../src/core/mcp_bridge.js';
+import * as THREE from 'three';
+import { McpBridge, attachMcpBridge, buildTelemetry, viewOf } from '../src/core/mcp_bridge.js';
+import { FreeCamController } from '../src/aircraft/weapon_cam.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = path.join(ROOT, 'mcp', 'server.mjs');
@@ -450,6 +452,60 @@ function makeApp(overrides = {}) {
 
   const idle = await camBridge.execute('wait_for_idle', {});
   ok(idle.idle === true && idle.frames === 0, 'wait_for_idle resolves idle in Node', JSON.stringify(idle));
+}
+
+{
+  // ------------------------------------------------------- telemetry.view (camera pose)
+  const cam = new THREE.PerspectiveCamera(75, 16 / 9, 1, 100000);
+  cam.position.set(100.04, 450.26, -2000);
+  // heading 90 (east) => yaw = -90 deg; pitch -0.3 rad (≈ -17.19 deg)
+  cam.quaternion.setFromEuler(new THREE.Euler(-0.3, -Math.PI / 2, 0, 'YXZ'));
+  const app = makeApp({ camera: cam, freeCam: { active: true, fov: 75 } });
+  const v = buildTelemetry(app, {}).view;
+  ok(v && v.x === 100 && v.y === 450.3 && v.z === -2000, 'telemetry.view position rounded to 0.1 m', JSON.stringify(v));
+  ok(v && Math.abs(v.heading - 90) < 0.05, 'telemetry.view heading 90 (east) from quaternion', String(v && v.heading));
+  ok(v && Math.abs(v.pitch - (-17.2)) < 0.05, 'telemetry.view pitch in degrees (negative = down)', String(v && v.pitch));
+  ok(v && v.fov === 75 && v.freeCam === true, 'telemetry.view carries fov and freeCam flag', JSON.stringify(v));
+
+  const northCam = new THREE.PerspectiveCamera(60, 1, 1, 1000);
+  const northV = buildTelemetry(makeApp({ camera: northCam }), {}).view;
+  ok(northV && northV.heading === 0 && northV.pitch === 0 && northV.freeCam === false,
+    'identity camera reads heading 0 / pitch 0 / freeCam false', JSON.stringify(northV));
+
+  ok(buildTelemetry(makeApp(), {}).view === undefined, 'telemetry omits view when app has no camera');
+  const junkCam = { position: { x: 1, y: 2, z: 3 }, quaternion: { x: NaN, y: 0, z: 0, w: 1 } };
+  ok(buildTelemetry(makeApp({ camera: junkCam }), {}).view === undefined, 'telemetry omits view for non-finite quaternion');
+
+  // Round trip: set_camera -> render camera (via the real free-cam update) -> get_telemetry.view
+  const rtCam = new THREE.PerspectiveCamera(60, 1, 1, 100000);
+  const freeCam = new FreeCamController();
+  const rtApp = makeApp({
+    camera: rtCam,
+    freeCam,
+    world: { heightAt: () => 100 },
+    ui: { showFreeCamBar() {}, toast() {} },
+    hud: { setVisible() {} },
+    toggleFreeCam() { freeCam.active = !freeCam.active; },
+  });
+  const rtBridge = new McpBridge(rtApp, { autoConnect: false, telemetryMs: 0 });
+  const set = await rtBridge.execute('set_camera', { x: 500, z: -800, agl: 200, heading: 250, pitch: -35, fov: 70 });
+  ok(set.ok === true, 'round trip: set_camera accepted');
+  freeCam.update(1 / 60, rtCam, {}, null);
+  const rt = (await rtBridge.execute('get_telemetry')).view;
+  ok(rt && Math.abs(rt.heading - 250) <= 0.5, 'round trip: heading matches set_camera (±0.5°)', String(rt && rt.heading));
+  ok(rt && Math.abs(rt.pitch - (-35)) <= 0.5, 'round trip: pitch matches set_camera (±0.5°)', String(rt && rt.pitch));
+  ok(rt && rt.x === 500 && rt.y === 300 && rt.z === -800, 'round trip: position matches set_camera',
+    JSON.stringify(rt));
+  ok(rt && rt.fov === 70 && rt.freeCam === true, 'round trip: fov and freeCam reported', JSON.stringify(rt));
+
+  const wrap = new FreeCamController();
+  wrap.active = true;
+  wrap.teleport(0, 0, 0, -Math.PI / 2 - 0.01, -0.1); // heading ≈ 90.6 deg
+  const wrapCam = new THREE.PerspectiveCamera(60, 1, 1, 1000);
+  wrap.update(1 / 60, wrapCam, {}, null);
+  const wv = viewOf(makeApp({ camera: wrapCam, freeCam: wrap }));
+  ok(wv && wv.heading >= 0 && wv.heading < 360 && Math.abs(wv.heading - 90.6) < 0.2,
+    'heading normalised into [0,360)', String(wv && wv.heading));
 }
 
 {

@@ -27,7 +27,8 @@ const CLIENT_GRACE_MS = 5000;
 
 const TELEMETRY_NOTE =
   'kts, mach, altFt, aglFt, heading, pitch, roll, throttle, afterburner, g, aoa, ' +
-  'fuelLb, windDir, windKts, mode, mission, targets, rwrContacts, ammo, fps';
+  'fuelLb, windDir, windKts, mode, mission, targets, rwrContacts, ammo, fps, ' +
+  'view (render camera x/y/z, heading, pitch, fov, freeCam — same convention as set_camera)';
 
 // ---------------------------------------------------------------------------
 // Errors

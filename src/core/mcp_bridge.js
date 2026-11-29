@@ -320,10 +320,52 @@ function ammoSummary(app) {
 }
 
 /**
+ * Render-camera pose in the same convention set_camera accepts:
+ * heading = -yaw (0 = north / -Z, 90 = east / +X), pitch = radians→degrees
+ * (negative looks down). Derived from the camera quaternion's forward vector
+ * so it stays correct for any camera (free cam, cockpit, photo mode).
+ * Returns null when the camera is missing or its quaternion is unusable.
+ */
+export function viewOf(app) {
+  const cam = app && app.camera;
+  const pos = cam ? readVec(cam.position) : null;
+  const q = cam && cam.quaternion;
+  if (!pos || !q) return null;
+  const qx = finite(q.x, null);
+  const qy = finite(q.y, null);
+  const qz = finite(q.z, null);
+  const qw = finite(q.w, null);
+  if (qx === null || qy === null || qz === null || qw === null) return null;
+  const len = Math.hypot(qx, qy, qz, qw);
+  if (!(len > 0)) return null;
+  const x = qx / len;
+  const y = qy / len;
+  const z = qz / len;
+  const w = qw / len;
+  // Forward = rotate (0, 0, -1) by the quaternion.
+  const fx = -2 * (x * z + w * y);
+  const fy = -2 * (y * z - w * x);
+  const fz = -(1 - 2 * (x * x + y * y));
+  const yaw = Math.atan2(-fx, -fz);
+  const pitch = Math.asin(clamp(fy, -1, 1));
+  const fov = finite(cam.fov, null);
+  return {
+    x: round(pos.x, 1),
+    y: round(pos.y, 1),
+    z: round(pos.z, 1),
+    heading: round(norm360(-yaw * RAD), 1),
+    pitch: round(pitch * RAD, 1),
+    fov: fov === null ? null : round(fov, 1),
+    freeCam: !!(app.freeCam && app.freeCam.active),
+  };
+}
+
+/**
  * Build the JSON telemetry snapshot exchanged with the MCP server.
  * Every value is finite and JSON-safe; THREE objects never leak through.
  */
 export function buildTelemetry(app, state = {}, extra = {}) {
+  const view = viewOf(app);
   const aircraft = app && app.aircraft ? app.aircraft : null;
   const flight = aircraft && aircraft.flight ? aircraft.flight : null;
   const pos = positionOf(flight);
@@ -374,6 +416,7 @@ export function buildTelemetry(app, state = {}, extra = {}) {
     weather: (app && app.weather && app.weather.presetName) || null,
     night: round(numberOr(raw.night, numberOr(app && app.sky && app.sky.night, 0)), 2),
     position: { x: round(pos.x, 1), y: round(pos.y, 1), z: round(pos.z, 1) },
+    ...(view ? { view } : {}),
     ...extra,
   };
 }

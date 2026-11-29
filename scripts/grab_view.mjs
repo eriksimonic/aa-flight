@@ -6,6 +6,8 @@
 // Starts mcp/server.mjs (stdio JSON-RPC + 127.0.0.1:5179 bridge), waits for the
 // open dev tab's mcp_bridge to connect, then saves <name>.png and <name>.json
 // (get_telemetry + camera pose read back from the page). Does not move the camera.
+// Prints the pose as a ready-to-paste scripts/shot.mjs view JSON line (also stored
+// as "view" in the .json); the telemetry `view` field supplies it.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -53,6 +55,25 @@ async function tool(name, args = {}) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Turn a telemetry snapshot's `view` pose (same convention as set_camera) into a
+// shot.mjs view entry. Returns null when the snapshot carries no camera pose.
+function shotViewFrom(name, telemetryText) {
+  let tel;
+  try {
+    tel = JSON.parse(telemetryText);
+  } catch {
+    return null;
+  }
+  const pose = tel && tel.view;
+  if (!pose || typeof pose !== 'object') return null;
+  const view = { name, x: pose.x, z: pose.z, y: pose.y, heading: pose.heading, pitch: pose.pitch };
+  if (typeof pose.fov === 'number') view.fov = pose.fov;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(tel.clock ?? ''));
+  if (m) view.hour = Math.round((Number(m[1]) + Number(m[2]) / 60) * 100) / 100;
+  if (typeof tel.weather === 'string' && tel.weather) view.weather = tel.weather;
+  return view;
+}
+
 try {
   await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'grab_view', version: '1' } });
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
@@ -84,8 +105,12 @@ try {
   if (!img) throw new Error('no image in capture_screenshot result');
   writeFileSync(join(outDir, name + '.png'), Buffer.from(img.data, 'base64'));
   const text = (r) => r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
-  writeFileSync(join(outDir, name + '.json'), JSON.stringify({ telemetry: text(tele), screenshot: text(shot) }, null, 2));
+  const telemetryText = text(tele);
+  const view = shotViewFrom(name, telemetryText);
+  writeFileSync(join(outDir, name + '.json'), JSON.stringify({ telemetry: telemetryText, screenshot: text(shot), view }, null, 2));
   process.stdout.write(join(outDir, name + '.png') + '\n');
+  if (view) process.stdout.write(JSON.stringify(view) + '\n');
+  else process.stderr.write('[grab] telemetry has no view pose (no render camera), so no shot.mjs view line\n');
 } finally {
   srv.kill();
 }
