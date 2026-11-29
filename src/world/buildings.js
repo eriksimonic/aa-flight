@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { BuildingDamageMethods } from './buildings/damage.js';
 import { BuildingStreamingMethods } from './buildings/streaming.js';
 import { BuildingRebuildMethods } from './buildings/rebuild.js';
-import { applyMixin } from './terrain/mixin.js';
+import { applyMixin } from '../core/mixin.js';
 
 export { SHADOW_NEAR_R } from './buildings/constants.js';
 export { buildStreetRibbonData } from './buildings/street_ribbons.js';

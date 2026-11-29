@@ -5,7 +5,7 @@ import { PALETTES } from './terrain/palettes.js';
 import { ORTHO_META_URL, WATER_META_URL, LAND_META_URL, LANDUSE_META_URL, neutralOrthoTexture, neutralEditColorTexture, neutralSeaTexture, neutralRiverTexture, neutralRoadTexture, neutralCityTexture, neutralLanduseTexture } from './terrain/textures.js';
 import { WaterSurface } from './terrain/water_surface.js';
 import { createDetailUniforms, createDetailMaterial } from './terrain/detail_material.js';
-import { applyMixin } from './terrain/mixin.js';
+import { applyMixin } from '../core/mixin.js';
 import { TerrainTextureMethods } from './terrain/view_textures.js';
 import { TerrainTileMethods } from './terrain/view_tiles.js';
 export { buildUrbanNightLights } from './terrain/night_lights.js';
