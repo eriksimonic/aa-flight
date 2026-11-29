@@ -1,0 +1,250 @@
+"""Bake the streamed HD ortho tile set: Grado -> Ljubljana -> Alps -> Rijeka.
+
+One HD imagery tier over the whole flying area, cut into 8 km tiles that
+TerrainView streams into a texture array around the camera
+(src/world/terrain/ortho_tiles.js). Replaces the single 40 x 30 km Vipava HD
+JPEG and the Grado patch as the runtime HD tier.
+
+Grid (world metres, +X east, +Z south, same projection as every Vipava bake):
+    x  -50000 .. +62000   14 columns   (Grado lagoon 13.24 E .. east of Ljubljana 14.75 E)
+    z  -70000 .. +66000   17 rows      (Kranjska Gora / Kamnik Alps 46.52 N .. Rijeka 45.29 N)
+    8000 m per tile, 1024 x 1024 px = 960 px interior (8.33 m/px) + 32 px gutter
+    on every side copied from the neighbouring ground, so bilinear + mip
+    filtering never sees a tile edge (mips 0..5 stay seamless).
+
+Texel centre i of a tile (col, row) lies at
+    x = X0 + col*TILE_M - GUTTER_M + (i + 0.5) * PX_M
+with PX_M = TILE_M / 960 and GUTTER_M = 32 * PX_M; the shader maps
+    uv = (32 + local * 960) / 1024,  local = fract((x - X0) / TILE_M).
+
+Source: Esri World Imagery z15 (~3.3 m/px), the provider of every other ortho
+tier. Tiles are cached in theaters/.bake_cache/esri_world_imagery/ (shared
+with bake_grado_ortho history), raw baked tiles in
+theaters/.bake_cache/ortho_tiles_raw/, so a colour-retune rerun is offline.
+
+Colour: each raw tile is pulled onto the LOW-FREQUENCY colour of what the
+renderer shows today (macro <- regional <- Vipava HD tiers, composited with
+their own runtime edge blends; all three are Sentinel-2 harmonized). One
+global gain map (62.5 m cells, ~750 m blur, clamped) is built over the whole
+grid, so neighbouring tiles share it and no tile-to-tile tone step appears.
+
+Run:
+    python3 scripts/bake_ortho_tiles.py            # download + bake + colour
+    python3 scripts/bake_ortho_tiles.py --colour   # re-colour from the raw cache
+"""
+
+import json
+import math
+import os
+import sys
+import time
+from array import array
+from concurrent.futures import ThreadPoolExecutor
+
+from PIL import Image, ImageChops, ImageFilter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bake_vipava_ortho as bvo  # noqa: E402  (shared projection + resampler)
+
+X0, Z0 = -50000.0, -70000.0
+TILE_M = 8000.0
+COLS, ROWS = 14, 17
+TILE_PX = 1024
+GUTTER_PX = 32
+INNER_PX = TILE_PX - 2 * GUTTER_PX
+PX_M = TILE_M / INNER_PX
+GUTTER_M = GUTTER_PX * PX_M
+ZOOM = 15
+QUALITY = 84
+BLEND_M = 1500.0
+
+RAW_DIR = os.path.join("theaters", ".bake_cache", "ortho_tiles_raw")
+OUT_DIR = os.path.join("public", "media", "ortho_tiles")
+META_PATH = os.path.join("public", "media", "vipava_ortho_tiles.json")
+ORTHO_META = os.path.join("public", "media", "vipava_ortho_meta.json")
+
+CELL_PX = 128                       # gain-map cells per tile (62.5 m)
+BLUR_RADIUS = 12                    # cells (~750 m): tone only
+GAIN_MIN, GAIN_MAX = 0.60, 1.40
+
+
+# bvo.EsriMosaic reads/writes theaters/.bake_cache/esri_world_imagery/ itself
+# (scripts/bake_cache.py), so repeated bakes are offline.
+CachedEsriMosaic = bvo.EsriMosaic
+
+
+def tile_extent(col, row):
+    """Corner-aligned extents of the outer texel centres (bake_tier convention)."""
+    x_lo = X0 + col * TILE_M - GUTTER_M + 0.5 * PX_M
+    z_lo = Z0 + row * TILE_M - GUTTER_M + 0.5 * PX_M
+    span = (TILE_PX - 1) * PX_M
+    return x_lo, x_lo + span, z_lo, z_lo + span
+
+
+def raw_path(col, row):
+    return os.path.join(RAW_DIR, f"{col}_{row}.png")
+
+
+def bake_raw(col, row):
+    path = raw_path(col, row)
+    if os.path.exists(path):
+        return
+    x0, x1, z0, z1 = tile_extent(col, row)
+    mosaic = CachedEsriMosaic(ZOOM, x0, x1, z0, z1, label=f"{col},{row}")
+    img = bvo.bake_tier(mosaic, x0, x1, z0, z1, TILE_PX, TILE_PX, label=f"{col},{row}")
+    os.makedirs(RAW_DIR, exist_ok=True)
+    img.save(path + ".part.png")
+    os.replace(path + ".part.png", path)
+
+
+# ---------------------------------------------------------------------------
+# Global colour reference = today's displayed ortho (macro <- regional <- HD)
+# ---------------------------------------------------------------------------
+
+def tier_sample_grid(meta_tier, path, width, height):
+    """Resample a tier image onto the global cell grid (EXTENT, black outside)."""
+    img = Image.open(path).convert("RGB")
+    sx = img.width / (meta_tier["xMax"] - meta_tier["xMin"])
+    sz = img.height / (meta_tier["zMax"] - meta_tier["zMin"])
+    gx0, gz0 = X0, Z0
+    gx1, gz1 = X0 + COLS * TILE_M, Z0 + ROWS * TILE_M
+    box = ((gx0 - meta_tier["xMin"]) * sx, (gz0 - meta_tier["zMin"]) * sz,
+           (gx1 - meta_tier["xMin"]) * sx, (gz1 - meta_tier["zMin"]) * sz)
+    return img.transform((width, height), Image.Transform.EXTENT, box,
+                         Image.Resampling.BILINEAR)
+
+
+def tier_weight_mask(t, width, height):
+    """Runtime orthoWeight() of a tier on the global cell grid, as an L mask."""
+    out = bytearray(width * height)
+    blend = max(1.0, float(t.get("blendM", 1.0)))
+    cell = TILE_M / CELL_PX
+    for j in range(height):
+        z = Z0 + (j + 0.5) * cell
+        dz = min(z - t["zMin"], t["zMax"] - z)
+        for i in range(width):
+            x = X0 + (i + 0.5) * cell
+            e = min(x - t["xMin"], t["xMax"] - x, dz)
+            if e <= 0.0:
+                continue
+            s = min(1.0, e / blend)
+            out[j * width + i] = int(round(s * s * (3.0 - 2.0 * s) * 255.0))
+    return Image.frombytes("L", (width, height), bytes(out))
+
+
+def build_reference(width, height):
+    meta = json.load(open(ORTHO_META))
+    ref = Image.new("RGB", (width, height), (0, 0, 0))
+    for key, fname in (("macro", "vipava_ortho_macro.jpg"),
+                       ("regional", "vipava_ortho.jpg"),
+                       ("hd", "vipava_ortho_hd.jpg")):
+        t = meta[key]
+        layer = tier_sample_grid(t, os.path.join("public", "media", fname), width, height)
+        ref = Image.composite(layer, ref, tier_weight_mask(t, width, height))
+        print(f"[ref] composited {key}")
+    return ref
+
+
+def build_gain(raw_small, ref):
+    w, h = raw_small.size
+    a = raw_small.filter(ImageFilter.GaussianBlur(BLUR_RADIUS)).tobytes()
+    b = ref.filter(ImageFilter.GaussianBlur(BLUR_RADIUS)).tobytes()
+    n = w * h
+    base = [array("B", bytes(n)) for _ in range(3)]
+    extra = [array("B", bytes(n)) for _ in range(3)]
+    gsum = [0.0, 0.0, 0.0]
+    for i in range(n):
+        j = i * 3
+        for c in range(3):
+            g = (b[j + c] + 2.0) / (a[j + c] + 2.0)
+            g = GAIN_MIN if g < GAIN_MIN else (GAIN_MAX if g > GAIN_MAX else g)
+            gsum[c] += g
+            base[c][i] = int(round(min(1.0, g) * 255.0))
+            extra[c][i] = int(round(max(0.0, g - 1.0) * 255.0))
+    print("[gain] mean R/G/B = " + " / ".join(f"{s / n:.3f}" for s in gsum))
+    return ([Image.frombytes("L", (w, h), bytes(p)) for p in base],
+            [Image.frombytes("L", (w, h), bytes(p)) for p in extra])
+
+
+def apply_gain(img, col, row, base, extra):
+    # Gain-map pixel box covering this tile's outer texel extent (incl. gutter).
+    x0, x1, z0, z1 = tile_extent(col, row)
+    cell = TILE_M / CELL_PX
+    half = 0.5 * PX_M
+    box = ((x0 - half - X0) / cell, (z0 - half - Z0) / cell,
+           (x1 + half - X0) / cell, (z1 + half - Z0) / cell)
+    out = []
+    for c, ch in enumerate(img.split()):
+        gb = base[c].transform(img.size, Image.Transform.EXTENT, box, Image.Resampling.BILINEAR)
+        ge = extra[c].transform(img.size, Image.Transform.EXTENT, box, Image.Resampling.BILINEAR)
+        out.append(ImageChops.add(ImageChops.multiply(ch, gb), ImageChops.multiply(ch, ge)))
+    return Image.merge("RGB", out)
+
+
+def main():
+    colour_only = "--colour" in sys.argv
+    tiles = [(c, r) for r in range(ROWS) for c in range(COLS)]
+    t0 = time.time()
+    if not colour_only:
+        # Tiles in parallel; each mosaic fetches with its own 8 workers, so keep
+        # the outer pool small to stay polite to the tile server.
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            for i, _ in enumerate(ex.map(lambda cr: bake_raw(*cr), tiles)):
+                if i % 10 == 0:
+                    print(f"[raw] {i + 1}/{len(tiles)} tiles  {time.time() - t0:.0f}s", flush=True)
+    missing = [cr for cr in tiles if not os.path.exists(raw_path(*cr))]
+    if missing:
+        raise SystemExit(f"missing raw tiles: {missing[:5]} ...")
+
+    W, H = COLS * CELL_PX, ROWS * CELL_PX
+    raw_small = Image.new("RGB", (W, H))
+    g0 = GUTTER_PX
+    for c, r in tiles:
+        img = Image.open(raw_path(c, r)).convert("RGB")
+        inner = img.crop((g0, g0, g0 + INNER_PX, g0 + INNER_PX))
+        raw_small.paste(inner.resize((CELL_PX, CELL_PX), Image.Resampling.BOX),
+                        (c * CELL_PX, r * CELL_PX))
+    ref = build_reference(W, H)
+    base, extra = build_gain(raw_small, ref)
+    os.makedirs(os.path.join(".temp", "ortho_tiles"), exist_ok=True)
+    raw_small.save(os.path.join(".temp", "ortho_tiles", "raw_small.jpg"), quality=85)
+    ref.save(os.path.join(".temp", "ortho_tiles", "ref_small.jpg"), quality=85)
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    total = 0
+    after_small = Image.new("RGB", (W, H))
+    for c, r in tiles:
+        img = apply_gain(Image.open(raw_path(c, r)).convert("RGB"), c, r, base, extra)
+        out = os.path.join(OUT_DIR, f"{c}_{r}.jpg")
+        img.save(out, format="JPEG", quality=QUALITY, optimize=True)
+        total += os.path.getsize(out)
+        inner = img.crop((g0, g0, g0 + INNER_PX, g0 + INNER_PX))
+        after_small.paste(inner.resize((CELL_PX, CELL_PX), Image.Resampling.BOX),
+                          (c * CELL_PX, r * CELL_PX))
+    after_small.save(os.path.join(".temp", "ortho_tiles", "after_small.jpg"), quality=85)
+
+    def lf(a, b):
+        d = ImageChops.difference(a.filter(ImageFilter.GaussianBlur(4)),
+                                  b.filter(ImageFilter.GaussianBlur(4)))
+        return sum(d.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))) / 3.0
+    print(f"[colour] low-freq diff vs displayed tiers: {lf(raw_small, ref):.1f} -> "
+          f"{lf(after_small, ref):.1f}")
+
+    meta = {
+        "version": 1,
+        "name": "Grado - Ljubljana - Alps - Rijeka",
+        "urlPattern": "./media/ortho_tiles/{c}_{r}.jpg",
+        "x0": X0, "z0": Z0, "tileM": TILE_M, "cols": COLS, "rows": ROWS,
+        "tilePx": TILE_PX, "gutterPx": GUTTER_PX, "blendM": BLEND_M,
+        "source": "Esri World Imagery z15, colour-matched to the harmonized Vipava tiers",
+        "bytes": total,
+    }
+    with open(META_PATH, "w") as f:
+        json.dump(meta, f, indent=2)
+        f.write("\n")
+    print(f"wrote {len(tiles)} tiles, {total / 1e6:.1f} MB -> {OUT_DIR}; {META_PATH}")
+    print(f"done in {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,7 @@
 // Terrain detail material: the stock Lambert material with the shared detail
 // uniforms layered on top through onBeforeCompile. Split out of terrainview.js.
 import * as THREE from 'three';
+import { createOrthoTileUniforms } from './ortho_tiles.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, neutralLakeTexture, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_ALBEDO, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
 
@@ -31,7 +32,7 @@ export function createDetailUniforms(view) {
     uTerrTime: { value: 0 },
     uTerrSkyColor: { value: new THREE.Color(0x8fb4c8) },
     // Satellite ortho tiers: neutral 1x1 fallbacks, disabled until vipava.
-    uOrthoHD: { value: view._neutralOrtho },
+    ...createOrthoTileUniforms(view._neutralOrthoArray),
     uOrthoReg: { value: view._neutralOrtho },
     uOrthoMacro: { value: view._neutralOrtho },
     uOrthoHDBounds: { value: orthoBoundsVec4(ORTHO_TIERS.hd) },

@@ -133,6 +133,12 @@ export const ALBEDO_BASE = /* glsl */`
   vec3 oMacro = vec3( 0.0 );
   vec3 oReg = vec3( 0.0 );
   vec3 oHD = vec3( 0.0 );
+  float oHDLayer = 0.0;
+  // Explicit tile-uv gradients from the continuous world position: the tile
+  // uv jumps at every tile edge, so implicit derivatives would pick the
+  // smallest mip in a 1-px line there. Computed in uniform control flow.
+  vec2 oHDdx = dFdx( terrP ) * ( uOrthoTileTex.y / uOrthoTileGrid.z );
+  vec2 oHDdy = dFdy( terrP ) * ( uOrthoTileTex.y / uOrthoTileGrid.z );
   float satW = 0.0;
   if ( uOrthoFlags.w > 0.5 ) {
     if ( uOrthoFlags.z > 0.5 ) {
@@ -144,7 +150,19 @@ export const ALBEDO_BASE = /* glsl */`
       satW = max( satW, oReg.z );
     }
     if ( uOrthoFlags.x > 0.5 ) {
-      oHD = orthoWeight( terrP, uOrthoHDBounds, uOrthoBlend.x );
+      // Streamed HD tiles: grid-edge blend x resident-window blend x the
+      // tile's own fade-in, zero unless the layer really holds this tile.
+      vec2 tC = ( terrP - uOrthoTileGrid.xy ) / uOrthoTileGrid.z;
+      vec2 tI = floor( tC );
+      vec2 tL = mod( tI, uOrthoTileGrid.w );
+      int tLayer = int( tL.x + uOrthoTileGrid.w * tL.y + 0.5 );
+      float tId = tI.x + tI.y * uOrthoTileTex.w;
+      float tOk = abs( uOrthoTileId[ tLayer ] - tId ) < 0.5 ? uOrthoTileFade[ tLayer ] : 0.0;
+      vec2 tWin = min( terrP - uOrthoTileWin.xy, uOrthoTileWin.zw - terrP );
+      float tWinW = smoothstep( 0.0, 2000.0, min( tWin.x, tWin.y ) );
+      float tBoxW = orthoWeight( terrP, uOrthoHDBounds, uOrthoBlend.x ).z;
+      oHD = vec3( tC - tI, tBoxW * tWinW * tOk );
+      oHDLayer = float( tLayer );
       satW = max( satW, oHD.z );
     }
   }

@@ -34,11 +34,15 @@ import io
 import json
 import math
 import os
+import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bake_cache import cache_path, cached_get  # noqa: E402  download-once disk cache
 
 # Center: Ajdovscina Airfield (LJAJ), Vipava Valley, Slovenia
 LAT0 = 45.8878
@@ -138,23 +142,13 @@ class EsriMosaic:
     def _fetch(self, coord):
         tx, ty = coord
         url = TILE_URL.format(z=self.zoom, y=ty, x=tx)
-        last_err = None
-        for attempt in range(RETRIES):
-            try:
-                req = urllib.request.Request(
-                    url, headers={"User-Agent": UA, "Accept": "image/jpeg,image/*"})
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    body = resp.read()
-                if not body:
-                    raise ValueError("empty response body")
-                img = Image.open(io.BytesIO(body)).convert("RGB")
-                if img.size != (TILE_SIZE, TILE_SIZE):
-                    raise ValueError(f"tile {coord} is {img.size}, expected 256x256")
-                return coord, img
-            except Exception as err:  # noqa: BLE001 - retry any transport failure
-                last_err = err
-                time.sleep(0.4 * (attempt + 1))
-        raise RuntimeError(f"failed to fetch {url}: {last_err}")
+        body = cached_get(url, cache_path("esri_world_imagery", self.zoom, ty, f"{tx}.jpg"),
+                          user_agent=UA, accept="image/jpeg,image/*", retries=RETRIES + 2,
+                          validate=lambda b: Image.open(io.BytesIO(b)).verify())
+        img = Image.open(io.BytesIO(body)).convert("RGB")
+        if img.size != (TILE_SIZE, TILE_SIZE):
+            img = img.resize((TILE_SIZE, TILE_SIZE))
+        return coord, img
 
     # -- coordinate helpers --------------------------------------------------
     def lon_to_px(self, lon):

@@ -707,6 +707,38 @@ bake.
 
 ---
 
+## 13b. Streamed HD ortho tiles: Grado - Ljubljana - Alps - Rijeka (2026-11-29)
+
+**Decision:** the HD imagery tier is a grid of 8 km tiles streamed around the
+camera, replacing the single 40 x 30 km `vipava_ortho_hd.jpg` at runtime.
+
+- Grid x -50..+62 km, z -70..+66 km (14 x 17 = 238 tiles, ~69 MB):
+  Grado lagoon to east of Ljubljana, Kranjska Gora / Kamnik Alps to Rijeka.
+- Tile = 1024 px: 960 px interior (8.33 m/px) + 32 px gutter on every side, so
+  bilinear and mips 0..5 never see a tile edge. Source Esri World Imagery z15,
+  cached in `theaters/.bake_cache/esri_world_imagery/`.
+- Colour: one global gain map (62.5 m cells, ~750 m blur, clamp 0.6..1.4)
+  pulls every tile onto what the renderer showed before (macro <- regional <-
+  old HD, all Sentinel-2 harmonized), so tiles never step against each other
+  or against the regional/macro tiers beyond the grid.
+- Runtime (`src/world/terrain/ortho_tiles.js`): one `DataArrayTexture`, N x N
+  resident window (desktop 5 = +-16..24 km, phones 3). Tile (tx, tz) lives in
+  layer `mod(tx,N) + N*mod(tz,N)`, so no indirection texture; the shader checks
+  `uOrthoTileId[layer]` and fades tiles in. One sampler unit, same as the old HD
+  tier (the terrain shader has none to spare). Sampled with `textureGrad` from
+  world-space derivatives, since the tile uv jumps at tile edges.
+- `vipava_ortho_hd.jpg` stays on disk: offline bakes (lake colours) read it.
+- Shoreline stone/surf/beach band (ortho.glsl.js 3c-bis) is gated to +-25..60 m
+  of the OSM coast SDF: height alone painted Grado's 0..1 m lagoon salt marsh
+  as white shingle.
+
+Known gaps: north of z -50 km and east/south of the 100 km box the DEM is the
+490 m macro tier (Alps, Rijeka coast mismatch the photo); land-use, roads and
+rivers stay at the old extents. Residual Esri survey edges are softened, not
+removed.
+
+Rebake: `python3 scripts/bake_ortho_tiles.py` (`--colour` re-colours offline).
+
 ## 14. Tools & Commands Quick Reference
 
 All commands run from the repository root. `python3` is `/usr/bin/python3`

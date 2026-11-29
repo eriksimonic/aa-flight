@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { smoothstep } from './noise.js';
 import { PALETTES } from './terrain/palettes.js';
+import { neutralOrthoArrayTexture } from './terrain/ortho_tiles.js';
 import { ORTHO_META_URL, WATER_META_URL, LAND_META_URL, LANDUSE_META_URL, neutralOrthoTexture, neutralEditColorTexture, neutralSeaTexture, neutralRiverTexture, neutralCoastTexture, neutralRoadTexture, neutralCityTexture, neutralLanduseTexture } from './terrain/textures.js';
 import { createDetailUniforms, createDetailMaterial } from './terrain/detail_material.js';
 import { applyMixin } from '../core/mixin.js';
@@ -36,7 +37,12 @@ export class TerrainView {
     this._neutralLanduse = neutralLanduseTexture();
     this._orthoState = 'idle';   // idle | loading | ready | failed
     this._orthoMetaUrl = ORTHO_META_URL;
-    this._orthoBind = null;      // last bound { hd, regional, macro, meta }
+    this._orthoBind = null;      // last bound { tiles, regional, macro, meta }
+    // Streamed HD ortho tiles (ortho_tiles.js): resident window side in 8 km
+    // tiles. main.js sets it (desktop 5, phones 3); 0 keeps the HD tier off.
+    this.orthoTileWindow = 0;
+    this._orthoTiles = null;
+    this._neutralOrthoArray = neutralOrthoArrayTexture();
     this._waterState = 'idle';   // idle | loading | ready | failed
     this._waterMetaUrl = WATER_META_URL;
     this._waterBind = null;      // last bound { sea, hd, reg, meta }
@@ -107,6 +113,7 @@ export class TerrainView {
 
   update(dt, camera) {
     _cam.copy(camera.position);
+    if (this._orthoTiles && this.theater === 'vipava') this._orthoTiles.update(dt, _cam.x, _cam.z);
     this.detailUniforms.uTerrTime.value += dt;
     // Drives the single-surface sea waves, beach foam and river flow.
     this.detailUniforms.uTime.value += dt;

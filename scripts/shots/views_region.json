@@ -1,0 +1,9 @@
+[
+  { "name": "ljubljana_oblique", "x": 47975, "z": -14500, "agl": 900, "heading": 0, "pitch": -18 },
+  { "name": "bled_lake", "x": 17670, "z": -50500, "agl": 700, "heading": 0, "pitch": -20 },
+  { "name": "triglav_alps", "x": -3900, "z": -44000, "agl": 2600, "heading": 0, "pitch": -12 },
+  { "name": "rijeka_bay", "x": 43093, "z": 56500, "agl": 1200, "heading": 180, "pitch": -18 },
+  { "name": "grado_town_oblique", "x": -38170, "z": 20800, "agl": 400, "heading": 180, "pitch": -14 },
+  { "name": "vipava_ajdovscina", "x": 0, "z": 3000, "agl": 500, "heading": 0, "pitch": -15 },
+  { "name": "nova_gorica_top", "x": -18700, "z": -7500, "agl": 1500, "heading": 0, "pitch": -80 }
+]

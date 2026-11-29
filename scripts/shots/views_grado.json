@@ -1,0 +1,8 @@
+[
+  { "name": "grado_town_top", "x": -38170, "z": 23260, "agl": 1500, "heading": 0, "pitch": -80 },
+  { "name": "grado_town_oblique", "x": -38170, "z": 20800, "agl": 400, "heading": 180, "pitch": -14 },
+  { "name": "grado_lagoon_low", "x": -43000, "z": 21500, "agl": 150, "heading": 110, "pitch": -8 },
+  { "name": "aquileia_fields", "x": -40270, "z": 11800, "agl": 600, "heading": 180, "pitch": -25 },
+  { "name": "isonzo_mouth", "x": -24500, "z": 19190, "agl": 900, "heading": 270, "pitch": -30 },
+  { "name": "monfalcone_tier_seam", "x": -14000, "z": 9500, "agl": 3000, "heading": 260, "pitch": -22 }
+]

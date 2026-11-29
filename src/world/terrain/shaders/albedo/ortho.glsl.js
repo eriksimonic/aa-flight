@@ -30,8 +30,15 @@ export const ALBEDO_ORTHO = /* glsl */`  // 3c) Real satellite ortho-imagery dra
     if ( uOrthoFlags.y > 0.5 ) {
       satRgb = mix( satRgb, texture2D( uOrthoReg, clamp( oReg.xy + airShimmer * 0.85, 0.001, 0.999 ), distMipBias ).rgb, oReg.z );
     }
-    if ( uOrthoFlags.x > 0.5 ) {
-      satRgb = mix( satRgb, texture2D( uOrthoHD, clamp( oHD.xy + airShimmer * 0.55, 0.001, 0.999 ), distMipBias * 0.85 ).rgb, oHD.z );
+    if ( uOrthoFlags.x > 0.5 && oHD.z > 0.0 ) {
+      // Streamed HD tile: interior uv inside the 32 px gutter, explicit
+      // gradients (scaled by the air-blur bias) so tile edges never alias.
+      vec2 tUv = uOrthoTileTex.x
+               + clamp( oHD.xy + airShimmer * uOrthoTileTex.z, 0.0, 1.0 ) * uOrthoTileTex.y;
+      float tGradK = exp2( distMipBias * 0.85 );
+      satRgb = mix( satRgb,
+                    textureGrad( uOrthoTiles, vec3( tUv, oHDLayer ), oHDdx * tGradK, oHDdy * tGradK ).rgb,
+                    oHD.z );
     }
 
     // Baked imagery already carries its own shadow; Three.js Lambert adds sun
@@ -73,6 +80,21 @@ export const ALBEDO_ORTHO = /* glsl */`  // 3c) Real satellite ortho-imagery dra
     float shoreH = vTerrWorld.y + shoreNoise * 0.45;
     float shoreFade = 1.0 - smoothstep( 18000.0, 32000.0, terrDist );
 
+    // Height alone cannot find the shore around Grado: the lagoon salt marsh,
+    // barene and reclaimed polders all sit at 0..1 m, and the band below
+    // painted the whole lagoon as white shingle over the photo. Inside the
+    // baked OSM coast SDF box the stones / surf / beach stay within ~25 m of
+    // the real coastline (fading out by 60 m); elsewhere the height test rules.
+    float shoreCoast = 1.0;
+    if ( uHasCoast > 0.5 ) {
+      vec2 scUv = ( terrP - uCoastBounds.xy ) * uCoastBounds.zw;
+      vec4 scTex = texture2D( uCoastSdf, clamp( scUv, 0.0, 1.0 ) );
+      float scD = ( ( scTex.r * 255.0 * 256.0 + scTex.g * 255.0 ) / 65535.0 ) * 2.0 * uCoastRangeM - uCoastRangeM;
+      float scEdge = min( min( scUv.x, 1.0 - scUv.x ), min( scUv.y, 1.0 - scUv.y ) );
+      float scIn = step( 0.0, scEdge ) * smoothstep( 0.0, 0.03, scEdge );
+      shoreCoast = mix( 1.0, 1.0 - smoothstep( 25.0, 60.0, abs( scD ) ), scIn );
+    }
+
     // Wet submerged rock feather: melt the seaward rock from -0.70 m through
     // +0.10 m smoothly into Adriatic shallow teal, so there is no colour jump
     // and no hard straight intersection where the terrain meets the sea plane.
@@ -87,7 +109,7 @@ export const ALBEDO_ORTHO = /* glsl */`  // 3c) Real satellite ortho-imagery dra
     // The strong boulder/cobble relief belongs at the waterline: fade it out by
     // +1.15 m so Monfalcone's reclaimed farmland above +0.8 m stays clean
     // green/ortho while the actual 0..1.1 m shore reads richly stony and rugged.
-    float stoneW = shoreStoneMask * shoreFade
+    float stoneW = shoreStoneMask * shoreFade * shoreCoast
                  * ( 1.0 - smoothstep( 0.60, 1.15, shoreH ) )
                  * ( 1.0 - 0.45 * smoothstep( 0.55, 1.15, terrSlope ) );
     float stoneSpeck = clamp( 0.5 + d2 * 1.45 + d6 * 0.95 + ( n6.x - 0.5 ) * 0.60,
@@ -115,7 +137,7 @@ export const ALBEDO_ORTHO = /* glsl */`  // 3c) Real satellite ortho-imagery dra
     float surfBreak = smoothstep( 0.18, 0.70,
                                  n2.x * 0.30 + n6.x * 0.45 + n28.x * 0.25 );
     terrAlb = mix( terrAlb, vec3( 0.46, 0.46, 0.42 ),
-                   surfBand * surfBreak * shoreFade * 0.38 );
+                   surfBand * surfBreak * shoreFade * shoreCoast * 0.38 );
 
     // Damp sand -> dry pale shingle, only on gentle shores: the steep Duino
     // limestone cliffs keep their rock while Grado's flats get real beach.
@@ -124,7 +146,8 @@ export const ALBEDO_ORTHO = /* glsl */`  // 3c) Real satellite ortho-imagery dra
     float beachMask = smoothstep( -0.12, 0.22, shoreH )
                     * ( 1.0 - smoothstep( 0.62, 1.15, shoreH ) )
                     * ( 1.0 - smoothstep( 0.35, 0.85, terrSlope ) )
-                    * ( 1.0 - smoothstep( 22000.0, 38000.0, terrDist ) );
+                    * ( 1.0 - smoothstep( 22000.0, 38000.0, terrDist ) )
+                    * shoreCoast;
     vec3 beachCol = mix( vec3( 0.36, 0.34, 0.28 ), vec3( 0.58, 0.56, 0.50 ),
                          smoothstep( 0.25, 1.55, shoreH ) );
     terrAlb = mix( terrAlb, beachCol, beachMask * 0.32 );

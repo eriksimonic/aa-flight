@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { TERRAIN_DETAILS } from './palettes.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, LAKE_META_URL, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
+import { OrthoTileStreamer, ORTHO_TILES_META_URL } from './ortho_tiles.js';
 import { buildUrbanNightLights, buildTownGlowSources } from './night_lights.js';
 import { TownGlowVolume, findBrightTowns } from './town_glow_volume.js';
 
@@ -14,16 +15,15 @@ export class TerrainTextureMethods {
    * Bind the baked satellite tiers. Any tier may be null (a failed download
    * just disables that level); `meta` is the parsed vipava_ortho_meta.json.
    */
-  setOrthoTextures({ hd = null, regional = null, macro = null, meta = null } = {}) {
+  setOrthoTextures({ tiles = null, regional = null, macro = null, meta = null } = {}) {
     const u = this.detailUniforms;
-    const tiers = { hd, regional, macro };
+    const tiers = { regional, macro };
     const slots = [
-      ['hd', 'uOrthoHD', 'uOrthoHDBounds'],
-      ['regional', 'uOrthoReg', 'uOrthoRegBounds'],
-      ['macro', 'uOrthoMacro', 'uOrthoMacroBounds'],
+      ['regional', 'uOrthoReg', 'uOrthoRegBounds', 1],
+      ['macro', 'uOrthoMacro', 'uOrthoMacroBounds', 2],
     ];
     let any = 0;
-    for (const [key, texUniform, boundsUniform] of slots) {
+    for (const [key, texUniform, boundsUniform, comp] of slots) {
       const tex = tiers[key] || null;
       if (tex) {
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -50,16 +50,26 @@ export class TerrainTextureMethods {
       };
       u[texUniform].value = tex || this._neutralOrtho;
       u[boundsUniform].value.copy(orthoBoundsVec4(merged));
-      u.uOrthoBlend.value.setComponent(['hd', 'regional', 'macro'].indexOf(key), merged.blendM);
+      u.uOrthoBlend.value.setComponent(comp, merged.blendM);
     }
-    u.uOrthoFlags.value.set(hd ? 1 : 0, regional ? 1 : 0, macro ? 1 : 0, any ? 1 : 0);
+    // HD tier = the streamed tile set (OrthoTileStreamer owns the array
+    // texture and the per-layer uniforms; here only its grid edge blend).
+    if (tiles) {
+      const b = tiles.bounds();
+      u.uOrthoHDBounds.value.copy(orthoBoundsVec4(b));
+      u.uOrthoBlend.value.setComponent(0, b.blendM);
+      tiles.setEnabled(true);
+      any++;
+    }
+    u.uOrthoFlags.value.set(tiles ? 1 : 0, regional ? 1 : 0, macro ? 1 : 0, any ? 1 : 0);
     this._orthoState = any ? 'ready' : 'failed';
-    if (any) this._orthoBind = { hd, regional, macro, meta };
+    if (any) this._orthoBind = { tiles, regional, macro, meta };
   }
 
   /** Disable the satellite drape (keeps the textures for a later re-bind). */
   clearOrthoTextures() {
     this.detailUniforms.uOrthoFlags.value.set(0, 0, 0, 0);
+    this._orthoTiles?.setEnabled(false);
   }
 
   /**
@@ -575,25 +585,29 @@ export class TerrainTextureMethods {
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
     const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
-    fetch(this._orthoMetaUrl)
-      .then((res) => (res.ok ? res.json() : null))
-      .catch(() => null)
-      .then((meta) => {
+    const getJson = (url) => fetch(url).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+    Promise.all([getJson(this._orthoMetaUrl), getJson(ORTHO_TILES_META_URL)])
+      .then(([meta, tileMeta]) => {
         const resolved = {};
-        for (const key of ['hd', 'regional', 'macro']) {
+        for (const key of ['regional', 'macro']) {
           const m = (meta && meta[key]) || {};
           resolved[key] = m.url || './media/' + ORTHO_TIERS[key].f;
         }
+        // HD tier: the streamed tile set; window side from main.js (phones
+        // get a smaller window), 0 disables it.
+        const win = this.orthoTileWindow | 0;
+        if (tileMeta && tileMeta.version === 1 && win >= 2) {
+          this._orthoTiles = new OrthoTileStreamer(tileMeta, this.detailUniforms, win);
+        }
         return Promise.all([
-          load(resolved.hd).catch(() => null),
           load(resolved.regional).catch(() => null),
           load(resolved.macro).catch(() => null),
-        ]).then(([hd, regional, macro]) => {
-          this.setOrthoTextures({ hd, regional, macro, meta });
+        ]).then(([regional, macro]) => {
+          this.setOrthoTextures({ tiles: this._orthoTiles || null, regional, macro, meta });
           // A theater switch during the download leaves the bind cached but
           // must not paint satellite imagery over a procedural theater.
           if (this.theater !== 'vipava') this.clearOrthoTextures();
-          if (!hd && !regional && !macro) {
+          if (!this._orthoTiles && !regional && !macro) {
             console.warn('VIPAVA · ortho imagery unavailable, keeping procedural terrain');
           }
         });

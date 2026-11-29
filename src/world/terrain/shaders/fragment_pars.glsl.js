@@ -19,7 +19,15 @@ uniform vec3 uTerrSkyColor;
 // Baked Esri World Imagery tiers (vipava only). Bounds are
 // vec4( xMin, zMin, 1/spanX, 1/spanZ ); every JPEG is stored flipY = false, so
 // texture row 0 / v = 0 is zMin (north) and row H-1 / v = 1 is zMax (south).
-uniform sampler2D uOrthoHD;
+// HD tier: streamed 8 km tiles in one array texture (ortho_tiles.js). World
+// tile (tx, tz) sits in layer mod(tx, N) + N * mod(tz, N) and is valid only
+// when uOrthoTileId[layer] == tx + tz * cols.
+uniform sampler2DArray uOrthoTiles;
+uniform vec4 uOrthoTileGrid;   // x0, z0, tileM, N
+uniform vec4 uOrthoTileTex;    // gutter uv, interior uv scale, shimmer scale, cols
+uniform vec4 uOrthoTileWin;    // resident window xMin, zMin, xMax, zMax (m)
+uniform float uOrthoTileId[ 36 ];
+uniform float uOrthoTileFade[ 36 ];
 uniform sampler2D uOrthoReg;
 uniform sampler2D uOrthoMacro;
 uniform vec4 uOrthoHDBounds;

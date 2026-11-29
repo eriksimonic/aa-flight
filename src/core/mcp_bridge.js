@@ -1298,7 +1298,8 @@ export class McpBridge {
     const isBusy = () => {
       const t = terrain();
       const b = buildings();
-      return (t.pending?.length ?? 0) > 0 || (t._stale?.size ?? 0) > 0 || b._needsRebuild === true;
+      return (t.pending?.length ?? 0) > 0 || (t._stale?.size ?? 0) > 0 || b._needsRebuild === true
+        || t._orthoTiles?.busy?.() === true;
     };
 
     const start = now();

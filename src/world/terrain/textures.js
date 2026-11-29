@@ -12,7 +12,10 @@ export function distanceToRect(px, pz, x, z, size) {
 // Baked satellite tiers (scripts/bake_vipava_ortho.py). These defaults match
 // vipava_ortho_meta.json and are used before the metadata arrives.
 export const ORTHO_TIERS = {
-  hd: { f: 'vipava_ortho_hd.jpg', xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000, blendM: 1500 },
+  // HD tier = streamed 8 km tiles (ortho_tiles.js, scripts/bake_ortho_tiles.py);
+  // these bounds are the tile grid and are replaced by vipava_ortho_tiles.json.
+  // vipava_ortho_hd.jpg is no longer drawn (still read by offline bakes).
+  hd: { f: 'vipava_ortho_hd.jpg', xMin: -50000, xMax: 62000, zMin: -70000, zMax: 66000, blendM: 1500 },
   regional: { f: 'vipava_ortho.jpg', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000, blendM: 6000 },
   macro: { f: 'vipava_ortho_macro.jpg', xMin: -250000, xMax: 250000, zMin: -250000, zMax: 250000, blendM: 20000 },
 };

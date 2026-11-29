@@ -208,6 +208,9 @@ class App {
     // Kept so switching back from a baked theater restores the procedural start.
     this._proceduralSpawn = this.spawn;
     this.world = new World(this.scene, this.preset);
+    // Streamed HD ortho tiles: 5 x 5 resident 8 km tiles (+-16..24 km around
+    // the camera, ~140 MB GPU); phones keep a 3 x 3 window.
+    this.world.terrain.orthoTileWindow = this.isTouch ? 3 : 5;
     // Offshore carrier group. Its deck elevation is published through
     // world.heightAt() so the jet lands, taxis and catapults like any runway.
     this.carrier = new CarrierGroup(this.scene);

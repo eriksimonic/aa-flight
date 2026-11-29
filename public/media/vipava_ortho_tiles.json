@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "Grado - Ljubljana - Alps - Rijeka",
+  "urlPattern": "./media/ortho_tiles/{c}_{r}.jpg",
+  "x0": -50000.0,
+  "z0": -70000.0,
+  "tileM": 8000.0,
+  "cols": 14,
+  "rows": 17,
+  "tilePx": 1024,
+  "gutterPx": 32,
+  "blendM": 1500.0,
+  "source": "Esri World Imagery z15, colour-matched to the harmonized Vipava tiers",
+  "bytes": 68589104
+}
