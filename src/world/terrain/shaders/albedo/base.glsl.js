@@ -1,11 +1,5 @@
 // Albedo base: valley agricultural patchwork (pass 3) and earth harmony (pass 3b).
 export const ALBEDO_BASE = /* glsl */`
-  // WaterSurface is an opaque ocean plane at y = -0.18 m across the entire
-  // world. Discarding terrain fragments strictly below -0.24 m eliminates all
-  // seabed Z-fighting through the sea at every distance (0..160 km) and near
-  // plane (0.08..0.3 m) while keeping a 6 cm overlap at the waterline (zero crack).
-  if ( vTerrWorld.y < -0.24 ) discard;
-
   vec3 terrBase = diffuseColor.rgb;
   vec2 terrP = vTerrWorld.xz;
   float terrDist = length( vTerrWorld - cameraPosition );

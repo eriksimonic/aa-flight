@@ -28,6 +28,18 @@ export const WATER_TIERS = {
   riversReg: { f: 'vipava_rivers_sdf.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
 };
 
+// Baked coastline SDF (task C1). Box and range mirror the "coast" entry of
+// vipava_water_meta.json. Encoding: signed distance d in metres (positive land,
+// negative sea) clamped to +/-rangeM, packed as a 16-bit value in R (high byte)
+// and G (low byte); B = land(1)/sea(0). Linear data, same uv convention as the
+// sea map. Decode (see water.glsl.js): n = (R*255*256 + G*255) / 65535,
+// d = n * 2 * rangeM - rangeM. The tier is inert until the file arrives.
+export const COAST_TIER = {
+  f: 'vipava_coast_sdf.png',
+  xMin: -51000, xMax: -4000, zMin: 8000, zMax: 48000,
+  rangeM: 400,
+};
+
 // Baked road SDFs + the city bump / night-light map (scripts/bake_road_sdf.py).
 // Defaults mirror vipava_landscape_meta.json and are used until that metadata
 // arrives. All three are linear RGBA data maps (NoColorSpace).
@@ -113,6 +125,28 @@ export function neutralSeaTexture() {
 export function neutralRiverTexture() {
   const tex = new THREE.DataTexture(
     new Uint8Array([128, 128, 128, 0]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 1x1 neutral coastline SDF: encodes d = +rangeM (deep inland land) in every
+// pixel, so an unloaded coast reads as land far from the water. With
+// uHasCoast = 0 the shader never samples it anyway.
+export function neutralCoastTexture() {
+  const tex = new THREE.DataTexture(
+    new Uint8Array([255, 255, 255, 255]),
     1,
     1,
     THREE.RGBAFormat,

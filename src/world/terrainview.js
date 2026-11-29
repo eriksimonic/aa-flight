@@ -1,9 +1,8 @@
-// Quadtree LOD terrain renderer + ocean surface.
+// Quadtree LOD terrain renderer. The sea is part of the terrain mesh (pinned at SEA_LEVEL).
 import * as THREE from 'three';
 import { smoothstep } from './noise.js';
 import { PALETTES } from './terrain/palettes.js';
-import { ORTHO_META_URL, WATER_META_URL, LAND_META_URL, LANDUSE_META_URL, neutralOrthoTexture, neutralEditColorTexture, neutralSeaTexture, neutralRiverTexture, neutralRoadTexture, neutralCityTexture, neutralLanduseTexture } from './terrain/textures.js';
-import { WaterSurface } from './terrain/water_surface.js';
+import { ORTHO_META_URL, WATER_META_URL, LAND_META_URL, LANDUSE_META_URL, neutralOrthoTexture, neutralEditColorTexture, neutralSeaTexture, neutralRiverTexture, neutralCoastTexture, neutralRoadTexture, neutralCityTexture, neutralLanduseTexture } from './terrain/textures.js';
 import { createDetailUniforms, createDetailMaterial } from './terrain/detail_material.js';
 import { applyMixin } from '../core/mixin.js';
 import { TerrainTextureMethods } from './terrain/view_textures.js';
@@ -31,6 +30,7 @@ export class TerrainView {
     this._neutralEditColor = neutralEditColorTexture();
     this._neutralSea = neutralSeaTexture();
     this._neutralRiver = neutralRiverTexture();
+    this._neutralCoast = neutralCoastTexture();
     this._neutralRoad = neutralRoadTexture();
     this._neutralCity = neutralCityTexture();
     this._neutralLanduse = neutralLanduseTexture();
@@ -64,7 +64,6 @@ export class TerrainView {
     this.lastBuildZ = Infinity;
     this.timeSinceRebuild = 0;
     this.tilesBuilt = 0;
-    this.water = new WaterSurface(this.scene);
     this._lastUpdate = 0;
 
     this._leafPool = [];
@@ -76,7 +75,6 @@ export class TerrainView {
     const next = PALETTES[name] ? name : 'temperate';
     if (next === this.theater) return;
     this.theater = next;
-    this.water.setPalette(PALETTES[next]);
     this._applyDetailPalette();
     // Satellite imagery belongs to the baked Vipava height field only: any
     // other theater must stay fully procedural.
@@ -140,7 +138,6 @@ export class TerrainView {
         this._nightLights.material.uniforms.uSizeScale.value = 900 * proj.elements[5];
       }
     }
-    this.water.update(dt, camera);
   }
 
   setAtmosphere(sunDir, sunColor, skyColor) {
@@ -157,7 +154,6 @@ export class TerrainView {
       this._nightLights.material.uniforms.uNight.value = night;
       this._nightLights.visible = night > 0.01;
     }
-    this.water.setAtmosphere(sunDir, sunColor, skyColor);
   }
 
   dispose() {
@@ -176,8 +172,8 @@ export class TerrainView {
       this._orthoBind = null;
     }
     if (this._waterBind) {
-      for (const tex of [this._waterBind.sea, this._waterBind.hd, this._waterBind.reg]) {
-        if (tex && tex !== this._neutralSea && tex !== this._neutralRiver) tex.dispose();
+      for (const tex of [this._waterBind.sea, this._waterBind.hd, this._waterBind.reg, this._waterBind.coast]) {
+        if (tex && tex !== this._neutralSea && tex !== this._neutralRiver && tex !== this._neutralCoast) tex.dispose();
       }
       this._waterBind = null;
     }
@@ -198,12 +194,12 @@ export class TerrainView {
     if (this._neutralOrtho) this._neutralOrtho.dispose();
     if (this._neutralSea) this._neutralSea.dispose();
     if (this._neutralRiver) this._neutralRiver.dispose();
+    if (this._neutralCoast) this._neutralCoast.dispose();
     if (this._neutralRoad) this._neutralRoad.dispose();
     if (this._neutralCity) this._neutralCity.dispose();
     if (this._neutralLanduse) this._neutralLanduse.dispose();
     this.group.removeFromParent();
     this.material.dispose();
-    this.water.dispose();
   }
 }
 

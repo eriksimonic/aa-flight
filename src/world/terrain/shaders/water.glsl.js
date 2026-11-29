@@ -2,7 +2,9 @@
 // the sea and the baked river SDFs override every land tint (ortho drape, field
 // patches, forest, shoreline stones). The terrain mesh itself is the water
 // surface: sea vertices are pinned exactly at SEA_LEVEL, so no overlapping
-// plane exists to Z-fight or tear along Grado or any other coastline.
+// plane exists to Z-fight or tear along Grado or any other coastline. Inside
+// the baked coast SDF box (uHasCoast) the land/sea edge is that SDF's zero
+// contour, anti-aliased, so the shoreline is one clean continuous line.
 //
 // State is declared at main() scope so DETAIL_NORMAL can flatten the lighting
 // normal and DETAIL_SHEEN can add Fresnel/sun glitter to the same sheet.
@@ -11,6 +13,28 @@ export const DETAIL_WATER = /* glsl */`
   float swPx = max( max( fwidth( swP.x ), fwidth( swP.y ) ), 0.05 );
   float swDayLum = mix( 0.14, 1.0, smoothstep( -0.08, 0.35, uTerrSunDir.y ) );
   vec3 swView = normalize( cameraPosition - vTerrWorld );
+
+  // -- Baked coastline SDF (COAST_TIER): the authoritative land/sea edge --------
+  // Decoded at main() scope (unconditional sample) so fwidth() is well defined.
+  // Code n = (R*255*256 + G*255) / 65535 in [0,1] (R = high byte, G = low byte);
+  // signed distance d = n * 2 * rangeM - rangeM metres: d > 0 land, d < 0 sea.
+  vec2 swCoUvBox = ( swP - uCoastBounds.xy ) * uCoastBounds.zw;
+  vec4 swCoTex = texture2D( uCoastSdf, clamp( swCoUvBox, 0.0, 1.0 ) );
+  float swCoCode = ( swCoTex.r * 255.0 * 256.0 + swCoTex.g * 255.0 ) / 65535.0;
+  float swCoD = swCoCode * 2.0 * uCoastRangeM - uCoastRangeM;
+  // 1 inside the box, fading to 0 over its last 3% so the old mask takes over
+  // at the box edge with no seam. Zero when no coast map is bound.
+  float swCoEdge = min( min( swCoUvBox.x, 1.0 - swCoUvBox.x ),
+                        min( swCoUvBox.y, 1.0 - swCoUvBox.y ) );
+  float swCoW = uHasCoast * step( 0.0, swCoEdge ) * smoothstep( 0.0, 0.03, swCoEdge );
+  // Anti-aliased edge: half-width at least 0.35 m, grows with the pixel footprint.
+  float swCoAA = max( fwidth( swCoD ) * 0.75, 0.35 );
+  float swCoSea = 1.0 - smoothstep( -swCoAA, swCoAA, swCoD );
+  // Sea-side distance to the shore (metres, 0 on land). The code clamps at
+  // rangeM, so beyond ~rangeM the value is no longer a true distance: there the
+  // old G-channel shore distance takes over (swCoNear -> 0).
+  float swCoShore = max( -swCoD, 0.0 );
+  float swCoNear = 1.0 - smoothstep( 0.75 * uCoastRangeM, 0.95 * uCoastRangeM, swCoShore );
 
   // -- EMODnet sea: 100 km box, RGBA linear (depth, shoreDist, sediment, mask)
   vec2 swSeaUvBox = ( swP - uSeaBounds.xy ) * uSeaBounds.zw;
@@ -48,6 +72,10 @@ export const DETAIL_WATER = /* glsl */`
   }
 
   float swSeaBlend = smoothstep( 0.18, 0.72, swSeaMask );
+  // Inside the coast box the SDF replaces the blurred mask: a single edge at d = 0.
+  swSeaBlend = mix( swSeaBlend, swCoSea, swCoW );
+  // Shore distance follows the real coastline wherever the SDF is trusted.
+  swShoreDist = mix( swShoreDist, swCoShore, swCoW * swCoNear );
   // Hard elevation gate: the EMODnet mask is baked over a 100 km box, so any
   // land pixel that happens to fall inside it (or gets warped into it) must
   // never read as sea. Above ~2.5 m the coast is over; peaks such as the
@@ -57,6 +85,10 @@ export const DETAIL_WATER = /* glsl */`
   // -- Wet sand / damp coastal shingle on the dry side of the waterline -----
   float swWetNear = max( smoothstep( 0.02, 0.22, swSeaMask ),
                          1.0 - smoothstep( 0.30, 0.65, vTerrWorld.y ) );
+  // Coast box: the wet band hugs the land side of the SDF edge (0..8 m inland).
+  float swWetNearCo = max( 1.0 - smoothstep( 1.0, 8.0, max( swCoD, 0.0 ) ),
+                           1.0 - smoothstep( 0.30, 0.65, vTerrWorld.y ) );
+  swWetNear = mix( swWetNear, swWetNearCo, swCoW );
   float swWetSand = ( 1.0 - smoothstep( 0.55, 0.95, swSeaBlend ) )
                   * ( 1.0 - smoothstep( 0.65, 1.20, vTerrWorld.y ) )
                   * swWetNear;
@@ -126,12 +158,22 @@ export const DETAIL_WATER = /* glsl */`
                   + thNoise( swP * ( 1.0 / 7.5 ), 409.0 ).x * 0.40;
     float swFoamWave = sin( swShoreDist * 0.65 - uTime * 1.45 + swFoamN * 4.5 );
     float swBreak = smoothstep( 0.25, 0.92, swFoamWave )
-                  * ( 1.0 - smoothstep( 5.0, 28.0, swShoreDist ) );
+                  * ( 1.0 - smoothstep( 5.0, 28.0, swShoreDist ) )
+                  * ( 1.0 - swCoW * swCoNear );
     float swLace = ( 1.0 - smoothstep( 0.0, 4.5, swShoreDist ) )
                  * smoothstep( 0.30, 0.72, thNoise( swP * ( 1.0 / 3.0 ), 419.0 ).x );
     float swFoamFade = ( 1.0 - smoothstep( 1.2, 9.0, swPx ) )
                      * smoothstep( 0.15, 0.45, swSeaBlend );
-    swSeaFoam = clamp( swBreak * 0.85 + swLace, 0.0, 1.0 ) * swFoamFade;
+    // Coastal surf band: a thin line on the SEA side of the baked edge, 0..10 m
+    // out, rolling seaward on the same wave phase/time as the breakers. Weighted
+    // by the anti-aliased sea weight (zero on land) and faded by pixel footprint
+    // so it never shimmers from altitude.
+    float swCoBand = ( 1.0 - smoothstep( 0.0, 10.0, swCoShore ) ) * swCoW * swCoSea;
+    float swCoWave = smoothstep( 0.25, 0.92,
+                       sin( swCoShore * 0.65 - uTime * 1.45 + swFoamN * 4.5 ) );
+    float swCoFoam = swCoBand * swCoWave * ( 1.0 - smoothstep( 1.5, 6.0, swPx ) );
+    swSeaFoam = clamp( clamp( swBreak * 0.85 + swLace, 0.0, 1.0 ) * swFoamFade
+                     + swCoFoam * 0.9, 0.0, 1.0 );
     swSeaCol = mix( swSeaCol, vec3( 0.80, 0.85, 0.84 ) * swDayLum, swSeaFoam * 0.85 );
   }
 

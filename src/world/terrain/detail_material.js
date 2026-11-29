@@ -1,7 +1,7 @@
 // Terrain detail material: the stock Lambert material with the shared detail
 // uniforms layered on top through onBeforeCompile. Split out of terrainview.js.
 import * as THREE from 'three';
-import { ORTHO_TIERS, WATER_TIERS, LAND_TIERS, LANDUSE_TIERS, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
+import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_ALBEDO, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
 
 /**
@@ -55,6 +55,12 @@ export function createDetailUniforms(view) {
     uRiverRegBounds: { value: waterBoundsVec4(WATER_TIERS.riversReg) },
     uHasSeaMap: { value: 0 },
     uHasRiverMap: { value: 0 },
+    // Baked coastline SDF (task C1): neutral 1x1 (land everywhere), feature off
+    // until the Vipava coast bake arrives. d in metres, see COAST_TIER.
+    uCoastSdf: { value: view._neutralCoast },
+    uCoastBounds: { value: waterBoundsVec4(COAST_TIER) },
+    uCoastRangeM: { value: COAST_TIER.rangeM },
+    uHasCoast: { value: 0 },
     // Baked road SDFs + city/night map: neutral 1x1 linear fallbacks.
     uRoadSdfHd: { value: view._neutralRoad },
     uRoadSdfReg: { value: view._neutralRoad },

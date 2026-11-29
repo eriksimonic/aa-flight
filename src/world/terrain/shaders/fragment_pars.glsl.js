@@ -46,6 +46,14 @@ uniform vec4 uRiverHdBounds;
 uniform vec4 uRiverRegBounds;
 uniform float uHasSeaMap;
 uniform float uHasRiverMap;
+
+// Baked coastline SDF (COAST_TIER): linear RGBA. R/G = 16-bit signed distance
+// (high/low byte), B = land(1)/sea(0). Authoritative land/sea edge when
+// uHasCoast > 0.5 and the fragment lies inside uCoastBounds.
+uniform sampler2D uCoastSdf;
+uniform vec4 uCoastBounds;    // xMin, zMin, 1/spanX, 1/spanZ
+uniform float uCoastRangeM;   // clamp range of the encoded distance, metres
+uniform float uHasCoast;
 uniform float uTime;          // animated waves / foam / river flow (seconds)
 
 // Baked roads + city/night maps (scripts/bake_road_sdf.py). All of them are
@@ -200,9 +208,9 @@ vec4 thCrown( vec2 p, float seed ) {
   return vec4( h, grad.x, grad.y, bestSpecies );
 }
 
-// One rotated, drifting 2D wave layer: the exact construction WaterSurface
-// uses, rebuilding the zero-stripe Adriatic surface directly on the terrain so
-// there is no second water plane to overlap. Returns the noise value plus the
+// One rotated, drifting 2D wave layer: the exact construction the retired
+// ocean plane used, rebuilding the zero-stripe Adriatic surface directly on the
+// terrain so there is no second water plane to overlap. Returns the noise value plus the
 // world-space height gradient (metres per metre of ground).
 vec3 twLayer( vec2 p, vec2 cs, float freq, float seed, vec2 drift, float t ) {
   vec2 pw = p - drift * t;

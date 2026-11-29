@@ -2,7 +2,7 @@
 // TerrainView prototype by terrainview.js (see applyMixin).
 import * as THREE from 'three';
 import { TERRAIN_DETAILS } from './palettes.js';
-import { ORTHO_TIERS, WATER_TIERS, LAND_TIERS, LANDUSE_TIERS, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
+import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { buildUrbanNightLights } from './night_lights.js';
 
 export class TerrainTextureMethods {
@@ -61,10 +61,11 @@ export class TerrainTextureMethods {
   /**
    * Bind the baked single-surface water tiers: the EMODnet sea bathymetry map
    * (depth / shore distance / sediment / mask) and the two river SDF tiers
-   * (signed distance / flow direction / width). Any tier may be null; the
-   * shader then falls back to its neutral 1x1 map for that slot.
+   * (signed distance / flow direction / width), plus the baked coastline SDF
+   * (`coast`, see COAST_TIER). Any tier may be null; the shader then falls back
+   * to its neutral 1x1 map for that slot and the coast feature stays off.
    */
-  setWaterTextures({ sea = null, hd = null, reg = null, meta = null } = {}) {
+  setWaterTextures({ sea = null, hd = null, reg = null, coast = null, meta = null } = {}) {
     const u = this.detailUniforms;
     const prep = (tex) => {
       if (!tex) return;
@@ -81,6 +82,7 @@ export class TerrainTextureMethods {
     prep(sea);
     prep(hd);
     prep(reg);
+    prep(coast);
 
     const boundsFor = (key, texUniform, boundsUniform) => {
       const src = WATER_TIERS[key];
@@ -97,15 +99,28 @@ export class TerrainTextureMethods {
     boundsFor('riversHd', 'uRiverSdfHd', 'uRiverHdBounds');
     boundsFor('riversReg', 'uRiverSdfReg', 'uRiverRegBounds');
 
+    // Coastline SDF: the meta entry may carry its own url/box/rangeM; any missing
+    // field falls back to the COAST_TIER defaults.
+    const coastMeta = (meta && meta.coast) || {};
+    u.uCoastBounds.value.copy(waterBoundsVec4({
+      xMin: coastMeta.xMin ?? COAST_TIER.xMin,
+      xMax: coastMeta.xMax ?? COAST_TIER.xMax,
+      zMin: coastMeta.zMin ?? COAST_TIER.zMin,
+      zMax: coastMeta.zMax ?? COAST_TIER.zMax,
+    }));
+    u.uCoastRangeM.value = Number.isFinite(coastMeta.rangeM) ? coastMeta.rangeM : COAST_TIER.rangeM;
+
     u.uSeaMap.value = sea || this._neutralSea;
     u.uRiverSdfHd.value = hd || this._neutralRiver;
     u.uRiverSdfReg.value = reg || this._neutralRiver;
+    u.uCoastSdf.value = coast || this._neutralCoast;
     u.uHasSeaMap.value = sea ? 1 : 0;
     u.uHasRiverMap.value = (hd || reg) ? 1 : 0;
+    u.uHasCoast.value = coast ? 1 : 0;
 
-    const any = sea || hd || reg;
+    const any = sea || hd || reg || coast;
     this._waterState = any ? 'ready' : 'failed';
-    if (any) this._waterBind = { sea, hd, reg, meta };
+    if (any) this._waterBind = { sea, hd, reg, coast, meta };
   }
 
   /** Disable the baked water maps (keeps the textures for a later re-bind). */
@@ -113,6 +128,7 @@ export class TerrainTextureMethods {
     const u = this.detailUniforms;
     u.uHasSeaMap.value = 0;
     u.uHasRiverMap.value = 0;
+    u.uHasCoast.value = 0;
   }
 
   /**
@@ -301,17 +317,22 @@ export class TerrainTextureMethods {
       .then((meta) => {
         const urlFor = (key) => (meta && meta[key] && meta[key].url)
           || './media/' + WATER_TIERS[key].f;
+        const coastUrl = (meta && meta.coast && meta.coast.url)
+          || './media/' + COAST_TIER.f;
         return Promise.all([
           load(urlFor('sea')).catch(() => null),
           load(urlFor('riversHd')).catch(() => null),
           load(urlFor('riversReg')).catch(() => null),
-        ]).then(([sea, hd, reg]) => {
-          this.setWaterTextures({ sea, hd, reg, meta });
+          // Optional baked coastline SDF: absent file = feature off, old shoreline.
+          load(coastUrl).catch(() => null),
+        ]).then(([sea, hd, reg, coast]) => {
+          this.setWaterTextures({ sea, hd, reg, coast, meta });
           // A theater switch during the download keeps the bind cached but
           // must not paint Adriatic water over a procedural theater.
           if (this.theater !== 'vipava') this.clearWaterTextures();
           if (!sea) console.warn('VIPAVA · EMODnet sea map unavailable, using height-field sea');
           if (!hd && !reg) console.warn('VIPAVA · river SDF maps unavailable, rivers fall back to meshes');
+          if (!coast) console.warn('VIPAVA · coastline SDF unavailable, using the sea-mask shoreline');
         });
       })
       .catch((err) => {
