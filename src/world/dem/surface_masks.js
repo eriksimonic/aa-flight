@@ -1,6 +1,7 @@
 // Baked surface-mask loader (SDF/mask PNG packing) with its cache and reset hook.
 // Split from src/world/dem.js (pure move).
 import { fetchImagePixels } from './heightmap.js';
+import { decodePngRgba } from './png_rgba.js';
 
 // ---------------------------------------------------------------------------
 // Baked surface masks (CPU copies for 3D vegetation exclusion)
@@ -157,8 +158,92 @@ export async function loadVipavaSurfaceMasks({
   }
 }
 
+// ---------------------------------------------------------------------------
+// Baked OSM land-use map (CPU copy for 3D tree placement)
+// ---------------------------------------------------------------------------
+
+/**
+ * Keep the RGBA land-use PNG as a plain 4-byte-per-texel array. The channels
+ * are the same as the terrain shader's: R cultivation ramp (64 meadow, 128
+ * farmland, 192 orchard, 255 vineyard), G forest (255) / scrub (160), B
+ * sand (160) / rock (255), A urban (255). Texel row 0 == zMin, like the SDFs.
+ */
+function packLanduse(pixels, meta, fallbackBox) {
+  if (!pixels || !pixels.pixels) return null;
+  const { width, height, pixels: src } = pixels;
+  if (!(width > 1) || !(height > 1) || src.length < width * height * 4) return null;
+  const m = meta || {};
+  return {
+    width,
+    height,
+    xMin: Number.isFinite(m.xMin) ? m.xMin : fallbackBox.xMin,
+    xMax: Number.isFinite(m.xMax) ? m.xMax : fallbackBox.xMax,
+    zMin: Number.isFinite(m.zMin) ? m.zMin : fallbackBox.zMin,
+    zMax: Number.isFinite(m.zMax) ? m.zMax : fallbackBox.zMax,
+    stride: 4,
+    data: src,
+  };
+}
+
+let _landusePromise = null;
+let _landuseData = null;
+
+/**
+ * Load browser-side CPU copies of the baked land-use maps (HD inset plus the
+ * regional 100 km tier) for density-from-data tree placement. Returns
+ *
+ *   { tiers: [landuseSpec, ...] }   (HD first, regional second)
+ *
+ * Both tiers are loaded so the far field keeps real land use outside the HD
+ * box. The payload is cached in memory; a failed decode retries on the next
+ * theater entry. Headless Node (no `document` / `fetch`) resolves to `null`.
+ *
+ * @returns {Promise<{tiers: Array}|null>}
+ */
+export async function loadVipavaLanduse({
+  landuseMetaUrl = './media/vipava_landuse_meta.json',
+} = {}) {
+  if (typeof fetch !== 'function' || typeof document === 'undefined'
+      || typeof document.createElement !== 'function') return null;
+  if (_landuseData) return _landuseData;
+  if (_landusePromise) return _landusePromise;
+
+  _landusePromise = (async () => {
+    const meta = await fetch(landuseMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+    const hdM = (meta && meta.landuseHd) || {};
+    const regM = (meta && meta.landuseReg) || {};
+    // Raw PNG bytes, not the canvas path: the land-use alpha channel is data and
+    // a premultiplied canvas would zero every texel's R/G/B where A == 0.
+    const load = (url) => fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf ? decodePngRgba(buf) : null))
+      .catch(() => null);
+    const [hdPx, regPx] = await Promise.all([
+      load(hdM.url || './media/vipava_landuse_hd.png'),
+      load(regM.url || './media/vipava_landuse.png'),
+    ]);
+    const tiers = [
+      packLanduse(hdPx, hdM, HD_BOX),
+      packLanduse(regPx, regM, REG_BOX),
+    ].filter(Boolean);
+    const out = { tiers };
+    if (tiers.length) _landuseData = out;
+    return out;
+  })();
+
+  try {
+    return await _landusePromise;
+  } finally {
+    _landusePromise = null;
+  }
+}
+
 /** Test / tooling hook: forget the cached surface-mask payload. */
 export function _resetVipavaSurfaceMasksCache() {
   _surfaceMasksPromise = null;
   _surfaceMasksData = null;
+  _landusePromise = null;
+  _landuseData = null;
 }

@@ -4,6 +4,7 @@ import { CONFIG, QUALITY, THEATERS } from '../config.js';
 import { TerrainEdits, setActiveTerrainEdits } from '../world/terrain_edits.js';
 import { setActiveDEM, setCustomAirports, terrainHeight } from '../world/terrain.js';
 import { loadVipavaDEM, loadVipavaOSM, loadVipavaBuildings, loadVipavaStreets, loadVipavaWater, loadVipavaSurfaceMasks } from '../world/dem.js';
+import { loadVipavaLanduse } from '../world/dem/surface_masks.js';
 import { STREET_MESH_RANGE } from '../world/buildings/constants.js';
 import { loadVipavaFootprints } from '../world/dem/footprints_bin.js';
 import { clearSettlementCaches } from '../world/settlements.js';
@@ -128,6 +129,13 @@ export class AppTheaterMethods {
             if (masks && this._activeTheater === 'vipava') this.world.setBakedMasks(masks);
           })
           .catch(() => {});
+        // Baked OSM land use (HD + regional): trees follow forest / orchard /
+        // garden / hedgerow data instead of noise over the farmland.
+        loadVipavaLanduse()
+          .then((landuse) => {
+            if (landuse && this._activeTheater === 'vipava') this.world.vegetation?.setLanduse?.(landuse);
+          })
+          .catch(() => {});
         // Iconic landmarks are re-grounded per-pier & per-corner on the HD DEM.
         this.world.landmarks.setLandmarks(osm?.landmarks || null);
         this._vipavaRoads = osm?.roads || [];
@@ -215,6 +223,7 @@ export class AppTheaterMethods {
         this.world.setWaterData(null);
         this.world.setRoadData(null);
         this.world.setBakedMasks(null);
+        this.world.vegetation?.setLanduse?.(null);
         this.world.landmarks.setLandmarks(null);
         this._vipavaGeoOrigin = null;
         this._vipavaPlaces = null;
@@ -233,6 +242,7 @@ export class AppTheaterMethods {
       this.world.setWaterData(null);
       this.world.setRoadData(null);
       this.world.setBakedMasks(null);
+      this.world.vegetation?.setLanduse?.(null);
       this.world.landmarks.setLandmarks(null);
       this._vipavaGeoOrigin = null;
       this._vipavaPlaces = null;

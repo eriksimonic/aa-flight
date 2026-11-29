@@ -1,9 +1,123 @@
 // Water / road / river / sea exclusion masks and the blocked-stem test, as VegetationSystem methods.
 // Split from vegetation.js (pure move, no behaviour change).
 
-import { clamp } from '../noise.js';
-import { RIVER_MIN_WIDTH_M, RIVER_WATER_STEP_M, ROAD_CROWN_MARGIN, ROAD_MIN_WIDTH_M, ROAD_SHOULDER_MARGIN, SEA_MASK_ALPHA, WATER_BANK_MARGIN, WATER_GRID_CELL, WATER_SHORE_MARGIN } from './constants.js';
+import { clamp, hash2, smoothstep } from '../noise.js';
+import { RIVER_MIN_WIDTH_M, RIVER_WATER_STEP_M, ROAD_CROWN_MARGIN, ROAD_MIN_WIDTH_M, ROAD_SHOULDER_MARGIN, SEA_MASK_ALPHA, VEG_CELL, WATER_BANK_MARGIN, WATER_GRID_CELL, WATER_SHORE_MARGIN } from './constants.js';
 import { _nearRing, _rasterOut, _roadPolyline, _segDist2, cellKey, makeRaster, pointInRing, sampleRaster } from './raster.js';
+
+// ---------------------------------------------------------------------------
+// Land-use density (baked OSM landuse map, installed by setLanduse()).
+// ---------------------------------------------------------------------------
+
+/** Dominant land-cover class of one texel (see luClassOfTexel). */
+export const LU_NONE = 0;
+export const LU_FOREST = 1;
+export const LU_SCRUB = 2;
+export const LU_MEADOW = 3;
+export const LU_FARM = 4;
+export const LU_ORCHARD = 5;
+export const LU_VINE = 6;
+export const LU_URBAN = 7;
+export const LU_ROCK = 8;
+
+/** Neighbour-presence bits gathered by luProbeBits(). */
+export const LU_BIT_FOREST = 1;
+export const LU_BIT_SCRUB = 2;
+export const LU_BIT_MEADOW = 4;
+export const LU_BIT_FIELD = 8;
+export const LU_BIT_URBAN = 16;
+export const LU_BIT_ROCK = 32;
+const LU_BIT_WOODY_OR_MEADOW = LU_BIT_FOREST | LU_BIT_SCRUB | LU_BIT_MEADOW;
+const LU_BIT_NON_WOODY = LU_BIT_MEADOW | LU_BIT_FIELD | LU_BIT_URBAN | LU_BIT_ROCK;
+const LU_BIT_OF = [0, LU_BIT_FOREST, LU_BIT_SCRUB, LU_BIT_MEADOW, LU_BIT_FIELD,
+  LU_BIT_FIELD, LU_BIT_FIELD, LU_BIT_URBAN, LU_BIT_ROCK];
+
+/** Stem kinds: which crown size / species block the emitter uses. */
+export const K_FOREST = 0;
+export const K_SCRUB = 1;
+export const K_ORCHARD = 2;
+export const K_GARDEN = 3;
+export const K_HEDGE = 4;
+/** Broadleaf height as [base, span] metres per stem kind (K_FOREST is the legacy range). */
+export const LU_BROAD_HEIGHT = [[6.5, 10.5], [3.5, 2.0], [4.2, 1.0], [5.5, 3.0], [6.0, 3.5]];
+
+/**
+ * Distance (m) of the 8 neighbour probes that detect a land-use boundary: one
+ * HD texel (19.5 m), so only stems hugging a boundary see it. Larger values
+ * mark most of a small valley parcel as "edge" and turn fields into hedges.
+ */
+export const LU_EDGE_M = 20;
+/** Orchard lattice pitch (m) and the parcel block that sets its row angle. */
+export const LU_ORCHARD_SPACING_M = 11;
+export const LU_PARCEL_M = 210;
+
+const LU_DIR_X = [1, 0.7071, 0, -0.7071, -1, -0.7071, 0, 0.7071];
+const LU_DIR_Z = [0, 0.7071, 1, 0.7071, 0, -0.7071, -1, -0.7071];
+
+/**
+ * Class of one RGBA texel. Channels are exclusive inside one channel and
+ * overlap across channels, so the woody / urban channels win over cultivation:
+ * A urban > G forest (255) > G scrub (160) > B rock/sand > R cultivation ramp
+ * (64 meadow, 128 farmland, 192 orchard, 255 vineyard).
+ */
+export function luClassOfTexel(d, i) {
+  if (d[i + 3] >= 128) return LU_URBAN;
+  if (d[i + 1] >= 224) return LU_FOREST;
+  if (d[i + 1] >= 96) return LU_SCRUB;
+  if (d[i + 2] >= 96) return LU_ROCK;
+  const r = d[i];
+  if (r >= 224) return LU_VINE;
+  if (r >= 160) return LU_ORCHARD;
+  if (r >= 96) return LU_FARM;
+  if (r >= 32) return LU_MEADOW;
+  return LU_NONE;
+}
+
+/** Validate one land-use spec and precompute its world -> texel scale. */
+export function makeLanduseTier(spec) {
+  if (!spec || typeof spec !== 'object') return null;
+  const w = spec.width | 0;
+  const h = spec.height | 0;
+  const data = spec.data;
+  if (!(w > 1) || !(h > 1) || !data || data.length < w * h * 4) return null;
+  const xMin = Number(spec.xMin);
+  const xMax = Number(spec.xMax);
+  const zMin = Number(spec.zMin);
+  const zMax = Number(spec.zMax);
+  if (!(xMax > xMin) || !(zMax > zMin)) return null;
+  return {
+    w, h, data, xMin, xMax, zMin, zMax,
+    invX: w / (xMax - xMin),
+    invZ: h / (zMax - zMin),
+  };
+}
+
+/**
+ * Orchard lattice nodes inside one `cell`-metre cell (centred on baseX/baseZ),
+ * as a flat [x0, z0, x1, z1, ...] list. The lattice is rotated by a per-parcel
+ * hash angle (210 m blocks, like the terrain shader's cultivation rows) and is
+ * global, so neighbouring cells of one parcel meet on the same rows.
+ */
+export function luOrchardNodes(baseX, baseZ, cell) {
+  const S = LU_ORCHARD_SPACING_M;
+  const th = (hash2(Math.floor(baseX / LU_PARCEL_M), Math.floor(baseZ / LU_PARCEL_M), 7313) - 0.5) * 2.4;
+  const c = Math.cos(th);
+  const s = Math.sin(th);
+  const ic = Math.round((baseX * c + baseZ * s) / S);
+  const jc = Math.round((-baseX * s + baseZ * c) / S);
+  const R = Math.ceil((cell * 0.75) / S) + 1;
+  const half = cell * 0.5;
+  const out = [];
+  for (let i = ic - R; i <= ic + R; i++) {
+    for (let j = jc - R; j <= jc + R; j++) {
+      const x = (i * c - j * s) * S;
+      const z = (i * s + j * c) * S;
+      if (x < baseX - half || x >= baseX + half || z < baseZ - half || z >= baseZ + half) continue;
+      out.push(x, z);
+    }
+  }
+  return out;
+}
 
 export class VegetationMaskMethods {
   /**
@@ -417,5 +531,128 @@ export class VegetationMaskMethods {
     if (this._riverSdfs.length && this.isRiver(x, z)) return true;
     if (this._seaMask && this.isSea(x, z)) return true;
     return false;
+  }
+
+  /**
+   * Install (or clear) the baked OSM land-use map: `{ tiers: [spec, ...] }` from
+   * loadVipavaLanduse() (a bare spec is accepted too). The smallest box (the HD
+   * inset) is authoritative inside its extent, the regional tier covers the
+   * rest. With no map installed, tree placement keeps the legacy noise density.
+   */
+  setLanduse(data) {
+    const src = data || null;
+    if (src === (this._landuseSrc ?? null)) return this;
+    this.clearCellCache();
+    this._landuseSrc = src;
+    this._landuseTiers = null;
+    if (!src || typeof src !== 'object') return this;
+    const specs = Array.isArray(src.tiers) ? src.tiers : [src];
+    const tiers = [];
+    for (const spec of specs) {
+      const t = makeLanduseTier(spec);
+      if (t) tiers.push(t);
+    }
+    if (!tiers.length) return this;
+    tiers.sort((a, b) => (a.xMax - a.xMin) * (a.zMax - a.zMin)
+      - (b.xMax - b.xMin) * (b.zMax - b.zMin));
+    this._landuseTiers = tiers;
+    return this;
+  }
+
+  /** True when a land-use map is installed (cheap gate for the emitter). */
+  _hasLanduse() {
+    return !!this._landuseTiers;
+  }
+
+  /** Nearest-texel land-use class at (x, z); LU_NONE outside every tier. */
+  _luClassAt(x, z) {
+    const tiers = this._landuseTiers;
+    if (!tiers) return LU_NONE;
+    for (let k = 0; k < tiers.length; k++) {
+      const t = tiers[k];
+      if (x < t.xMin || x >= t.xMax || z < t.zMin || z >= t.zMax) continue;
+      const i = clamp(Math.floor((x - t.xMin) * t.invX), 0, t.w - 1);
+      const j = clamp(Math.floor((z - t.zMin) * t.invZ), 0, t.h - 1);
+      return luClassOfTexel(t.data, (j * t.w + i) * 4);
+    }
+    return LU_NONE;
+  }
+
+  /** Union of neighbour class bits over 8 probes at `dist` metres around (x, z). */
+  _luProbeBits(x, z, dist) {
+    let bits = 0;
+    for (let k = 0; k < 8; k++) {
+      bits |= LU_BIT_OF[this._luClassAt(x + LU_DIR_X[k] * dist, z + LU_DIR_Z[k] * dist)];
+    }
+    return bits;
+  }
+
+  /**
+   * Acceptance gate of one cell (deterministic on the cell, compared against a
+   * cell hash). Woody and urban cells always walk; a field or meadow cell walks
+   * at half rate only when woody or meadow land lies within one cell, so the
+   * tree lines along boundaries exist and pure fields stay empty. Unmapped
+   * cells keep the legacy noise gate.
+   */
+  _luCellGate(x, z, cls, legacyGate) {
+    switch (cls) {
+      case LU_NONE: return legacyGate;
+      case LU_FOREST:
+      case LU_SCRUB:
+      case LU_URBAN:
+      case LU_ORCHARD:
+        return 1;
+      case LU_MEADOW:
+      case LU_FARM:
+      case LU_VINE:
+        return (this._luProbeBits(x, z, VEG_CELL) & LU_BIT_WOODY_OR_MEADOW) ? 0.5 : 0;
+      default:
+        return 0;
+    }
+  }
+
+  /**
+   * Per-stem land-use rule. Returns a K_* stem kind, or -1 to reject.
+   *   * forest/wood: full density, grove noise thins it by up to 30 %; at a
+   *     boundary with open land the stem is accepted at half rate (soft edge);
+   *   * scrub: sparse (25 %);
+   *   * orchard: lattice node accepted at 75 % (only on orchard texels when
+   *     `lattice` is set, so a node never turns into a forest tree);
+   *   * urban: garden tree at 90 % (the cell itself carries 12-17 stems);
+   *   * meadow beside forest and farmland / vineyard beside woody or meadow
+   *     land: sparse hedgerow / tree-line stems (6-10 %, within one texel);
+   *   * rock, sand: never.
+   * An unmapped stem (LU_NONE) takes the legacy broadleaf rule.
+   */
+  _luStemKind(x, z, grove, rng, lattice) {
+    const cls = this._luClassAt(x, z);
+    if (lattice && cls !== LU_ORCHARD) return -1;
+    switch (cls) {
+      case LU_NONE:
+        return K_FOREST;
+      case LU_FOREST: {
+        const soft = (this._luProbeBits(x, z, LU_EDGE_M) & LU_BIT_NON_WOODY) !== 0;
+        const p = soft ? 0.5 : 0.72 + 0.28 * smoothstep(0.3, 0.7, grove);
+        return rng() < p ? K_FOREST : -1;
+      }
+      case LU_SCRUB:
+        return rng() < 0.25 ? K_SCRUB : -1;
+      case LU_ORCHARD:
+        return rng() < 0.75 ? K_ORCHARD : -1;
+      case LU_URBAN:
+        return rng() < 0.9 ? K_GARDEN : -1;
+      case LU_MEADOW:
+        if ((this._luProbeBits(x, z, LU_EDGE_M) & LU_BIT_FOREST) && rng() < 0.08) return K_HEDGE;
+        return -1;
+      case LU_FARM:
+      case LU_VINE: {
+        const bits = this._luProbeBits(x, z, LU_EDGE_M);
+        const p = cls === LU_VINE ? 0.06 : 0.1;
+        if ((bits & LU_BIT_WOODY_OR_MEADOW) && rng() < p) return K_HEDGE;
+        return -1;
+      }
+      default:
+        return -1;
+    }
   }
 }

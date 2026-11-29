@@ -5,6 +5,7 @@ import { terrainHeight, slopeAt, airportNear, getActiveDEM, getCustomAirports } 
 import { hash2, mulberry32, clamp, smoothstep, fbm01 } from '../noise.js';
 import { BROADLEAF_COLORS, CONIFER_COLORS, MAX_CELL_CACHE, SEA_MAX_TREE_Y, TREE_STRIDE, VEG_CELL, _c, _e, _m, _p, _q, _s } from './constants.js';
 import { cellKeyX, cellKeyZ } from './raster.js';
+import { K_FOREST, LU_BROAD_HEIGHT, LU_NONE, LU_ORCHARD, LU_URBAN, luOrchardNodes } from './masks.js';
 
 export class VegetationCellMethods {
   /**
@@ -28,12 +29,14 @@ export class VegetationCellMethods {
     if (dem === this._epochDEM && airports === this._epochAirports
         && this._waterData === this._epochWater
         && this._roadData === this._epochRoad
-        && this._bakedMasks === this._epochMasks) return;
+        && this._bakedMasks === this._epochMasks
+        && this._landuseSrc === this._epochLanduse) return;
     this._epochDEM = dem;
     this._epochAirports = airports;
     this._epochWater = this._waterData;
     this._epochRoad = this._roadData;
     this._epochMasks = this._bakedMasks;
+    this._epochLanduse = this._landuseSrc;
     this.clearCellCache();
   }
 
@@ -105,7 +108,12 @@ export class VegetationCellMethods {
     // valley floor and Karst slopes break into irregular stands.
     const forest = fbm01(baseX * 0.0009, baseZ * 0.0009, 3, 1201);
     const grove = fbm01(baseX * 0.0027 + 31.7, baseZ * 0.0027 - 17.3, 2, 7717);
-    const density = smoothstep(0.44, 0.76, forest) * (0.55 + 0.9 * grove);
+    const legacy = smoothstep(0.44, 0.76, forest) * (0.55 + 0.9 * grove);
+    // With a baked land-use map the cell gate and every stem come from the real
+    // land cover; without one the legacy noise density is used unchanged.
+    const hasLu = this._hasLanduse();
+    const cls0 = hasLu ? this._luClassAt(baseX, baseZ) : LU_NONE;
+    const density = hasLu ? this._luCellGate(baseX, baseZ, cls0, legacy) : legacy;
     if (hash2(cx, cz, 5521) > density) return null;
 
     const hCell = terrainHeight(baseX, baseZ);
@@ -124,12 +132,30 @@ export class VegetationCellMethods {
     }
 
     const rng = mulberry32(((cx * 73856093) ^ (cz * 19349663) ^ 0x51ed) >>> 0);
-    const count = 3 + Math.floor(rng() * 7); // 3..9 stems per wooded cell
+    const count0 = 3 + Math.floor(rng() * 7); // 3..9 stems per wooded cell
+    // Land-use cells: an orchard is a regular lattice (one candidate per node),
+    // a town cell carries 12-17 garden candidates; everything else keeps the walk.
+    const lattice = hasLu && cls0 === LU_ORCHARD ? luOrchardNodes(baseX, baseZ, cell) : null;
+    const count = lattice ? lattice.length / 2
+      : (hasLu && cls0 === LU_URBAN ? 12 + Math.floor(rng() * 6) : count0);
 
     const out = [];
     for (let k = 0; k < count; k++) {
-      const x = baseX + (rng() - 0.5) * cell;
-      const z = baseZ + (rng() - 0.5) * cell;
+      let x;
+      let z;
+      if (lattice) {
+        x = lattice[2 * k];
+        z = lattice[2 * k + 1];
+      } else {
+        x = baseX + (rng() - 0.5) * cell;
+        z = baseZ + (rng() - 0.5) * cell;
+      }
+      // Land-use rule first: rejected stems cost no terrain query.
+      let kind = K_FOREST;
+      if (hasLu) {
+        kind = this._luStemKind(x, z, grove, rng, lattice !== null);
+        if (kind < 0) continue;
+      }
       const y = terrainHeight(x, z);
       this._heightSamples++;
       if (y <= SEA_MAX_TREE_Y) continue;
@@ -141,9 +167,10 @@ export class VegetationCellMethods {
       }
 
       // Broadleaf owns the 30-500 m valley/Karst belt; conifers take over
-      // above ~450 m, with a sparse planted-pine fraction down low.
+      // above ~450 m, with a sparse planted-pine fraction down low. Only forest
+      // stems may be conifers: orchard, garden, scrub and hedge stems are broadleaf.
       const coniferProb = 0.04 + 0.96 * smoothstep(420, 700, y);
-      const isConifer = rng() < coniferProb;
+      const isConifer = rng() < coniferProb && kind === K_FOREST;
       const rot = rng() * Math.PI * 2;
 
       // The rng draw order below is exactly the pre-cache order (species
@@ -167,7 +194,7 @@ export class VegetationCellMethods {
         // Higher altitudes read darker and cooler.
         _c.multiplyScalar(clamp(1.06 - (y - 450) * 0.00035, 0.78, 1.06) * (0.9 + rng() * 0.16));
       } else {
-        const hgt = 6.5 + rng() * 10.5;
+        const hgt = LU_BROAD_HEIGHT[kind][0] + rng() * LU_BROAD_HEIGHT[kind][1];
         trunkH = hgt * (0.34 + rng() * 0.08);
         crownH = hgt * (0.62 + rng() * 0.12);
         thick = 0.55 + hgt * 0.045;
