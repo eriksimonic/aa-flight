@@ -61,10 +61,10 @@ mean diff < 0.2 vs baseline. Target: no source file > ~800 lines.
    procedural textures, LOD/streaming, destruction/craters, quays
 3. [x] `src/main.js` (2959 → 546; `src/app/*.js` mixins) → `app/boot.js`, `app/theater.js`, `app/freecam_mode.js`,
    `app/settings_persist.js`, `app/flight_loop.js`, input bindings
-4. [ ] `scripts/bake_road_sdf.py` (2823) → `scripts/bake/` package: config/constants, OSM loading,
+4. [x] `scripts/bake_road_sdf.py` (2823; now `scripts/bake_roads/` package + CLI) → `scripts/bake/` package: config/constants, OSM loading,
    SDF raster, flatten, city/night bake, CLI
-5. [ ] Then, as needed (done: `vfx.js` → `sim/vfx/`, `vegetation.js` → `world/vegetation/`, `dem.js` → `world/dem/`): `cockpit.js`, `f16.js`, `tactical.js`, `hud.js`,
-   `mcp_bridge.js`, `terrain_editor.js`, `bake_river_sdf.py`, `dem.js`, `settlements.js`
+5. [ ] Then, as needed (done: `vfx.js` → `sim/vfx/`, `vegetation.js` → `world/vegetation/`, `dem.js` → `world/dem/`, `settlements.js` → `world/settlements/`): `cockpit.js`, `f16.js`, `tactical.js`, `hud.js`,
+   `mcp_bridge.js`, `terrain_editor.js`, `bake_river_sdf.py`
 
 ## Phase 2 — Visual realism (each item: before/after shots from views_baseline + new views)
 Target: as photoreal as possible, cinematic, mostly low level; 8 GB GPU / WebGL2 budget.
