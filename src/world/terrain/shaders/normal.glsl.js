@@ -85,6 +85,16 @@ export const DETAIL_NORMAL = /* glsl */`
   float cLen = length( canopyG );
   canopyG *= 0.64 / ( 0.64 + cLen );
   float furBump = forestMask * furDistW * mix( 0.55, 1.0, sunBump ) * 1.15;
+  // 4b-bis) Mid-scale crown clumps (11.5 m and 30 m octaves) at 1-8 km. The
+  // gradients are re-saturated on their own so they are not squashed by the fine
+  // leaf terms above, and they are faded in only past ~1 km (midFarW) so the near
+  // F1 relief is unchanged. Each octave still dies by its own pixel-footprint fade
+  // (fCan1 / fCan2), so the clumps shade as real bumps without shimmer or tiling.
+  vec2 midG = ( can2.yz * rCan2 ) * ( 0.42 * fCan2 )
+            + ( can1.yz * rCan1 ) * ( 0.55 * fCan1 );
+  float midLen = length( midG );
+  midG *= 0.70 / ( 0.70 + midLen );
+  float midBump = forestMask * furDistW * midFarW * mix( 0.50, 1.0, sunBump ) * 1.0;
 
   // Fractured-rock relief slope from the multi-octave bedding/crag stack that
   // the albedo pass assembled. Saturated with the shared hyperbolic falloff so
@@ -163,11 +173,11 @@ export const DETAIL_NORMAL = /* glsl */`
   }
 
   vec3 terrNp = normalize( vec3(
-    terrN.x - ( bumpG.x * bumpAmt + canopyG.x * furBump + openBump.x
+    terrN.x - ( bumpG.x * bumpAmt + canopyG.x * furBump + midG.x * midBump + openBump.x
              + cliffG.x + rockGradN.x ) * landBump
              - cityGrad.x * cityReliefW * bumpFade,
     terrN.y - ( cliffG.y ) * landBump,
-    terrN.z - ( bumpG.y * bumpAmt + canopyG.y * furBump + openBump.y
+    terrN.z - ( bumpG.y * bumpAmt + canopyG.y * furBump + midG.y * midBump + openBump.y
              + cliffG.z + rockGradN.y ) * landBump
              - cityGrad.y * cityReliefW * bumpFade
   ) );

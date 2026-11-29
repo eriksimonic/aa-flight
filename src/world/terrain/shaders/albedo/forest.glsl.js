@@ -74,6 +74,11 @@ export const ALBEDO_FOREST = /* glsl */`  // 3d) Forest canopy mask. Hoisted OUT
   // Lush right down to 800 m - 2 km (alongside the real instanced trees) and
   // bold all the way out to the 35 km horizon where instances are gone.
   float furDistW = 0.55 + 0.45 * smoothstep( 600.0, 3200.0, terrDist );
+  // Mid/far band only (1-2.6 km and out): the 11.5 m and 30 m crown clumps get a
+  // dedicated lit relief term in DETAIL_NORMAL and a matching ridge/gully tone
+  // here, so forested slopes stop reading as flat paint. Zero inside 900 m, so the
+  // near-range F1 look is untouched.
+  float midFarW = smoothstep( 900.0, 2600.0, terrDist );
   // Grove patchiness: thick tight conifer stands on one ridge, naturally
   // broken and thinned canopy on the next flank, instead of an even carpet.
   float grovePatch = smoothstep( 0.18, 0.78, n140.x * 0.6 + n28.x * 0.4 );
@@ -97,6 +102,14 @@ export const ALBEDO_FOREST = /* glsl */`  // 3d) Forest canopy mask. Hoisted OUT
   float spLum = 0.90 + 0.20 * fract( crownSp * 7.31 + can2.w * 3.17 );
   furTint *= mix( 1.0, spLum, mix( 0.4, 1.0, fCan1 ) );
   terrAlb *= mix( vec3( 1.0 ), furTint * furShade, furW );
+
+  // 3e-bis) Canopy ridge / gully tone at range. Crown tops on a convex ridge
+  // take light, the hollows between clumps sit in canopy occlusion. The field is
+  // the same soft-merged 11.5 m / 30 m crown height the normal shades from, so
+  // tone and relief agree. Capped at about +6% / -12% luminance.
+  float ridgeLit = smoothstep( 0.18, 0.62, crownC );
+  float ridgeW = forestMask * furDistW * midFarW * max( fCan1, fCan2 );
+  terrAlb *= mix( vec3( 1.0 ), vec3( mix( 0.88, 1.06, ridgeLit ) ), ridgeW );
 
   // 3g) Fine leaf-cluster / needle-tuft micro-detail layered on top of the
   // crown fur: a 4.2 m bough sub-clump octave plus a 1.8 m dappled individual
