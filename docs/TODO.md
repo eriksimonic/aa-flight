@@ -81,22 +81,30 @@ Target: as photoreal as possible, cinematic, mostly low level; 8 GB GPU / WebGL2
    OSM buildings ARE used, but `bake_vipava_osm.py` reduces each footprint to one min-area OBB
    (clamped 4–120 m) under a 35k stratified budget; ortho is Esri z13 ≈ 9.8 m/px (roofs = 1 px);
    urban ground is a pink/orange fill with stripes. Plan (standard GIS-autogen pipeline):
-   - [ ] T1 bake every footprint polygon + height/levels/roof:shape/kind → `vipava_footprints.bin` (FPRT, 500 m tiles)
-   - [ ] T2 extrude real footprints: walls + roofs (gable/hip via OBB when rectangular, straight-skeleton-lite
+   - [x] T1 bake every footprint polygon + height/levels/roof:shape/kind → `vipava_footprints.bin` (FPRT, 500 m tiles)
+   - [x] T2 (bedf373) extrude real footprints: walls + roofs (gable/hip via OBB when rectangular, straight-skeleton-lite
      or flat otherwise), metre-UV facades per kind, merged per tile, near/mid/far LOD; far = roofs baked into ground
-   - [ ] T4 urban ground = ortho + neutral grade, no pink tint/stripes
+   - [ ] T4/T4b urban ground: stripes + roof repaint removed; remaining pink is IN the 9.8 m/px photo (roofs+yards
+     blend to salmon) → inside the 3D-house ring replace roof-coloured photo texels with yard ground; beyond, desaturate
+   - [ ] T5a building realism (user: "correct but cartoon"): weathered palettes, shadow-map lighting, AO, facade
+     variety, eaves/chimneys. T5b garden trees in town yards. T2b LOD ring 1.8–5 km (blue glass boxes stand out)
    - [ ] high-res town ortho (item 4, GURS DOF) so photo roofs sit under 3D roofs
-3. [ ] **Roads** — T3: near streets as real-width ribbons from OSM centre lines (`vipava_streets.bin`),
+3. [x] **Roads** — T3 (841c3f0) + R1 (420da51: real widths in SDF, thin-line shading, shared grey asphalt). Left:
+   ribbon texture/kerbs/markings, minor bridges. Was: T3: near streets as real-width ribbons from OSM centre lines (`vipava_streets.bin`),
    SDF road paint fades out inside the ribbon range (raster SDF is 9.8 m/px, min render width 10.7 m
    → 4.5 m streets drawn 2.4× too wide); asphalt albedo, not black
 3b. [ ] **Coast** — C1/C2 landed 2026-11-29 (OSM coast SDF drawn on the terrain mesh, ocean plane removed);
    C3 = DEM coast conditioning (sea texels = 0 m, coastal land ≥ 0.5 m) + shallow tint from offshore distance
+3c. [ ] **Lakes** (user 2026-11-29) — each lake keeps its real colour: per-lake colour map baked from the ortho
+   (eroded polygon, robust, smoothed) + clarity + reservoir drawdown band; override table for lakes without photo.
+   L1 = Vogršček only (muddy olive green, turbid). Bohinj (emerald, clear) / Cerknica (blue-green) later — no hi-res data yet
 4. [ ] **Imagery** — fetch Slovenian GURS DOF orthophoto (0.25–0.5 m) for the HD tier, Italian
    AGEA/Regione FVG ortho for the west; cache in `theaters/.bake_cache/` (gitignored);
    harmonize seams (existing `harmonize_vipava_ortho.py` / planned CIELAB pass)
 5. [ ] **Farmland** — per-parcel detail from OSM landuse + ortho: furrow direction per parcel,
    crop-type colour, field edges/hedgerows, no global lattice
-6. [ ] **Trees** — no black-dot billboards at distance (lighting/alpha/LOD), canopy height
+6. [ ] **Trees** — B1 black trees fixed (8f40f8e), F1 canopy cobblestones → crown clusters (a3278ec), F2 subtle
+   mid/far ridge relief (running). Was:  no black-dot billboards at distance (lighting/alpha/LOD), canopy height
    from ARSO LiDAR CHM (cached), species/colour variation, forest-edge transition
 7. [ ] **Night** — street-light networks along roads, warm/cool town mix, light pools on
    ground, distant town glow, moonlit terrain readability (current: very dark ground,
