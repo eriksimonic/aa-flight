@@ -7,6 +7,20 @@
 // streaky look is what sells night traffic from altitude; there is no car body
 // geometry at all, so the whole system is two draw calls.
 //
+// Direction & lane coherence is the whole point of the system:
+//   - every road carries two pre-offset lane polylines (right-hand traffic), so
+//     a car never jumps laterally at a polyline vertex and never drives on the
+//     wrong side,
+//   - all cars of one lane share one class speed, so nobody overtakes anybody
+//     (the old random 18..34 m/s spread made streaking dots merge, split and
+//     "blink" as they passed through each other),
+//   - density comes from real headway (a car every ~7.5 s of travel) instead of
+//     a share of the vehicle budget, so an expressway no longer turns into a
+//     crowded chain of lights,
+//   - brightness is per-instance and view dependent: headlights face the
+//     camera while a car closes, taillights once it has passed, both fade out
+//     with distance and at the polyline ends instead of popping.
+//
 // The class is headless-safe: `new RoadTrafficSystem(null)` still normalizes
 // the roads, spawns vehicles and advances them along their polylines, so
 // `tests/living_vipava_test.mjs` can verify motion and wrapping without WebGL.
@@ -17,13 +31,36 @@ import { hash2, clamp } from './noise.js';
 // Roads shorter than this read as driveways at 10 km altitude; skip them.
 const MIN_ROAD_LENGTH = 350; // metres of polyline
 const MAX_ROADS = 180; // longest/major polylines kept per theater
-const LANE_OFFSET = 1.8; // right-of-centre offset so two-way traffic separates
 const LIGHT_LIFT = 1.15; // lamps this far above the sampled terrain
 const CULL_RANGE = 22000; // streaks are sub-pixel beyond this
-const SPEED_MIN = 18; // m/s (~65 km/h)
-const SPEED_MAX = 34; // m/s (~122 km/h, H4 expressway)
+const CULL_FADE_START = 0.72; // fraction of CULL_RANGE where glows start to die
+const END_FADE = 70; // metres of ramp-in/out at each polyline end
 const OPACITY_DAY = 0.18; // subtle daytime glint
 const OPACITY_NIGHT = 0.95; // full glowing streaks after dusk
+
+// Road classes: 0 = secondary, 1 = trunk/primary, 2 = motorway/expressway.
+const CLASS_SECONDARY = 0;
+const CLASS_PRIMARY = 1;
+const CLASS_MOTORWAY = 2;
+
+// Cruise bands (m/s) per class. The headless acceptance test pins every speed
+// inside 18..34 m/s, so village streets cruise at ~18-20 m/s instead of the
+// 12-16 m/s a real hamlet road would see.
+const SPEED_BANDS = [
+  [18, 20.5], // secondary
+  [20, 23], // trunk / primary
+  [28, 33], // motorway / expressway
+];
+
+// Right-hand lane offset (metres off the centreline) per class.
+const LANE_OFFSETS = [1.5, 1.8, 1.8];
+
+// Realistic spacing: a car every `speed * HEADWAY_SECONDS` metres of lane.
+const HEADWAY_SECONDS = 7.5;
+const MIN_SPACING = 130;
+const MAX_SPACING = 260;
+const MAX_PER_DIRECTION = 60; // sanity cap for one immense polyline
+const MAX_PASSES = 6; // leftover budget redistribution passes
 
 // Vehicle budget per quality preset. The instanced pools are sized once.
 const VEHICLES_BY_QUALITY = { low: 120, medium: 220, high: 320 };
@@ -33,14 +70,52 @@ const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _e = new THREE.Euler();
 const _m = new THREE.Matrix4();
+// Transient sample target (position + unit tangent); callers read it at once.
+const _smp = { x: 0, y: 0, z: 0, tx: 0, tz: 1 };
+
+/** Smooth 0..1 ramp; the JS twin of GLSL smoothstep. */
+function smooth01(edge0, edge1, x) {
+  const span = edge1 - edge0;
+  const t = clamp(span !== 0 ? (x - edge0) / span : 0, 0, 1);
+  return t * t * (3 - 2 * t);
+}
 
 /**
  * One vehicle's logical state and world position.
  * `x/y/z` is the car centre (for tests, stats and culling); the visual
- * streaks are placed 2.7 m fore and aft of it.
+ * streaks are placed ~2.7 m fore and ~2.5 m aft of it.
  */
 function makeVehicle(roadIndex, s, dir, speed) {
   return { road: roadIndex, s, dir, speed, x: 0, y: 0, z: 0 };
+}
+
+/**
+ * Offset a polyline into one traffic lane.
+ *
+ * `offset` is positive for the right-hand lane of the +s direction. Each
+ * vertex uses the bisector tangent of its neighbours, so the lane polyline
+ * chamfers through junctions instead of jumping sideways by the full lateral
+ * offset the way a raw per-segment normal does.
+ */
+function offsetPolyline(points, offset) {
+  const n = points.length;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const p0 = points[i > 0 ? i - 1 : 0];
+    const p1 = points[i < n - 1 ? i + 1 : n - 1];
+    let tx = p1.x - p0.x;
+    let tz = p1.z - p0.z;
+    const len = Math.hypot(tx, tz);
+    if (len > 1e-6) {
+      tx /= len;
+      tz /= len;
+    } else {
+      tx = 0;
+      tz = 1;
+    }
+    out[i] = { x: points[i].x - tz * offset, z: points[i].z + tx * offset };
+  }
+  return out;
 }
 
 export class RoadTrafficSystem {
@@ -68,12 +143,16 @@ export class RoadTrafficSystem {
     if (!this.scene) return;
 
     // Headlights: a long warm-white streak; taillights: a shorter, redder one.
+    // Both are additive glows: on a dark valley floor an additive streak reads
+    // as emitted light, and it lets the per-instance colour fade to black
+    // (invisible) instead of drawing a dark box over the terrain.
     this.headMaterial = new THREE.MeshBasicMaterial({
       color: 0xfff2d2,
       toneMapped: false,
       transparent: true,
       opacity: OPACITY_DAY,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
     this.tailMaterial = new THREE.MeshBasicMaterial({
       color: 0xff2a1e,
@@ -81,6 +160,7 @@ export class RoadTrafficSystem {
       transparent: true,
       opacity: OPACITY_DAY,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
 
     const headGeo = new THREE.BoxGeometry(0.7, 0.42, 5.6);
@@ -89,6 +169,12 @@ export class RoadTrafficSystem {
     this.tailMesh = new THREE.InstancedMesh(tailGeo, this.tailMaterial, this.maxVehicles);
     for (const mesh of [this.headMesh, this.tailMesh]) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      // Per-instance brightness: distance fade, end-of-road fade and the
+      // view-dependent head/tail split all live in the instance colour.
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(
+        new Float32Array(this.maxVehicles * 3), 3,
+      );
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;
       mesh.renderOrder = 2;
@@ -152,12 +238,13 @@ export class RoadTrafficSystem {
       const kind = typeof raw.kind === 'string' ? raw.kind : '';
       // Prefer real highways/arterials; the bake has no kind tags, so a wide
       // carriageway is the reliable proxy for the H4 expressway.
-      const major = /motorway|trunk|primary|highway|express|arterial/i.test(kind)
-        ? 2
-        : width >= 13 ? 2 : width >= 9 ? 1 : 0;
+      let cls;
+      if (/motorway|express|trunk|highway/i.test(kind)) cls = CLASS_MOTORWAY;
+      else if (/primary|arterial|secondary/i.test(kind)) cls = CLASS_PRIMARY;
+      else cls = width >= 13 ? CLASS_MOTORWAY : width >= 8.5 ? CLASS_PRIMARY : CLASS_SECONDARY;
       const bridge = raw.b === 1 || raw.bridge === true;
 
-      prepared.push({ points, cum, total, width, kind, major, bridge });
+      prepared.push({ points, cum, total, width, kind, major: cls, cls, bridge });
     }
 
     prepared.sort((a, b) => (b.major - a.major) || (b.total - a.total));
@@ -189,7 +276,22 @@ export class RoadTrafficSystem {
           ys[i] = sampleHeight(r.points[i].x, r.points[i].z) + LIGHT_LIFT;
         }
       }
-      return { ...r, ys };
+
+      const [speedLo, speedHi] = SPEED_BANDS[r.cls] || SPEED_BANDS[CLASS_PRIMARY];
+      const lane = LANE_OFFSETS[r.cls] || LANE_OFFSETS[CLASS_PRIMARY];
+      const speedMid = (speedLo + speedHi) * 0.5;
+      const spacing = clamp(speedMid * HEADWAY_SECONDS, MIN_SPACING, MAX_SPACING);
+
+      return {
+        ...r,
+        ys,
+        lane,
+        speedLo,
+        speedHi,
+        spacing,
+        laneFwd: offsetPolyline(r.points, lane),
+        laneRev: offsetPolyline(r.points, -lane),
+      };
     });
 
     this._spawnVehicles();
@@ -200,9 +302,9 @@ export class RoadTrafficSystem {
   }
 
   /**
-   * Advance every car along its polyline, wrapping seamlessly, and rewrite the
-   * instanced streak matrices. `night` fades the glow in from a daytime glint
-   * (0.18) to full brightness (0.95) and culls anything beyond 22 km.
+   * Advance every car along its lane polyline, wrapping seamlessly, and rewrite
+   * the instanced streak matrices. `night` fades the glow in from a daytime
+   * glint (0.18) to full brightness (0.95) and culls anything beyond 22 km.
    */
   update(dt, cameraPos = null, night = 0) {
     const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
@@ -211,6 +313,7 @@ export class RoadTrafficSystem {
     const camZ = cameraPos ? Number(cameraPos.z) : NaN;
     const hasCam = Number.isFinite(camX) && Number.isFinite(camZ);
     const range2 = CULL_RANGE * CULL_RANGE;
+    const fadeStart = CULL_RANGE * CULL_FADE_START;
 
     const opacity = OPACITY_DAY + (OPACITY_NIGHT - OPACITY_DAY) * n;
     if (this.headMaterial && opacity !== this._opacity) {
@@ -221,6 +324,8 @@ export class RoadTrafficSystem {
 
     const head = this.headMesh;
     const tail = this.tailMesh;
+    const headColor = head ? head.instanceColor : null;
+    const tailColor = tail ? tail.instanceColor : null;
     const headScaleZ = 1 + 0.55 * n;
     let out = 0;
 
@@ -233,52 +338,88 @@ export class RoadTrafficSystem {
       const total = road.total;
       v.s = ((v.s % total) + total) % total;
 
-      const sample = this._sampleAt(road, v.s);
+      // Lane-coherent sample: the pre-offset polyline already sits 1.5-1.8 m
+      // right of the centreline for this travel direction.
+      const sample = this._sampleAt(road, v.s, v.dir);
       const fx = sample.tx * v.dir;
       const fz = sample.tz * v.dir;
-      // Right-hand perpendicular of the travel direction: two-way traffic
-      // separates cleanly into opposite lanes instead of overlapping.
-      const lane = LANE_OFFSET * v.dir;
-      const cx = sample.x - sample.tz * lane;
-      const cz = sample.z + sample.tx * lane;
-      v.x = cx;
+      v.x = sample.x;
       v.y = sample.y;
-      v.z = cz;
+      v.z = sample.z;
 
-      if (hasCam) {
-        const dx = cx - camX;
-        const dz = cz - camZ;
-        if (dx * dx + dz * dz > range2) continue;
+      // Soft ramp at both polyline ends: a car reaching the end of the baked
+      // extract fades out instead of popping out mid-highway.
+      let glow = 1;
+      if (total > END_FADE * 2) {
+        glow = smooth01(0, END_FADE, v.s) * smooth01(0, END_FADE, total - v.s);
       }
 
-      if (head && out < this.maxVehicles) {
+      // View-dependent head/tail split: headlights only face the camera while
+      // the car is closing on it, taillights only once it has passed. Seen
+      // from the side both read at about half strength, exactly like real
+      // traffic seen from altitude.
+      let headVis = 1;
+      let tailVis = 1;
+      if (hasCam) {
+        // (dx, dz) points from the car towards the camera, so `align` is +1
+        // when the camera sits straight ahead of the car (headlights face us)
+        // and -1 once the car has driven past (we see its taillights).
+        const dx = camX - v.x;
+        const dz = camZ - v.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > range2) continue;
+        const d = Math.sqrt(d2);
+        glow *= 1 - smooth01(fadeStart, CULL_RANGE, d);
+        const inv = d > 1 ? 1 / d : 1;
+        const align = (fx * dx + fz * dz) * inv;
+        headVis = 0.14 + 0.86 * smooth01(-0.55, 0.45, align);
+        tailVis = 0.14 + 0.86 * smooth01(0.55, -0.45, align);
+      }
+
+      if (head && tail && out < this.maxVehicles) {
         const yaw = Math.atan2(fx, fz);
         _e.set(0, yaw, 0);
         _q.setFromEuler(_e);
 
-        _p.set(cx + fx * 2.7, sample.y, cz + fz * 2.7);
+        _p.set(v.x + fx * 2.7, sample.y, v.z + fz * 2.7);
         _s.set(1, 1, headScaleZ);
         _m.compose(_p, _q, _s);
         head.setMatrixAt(out, _m);
 
-        _p.set(cx - fx * 2.5, sample.y - 0.08, cz - fz * 2.5);
+        _p.set(v.x - fx * 2.5, sample.y - 0.08, v.z - fz * 2.5);
         _s.set(1, 1, 1);
         _m.compose(_p, _q, _s);
         tail.setMatrixAt(out, _m);
+
+        if (headColor) {
+          const k = glow * headVis;
+          headColor.setXYZ(out, k, k * 0.93, k * 0.80);
+        }
+        if (tailColor) {
+          const k = glow * tailVis;
+          tailColor.setXYZ(out, k, k * 0.20, k * 0.13);
+        }
       }
 
       out++;
     }
 
     if (head) {
-      head.count = out;
-      tail.count = out;
+      // A quality switch can shrink `maxVehicles` before the next respawn;
+      // never ask the pool to draw past its allocation.
+      const drawn = Math.min(out, this.maxVehicles);
+      head.count = drawn;
+      tail.count = drawn;
       head.instanceMatrix.needsUpdate = true;
       tail.instanceMatrix.needsUpdate = true;
+      if (headColor) headColor.needsUpdate = true;
+      if (tailColor) tailColor.needsUpdate = true;
+      this.stats.visible = drawn;
+    } else {
+      this.stats.visible = out;
     }
-    this.stats.visible = out;
     this.stats.vehicles = this.vehicles.length;
-    return out;
+    return this.stats.visible;
   }
 
   /** Drop every custom road and vehicle (meshes are kept for reuse). */
@@ -316,47 +457,88 @@ export class RoadTrafficSystem {
   // -------------------------------------------------------------------------
   // Internals
   // -------------------------------------------------------------------------
-  /** Spawn up to `maxVehicles` cars, proportional to road length, both ways. */
+  /**
+   * Spawn cars at realistic headway, both directions, then thin the whole
+   * network proportionally if the quality preset cannot pay for that density.
+   * One lane = one speed, so no car ever overtakes (and overlaps) another.
+   */
   _spawnVehicles() {
     this.vehicles = [];
     if (this.roads.length === 0) return;
+    const budget = Math.max(0, Math.floor(this.maxVehicles || 0));
+    if (budget <= 0) return;
 
-    let totalLength = 0;
-    for (const road of this.roads) totalLength += road.total;
-    if (!(totalLength > 0)) return;
-
-    const budget = this.maxVehicles;
-    let spawned = 0;
-
+    // 1) What the real headway asks for, per road and direction.
+    const caps = new Array(this.roads.length);
+    let desired = 0;
     for (let ri = 0; ri < this.roads.length; ri++) {
       const road = this.roads[ri];
-      const remaining = budget - spawned;
-      if (remaining <= 0) break;
-      // Cars every ~900 m, at least one per road, capped by the remaining pool.
-      const share = budget * (road.total / totalLength);
-      const want = Math.min(remaining, Math.max(1, Math.round(share)));
-      for (let k = 0; k < want; k++) {
-        const hDir = hash2(ri * 131 + k, 17, 0x51ed270b);
-        const hSpeed = hash2(k * 67 + ri, 29, 0x9e3779b1);
-        const dir = hDir < 0.5 ? 1 : -1;
-        const speed = SPEED_MIN + (SPEED_MAX - SPEED_MIN) * hSpeed;
-        const v = makeVehicle(ri, ((k + 0.5) / want) * road.total, dir, speed);
-        const sample = this._sampleAt(road, v.s);
-        const lane = LANE_OFFSET * dir;
-        v.x = sample.x - sample.tz * lane;
-        v.y = sample.y;
-        v.z = sample.z + sample.tx * lane;
-        this.vehicles.push(v);
+      const cap = clamp(Math.floor(road.total / road.spacing), 1, MAX_PER_DIRECTION);
+      caps[ri] = cap;
+      desired += cap * 2;
+    }
+
+    // 2) Fit the budget: scale everything down, then hand the leftover slots
+    // back to the most major / longest roads (this.roads is already sorted).
+    let perDir;
+    if (desired <= budget) {
+      perDir = caps;
+    } else {
+      const keep = budget / desired;
+      perDir = new Array(this.roads.length);
+      let used = 0;
+      for (let ri = 0; ri < this.roads.length; ri++) {
+        const c = Math.floor(caps[ri] * keep);
+        perDir[ri] = c;
+        used += c * 2;
       }
-      spawned += want;
+      let left = budget - used;
+      for (let pass = 0; pass < MAX_PASSES && left >= 2; pass++) {
+        let grew = false;
+        for (let ri = 0; ri < perDir.length && left >= 2; ri++) {
+          if (perDir[ri] < caps[ri]) {
+            perDir[ri]++;
+            left -= 2;
+            grew = true;
+          }
+        }
+        if (!grew) break;
+      }
+    }
+
+    // 3) Space the cars evenly down each lane. The two directions use a half
+    // slot phase offset so opposing headlights never sit wing-to-wing.
+    let spawned = 0;
+    for (let ri = 0; ri < this.roads.length && spawned < budget; ri++) {
+      const want = Math.min(perDir[ri], Math.floor((budget - spawned) / 2));
+      if (want <= 0) continue;
+      const road = this.roads[ri];
+      for (let d = 0; d < 2; d++) {
+        const dir = d === 0 ? 1 : -1;
+        // One deterministic cruise speed per lane, inside the class band.
+        const t = hash2(ri * 17 + (dir > 0 ? 5 : 11), dir > 0 ? 3 : 7, 0x9e3779b1);
+        const speed = road.speedLo + (road.speedHi - road.speedLo) * t;
+        const phase = dir > 0 ? 0 : 0.5;
+        for (let k = 0; k < want; k++) {
+          const s = (((k + 0.5 + phase) / want) % 1) * road.total;
+          const v = makeVehicle(ri, s, dir, speed);
+          const sample = this._sampleAt(road, s, dir);
+          v.x = sample.x;
+          v.y = sample.y;
+          v.z = sample.z;
+          this.vehicles.push(v);
+          spawned++;
+        }
+      }
     }
   }
 
   /**
-   * Interpolate position, elevation and unit tangent at arc length `s`.
+   * Interpolate lane position, elevation and unit tangent at arc length `s`.
    * `cum` is a sorted cumulative-length table, so this is a binary search.
+   * Returns the module-level `_smp` scratch object: read it immediately.
    */
-  _sampleAt(road, s) {
+  _sampleAt(road, s, dir = 1) {
     const cum = road.cum;
     const last = cum.length - 1;
     const dist = clamp(s, 0, road.total);
@@ -369,11 +551,13 @@ export class RoadTrafficSystem {
     }
     const segLen = cum[lo + 1] - cum[lo];
     const t = segLen > 1e-6 ? (dist - cum[lo]) / segLen : 0;
-    const p0 = road.points[lo];
-    const p1 = road.points[lo + 1];
-    const x = p0.x + (p1.x - p0.x) * t;
-    const z = p0.z + (p1.z - p0.z) * t;
-    const y = road.ys[lo] + (road.ys[lo + 1] - road.ys[lo]) * t;
+    const pts = dir < 0 ? road.laneRev : road.laneFwd;
+    const p0 = pts[lo];
+    const p1 = pts[lo + 1];
+    const out = _smp;
+    out.x = p0.x + (p1.x - p0.x) * t;
+    out.z = p0.z + (p1.z - p0.z) * t;
+    out.y = road.ys[lo] + (road.ys[lo + 1] - road.ys[lo]) * t;
     let tx = p1.x - p0.x;
     let tz = p1.z - p0.z;
     const len = Math.hypot(tx, tz);
@@ -384,6 +568,8 @@ export class RoadTrafficSystem {
       tx = 0;
       tz = 1;
     }
-    return { x, y, z, tx, tz };
+    out.tx = tx;
+    out.tz = tz;
+    return out;
   }
 }

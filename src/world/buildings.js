@@ -130,6 +130,15 @@ const AERIAL_HAZE_GLSL = /* glsl */`
     col = mix(col, vec3(bLum), distDesat);
     col = mix(col, atmosCol, aerialT * 0.62 * dayVis);
     col += dustGlow * miePhase * aerialT * 0.14 * dayVis * (0.5 + 0.5 * lowAir);
+
+    // Night: the same air, now a whisper-thin cool veil. It grows with distance
+    // and with the thin low-level valley air, so distant 3D blocks dissolve into
+    // the haze the terrain sits in instead of standing out as razor-sharp dark
+    // silhouettes. Kept very dim and blue so unlit walls still read as unlit.
+    float nightHaze = uNight * smoothstep(1400.0, 11000.0, bDist);
+    nightHaze = clamp(nightHaze * (0.40 + 0.36 * lowAir), 0.0, 0.55);
+    vec3 nightVeil = uSkyColor * 0.45 + vec3(0.008, 0.011, 0.019);
+    col = mix(col, nightVeil, nightHaze * 0.60);
   }
 `;
 
@@ -325,17 +334,40 @@ function makeBuildingMaterial() {
           vec3 tvColor = mix(vec3(0.34, 0.60, 1.0), vec3(0.36, 0.64, 1.0), tvWave);
           tvColor = mix(tvColor, vec3(0.68, 0.84, 1.0), tvWave * 0.45);
           winColor = mix(winColor, tvColor, isTV);
+          // A touch warmer than the raw palette: night glass in a warm-lit room
+          // carries a gentle amber cast, which also softens how abruptly the
+          // emission steps out of the dark facade.
+          winColor *= vec3(1.0, 0.975, 0.93);
           // Wide per-room intensity spread: a dim bedside lamp (0.38) up to a
           // bright kitchen/living room (1.05). Overall emission sits ~20% below the
           // old 1.45x so facades read as lived-in, not floodlit.
           float brightness = 0.38 + 0.60 * h21(cell * 3.17 + instCell + 7.1) + 0.07 * rnd;
           col += winColor * lit * uNight * 1.15 * brightness;
+          // Softer transition out of every lit room: a dim halo bleeds just past
+          // the crisp cutout (light does not stop dead at the frame) and a faint
+          // sodium-coloured bounce warms the glass, matched to the terrain's
+          // baked night light pool (vec3(1.0, 0.55, 0.18)).
+          float haloX = smoothstep(0.10 - aa.x * 2.0, 0.10 + aa.x * 2.0, g.x) *
+                        (1.0 - smoothstep(0.90 - aa.x * 2.0, 0.90 + aa.x * 2.0, g.x));
+          float haloY = smoothstep(0.22 - aa.y * 2.0, 0.22 + aa.y * 2.0, g.y) *
+                        (1.0 - smoothstep(0.94 - aa.y * 2.0, 0.94 + aa.y * 2.0, g.y));
+          float halo = clamp(haloX * haloY - winX * winY, 0.0, 1.0) * wall;
+          halo *= 1.0 - max(nyqX, nyqY);
+          col += winColor * lit * uNight * 0.20 * brightness * halo;
+          col += vec3(1.0, 0.55, 0.18) * lit * uNight * 0.05 * brightness;
         }
 
         // Ground contact ambient occlusion over the bottom of each block so every
         // building sits firmly anchored on the satellite imagery instead of
-        // hovering, while still never crushing the wall to black.
-        col *= mix(0.56, 1.0, smoothstep(0.0, 0.24, vLocal.y));
+        // hovering, while still never crushing the wall to black. Night keeps a
+        // shallower skirt: a heavy black base under every block was the biggest
+        // source of hard building-vs-ground contrast after dusk.
+        float contactAO = mix(0.56, 0.74, uNight);
+        col *= mix(contactAO, 1.0, smoothstep(0.0, 0.24, vLocal.y));
+        vec3 wallCol = col;
+        // Softer eave line: the last sliver of wall under the roof gives up a
+        // little brightness so the wall-to-roof step is not a razor cut.
+        col *= mix(1.0, 1.0 - 0.06 * uNight, wall * smoothstep(0.88, 1.0, vLocal.y));
 
         // Vipava/Adriatic roofs: mostly weathered terracotta tiles with a
         // minority of dark slate, hashed per building, mottled per tile and lit
@@ -374,7 +406,20 @@ function makeBuildingMaterial() {
         // Lift the big slabs slightly so the corrugation and gravel stay
         // legible in oblique views under ACES tone mapping.
         roofCol *= mix(1.0, 1.08, isLarge);
+        // Softer night roof/wall contrast: after dusk a moonlit block should read
+        // as one soft mass, so the dark cap keeps a share of the wall radiance
+        // (ambient + warm window bounce) instead of stamping a hard black lid on
+        // every building.
+        roofCol = mix(roofCol, wallCol, uNight * 0.22);
         col = mix(col, roofCol, roof);
+
+        // Gentle silhouette softening: a cool sky-glow veil that grows towards
+        // grazing angles (a block's own outline), so building edges melt into the
+        // night air instead of cutting hard lines against the dark ground. Front
+        // faces get almost none of it, so unlit walls stay properly dark.
+        float edgeFacing = 1.0 - clamp(abs(dot(n, viewDir)), 0.0, 1.0);
+        float rimVeil = uNight * (0.10 + 0.90 * smoothstep(0.15, 1.0, edgeFacing));
+        col += (uSkyColor * 0.55 + vec3(0.006, 0.008, 0.014)) * rimVeil * 0.55;
 
         ${AERIAL_HAZE_GLSL}
 
@@ -468,7 +513,7 @@ function makePlinthMaterial() {
         vec3 col = base * (uAmbient * 1.10 + uSunColor * (ndl * 0.68 + wrap * 0.22));
         // Ground contact darkening along the base of the retaining wall.
         col *= mix(0.76, 1.0, smoothstep(0.0, 0.35, vLocal.y));
-        col *= 1.0 - uNight * 0.25;
+        col *= 1.0 - uNight * 0.14;
 
         ${AERIAL_HAZE_GLSL}
 
@@ -580,7 +625,7 @@ function makeRoofMaterial() {
         vec3 skyFill = vec3(0.74, 0.70, 0.64) * (0.05 + 0.05 * wrap);
         col += skyFill * (1.0 - uNight);
         col *= 1.04;
-        col *= 1.0 - uNight * 0.20;
+        col *= 1.0 - uNight * 0.14;
 
         ${AERIAL_HAZE_GLSL}
 

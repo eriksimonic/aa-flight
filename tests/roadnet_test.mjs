@@ -275,6 +275,90 @@ const hillHeight = (x, z) => 10 + 0.25 * x + 0.1 * z;
   net.dispose();
 }
 
+// ------------------------------------------------ 7. bridges-only 3D ribbons
+{
+  // Baked road SDFs paint every ground road, so the live renderer builds 3D
+  // ribbons for bridges/viaducts only. `bridgesOnly` must drop ground-only
+  // custom roads while keeping default callers (and the tests above) intact.
+  const bridged = [];
+  const scene = {
+    add: (o) => bridged.push(o),
+    remove: (o) => { const i = bridged.indexOf(o); if (i >= 0) bridged.splice(i, 1); },
+  };
+  const net = new RoadNetwork(scene, { name: 'medium', roadDetail: true }, { bridgesOnly: true });
+  check(net.bridgesOnly === true, 'bridgesOnly option was not retained');
+  check(bridged.length === 1 && bridged[0] === net.mesh,
+    'bridgesOnly must still add exactly one root mesh');
+  check(net.pierMesh && net.pierMesh.parent === net.mesh,
+    'bridgesOnly pierMesh must stay a child of net.mesh');
+
+  // One ground-only road far west, two bridges leaving from z = 0 and z = 8000.
+  const ground = { w: 9, pts: [[-9000, 20000], [-8000, 20000]] };
+  const bridgeA = { w: 12, b: 1, pts: [[3000, 0], [3600, 0]] };
+  const bridgeB = { w: 8, bridge: true, points: [{ x: 0, z: 8000 }, { x: 600, z: 8000 }] };
+  const parsed = net.setCustomRoads([ground, bridgeA, bridgeB]);
+  check(Array.isArray(parsed) && parsed.length === 2,
+    `bridgesOnly kept ${parsed && parsed.length} roads, expected the 2 bridges`);
+  check(parsed.every((r) => r.bridge === true), 'bridgesOnly kept a non-bridge road');
+
+  const camera = { position: new Vector3(1200, 300, 0) };
+  net.update(camera);
+  check(net.stats.segments > 0, 'bridgesOnly built no bridge spans');
+  check(net.stats.bridges === 2, `bridgesOnly counted ${net.stats.bridges} bridges, expected 2`);
+
+  const pos = net.mesh.geometry.getAttribute('position');
+  check(pos.count > 0, 'bridgesOnly bridge geometry is empty');
+  let deckVerts = 0;
+  let allOnBridges = true;
+  let minX = Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    if (i % 4 >= 2) continue; // skirts
+    deckVerts++;
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    minX = Math.min(minX, x);
+    const onA = z > -7 && z < 7 && x > -1 && x < 3601;
+    const onB = z > 7993 && z < 8007 && x > -1 && x < 601;
+    if (!onA && !onB) allOnBridges = false;
+  }
+  check(deckVerts > 0, 'bridgesOnly emitted no deck vertices');
+  check(allOnBridges, 'bridgesOnly deck vertices escaped the bridge polylines');
+  check(minX > -10, `bridgesOnly built a ground ribbon at x=${minX} (ground road was not dropped)`);
+
+  // A ground-only OSM list must still suppress the procedural fallback and
+  // produce zero ribbon triangles.
+  const onlyGround = net.setCustomRoads([ground]);
+  check(Array.isArray(onlyGround) && onlyGround.length === 0,
+    'bridgesOnly did not report an empty bridge list');
+  check(net.customRoads !== null, 'bridgesOnly re-enabled the procedural ground network');
+  net.update(camera);
+  check(net.stats.segments === 0, `ground-only list still built ${net.stats.segments} segments`);
+  check(net.mesh.visible === false, 'ground-only list left the ribbon mesh visible');
+
+  // Control: the same roads WITHOUT bridgesOnly keep the ground ribbon, so the
+  // regression only affects the opted-in renderer.
+  const control = new RoadNetwork(scene, { name: 'medium', roadDetail: true });
+  check(control.bridgesOnly === false, 'default RoadNetwork must not be bridges-only');
+  const controlRoads = control.setCustomRoads([ground, bridgeA, bridgeB]);
+  check(controlRoads.length === 3, 'default setCustomRoads dropped a ground road');
+  control.update(camera);
+  const cPos = control.mesh.geometry.getAttribute('position');
+  let controlMinX = Infinity;
+  let sawGroundZ = false;
+  for (let i = 0; i < cPos.count; i++) {
+    if (i % 4 >= 2) continue;
+    controlMinX = Math.min(controlMinX, cPos.getX(i));
+    if (Math.abs(cPos.getZ(i) - 20000) < 7) sawGroundZ = true;
+  }
+  check(controlMinX < -8000, 'control build did not include the ground road');
+  check(sawGroundZ, 'control build did not keep the ground road at z = 20000');
+
+  // Null still reverts to the procedural network.
+  check(net.setCustomRoads(null) === null, 'setCustomRoads(null) did not reset');
+  net.dispose();
+  control.dispose();
+}
+
 // -------------------------------------------------------------------- report
 if (failures.length) {
   console.error(`ROADNET CHECKS FAILED (${failures.length}/${checks}):`);

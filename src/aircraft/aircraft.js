@@ -60,9 +60,6 @@ export class Aircraft {
     this.chasePitch = 0;
     this.chaseDist = CONFIG.camera.chaseDistance;
     this.chaseLocked = false;
-    // Detach-jerk accumulator: sub-4px jitter is ignored and slow drift bleeds
-    // off, so only a real flick or quick swipe unlocks the follow camera.
-    this._detachAccum = 0;
     // Index into FOLLOW_PRESETS; survives setMode()/detach so re-pressing V
     // returns to the preset the pilot was flying. Reset zeroes it.
     this.followPresetIndex = 0;
@@ -118,7 +115,6 @@ export class Aircraft {
     this._camInit = false;
     this.mode = 'cockpit';
     this.chaseLocked = false;
-    this._detachAccum = 0;
     this.followPresetIndex = 0;
     this._airport = null;
     this._airportTimer = 0;
@@ -131,7 +127,6 @@ export class Aircraft {
     this.dopplerRatio = 1.0;
     // Any mode switch drops the rigid follow lock so the new rig is free.
     this.chaseLocked = false;
-    this._detachAccum = 0;
     if (mode === 'cockpit') {
       this.camera.fov = CONFIG.camera.cockpitFov;
     } else {
@@ -181,7 +176,6 @@ export class Aircraft {
     this.chaseYaw = 0;
     this.chasePitch = p.elevRad;
     this.chaseLocked = true;
-    this._detachAccum = 0;
     // Glide from the current camera position only when stepping into a preset
     // that has catch-up; from another camera mode or onto the rigid preset 0,
     // snap cleanly to the new pose instead.
@@ -383,50 +377,44 @@ export class Aircraft {
     }
 
     if (this.mode === 'chase' || this.mode === 'orbit') {
-      // Locked follow rig: only real mouse motion (pointer-lock look or
-      // left-drag) detaches it. Keys and the wheel are deliberately ignored so
-      // the camera "sticks" to the jet until the pilot grabs the mouse.
-      const locked = this.mode === 'chase' && this.chaseLocked;
+      // Locked follow rig. The lock is purely a preset pose, never resistance:
+      // the first pixel of mouse motion (pointer-lock look, left-drag or
+      // right-drag) hands control back immediately, and the first wheel notch
+      // zooms. No deadzone, no accumulator — input lands on the same frame.
       const p = FOLLOW_PRESETS[this.followPresetIndex] || FOLLOW_PRESETS[0];
-      // Detach intent. Small mouse bumps must never steal the locked view, so
-      // sub-4px jitter is discarded outright, the accumulator bleeds off at
-      // 90 px/s (spaced-out nudges can never pile up), and only a real jerk —
-      // a single-frame >= 22 px flick or a quick swipe summing >= 42 px —
-      // hands the camera back to the pilot.
-      let moveMag = 0;
-      if (locked) {
-        this._detachAccum = Math.max(0, this._detachAccum - dt * 90);
-        if (input && (input.pointerLocked || (input.mouse.buttons & 1))) {
-          moveMag = Math.hypot(input.mouse.dx || 0, input.mouse.dy || 0);
-          if (moveMag >= 4) this._detachAccum += moveMag;
-        }
-      }
-      const hasMouseMove = locked && (moveMag >= 22 || this._detachAccum >= 42);
+      const locked = this.mode === 'chase' && this.chaseLocked;
+      const mdx = input ? (input.mouse.dx || 0) : 0;
+      const mdy = input ? (input.mouse.dy || 0) : 0;
+      const wheel = input ? (input.mouse.wheel || 0) : 0;
+      const dragLook = !!input
+        && (input.pointerLocked || (input.mouse.buttons & 1) || (input.mouse.buttons & 4));
 
-      if (hasMouseMove) {
-        this._detachAccum = 0;
+      if (locked && ((dragLook && (mdx || mdy)) || wheel)) {
+        // Seed the free rig from the active preset pose so the hand-off never
+        // jumps, then apply this frame's delta/zoom below.
         this.chaseLocked = false;
-        this.chaseYaw = -(input.mouse.dx || 0) * 0.005;
-        this.chasePitch = clamp(p.elevRad + (input.mouse.dy || 0) * 0.004, -0.8, 1.1);
-        // Seed the free rig from the active preset so the hand-off never jumps.
+        this.chaseYaw = 0;
+        this.chasePitch = p.elevRad;
         this.chaseDist = p.dist;
-      } else if (!locked && input) {
-        if (input.mouse.wheel) {
-          this.chaseDist = clamp(this.chaseDist + input.mouse.wheel * 3, 12, 90);
+      }
+
+      if (!this.chaseLocked && input) {
+        if (wheel) {
+          this.chaseDist = clamp(this.chaseDist * Math.pow(1.12, wheel), 7, 140);
         }
-        if ((input.pointerLocked || (input.mouse.buttons & 1)) && (input.mouse.dx || input.mouse.dy)) {
-          this.chaseYaw -= input.mouse.dx * 0.005;
-          this.chasePitch = clamp(this.chasePitch + input.mouse.dy * 0.004, -0.8, 1.1);
+        if (dragLook && (mdx || mdy)) {
+          this.chaseYaw -= mdx * 0.005;
+          this.chasePitch = clamp(this.chasePitch + mdy * 0.004, -1.30, 1.30);
         }
         if (input.anyDown('AltLeft', 'AltRight')) {
           // keyboard orbit control (Alt + arrows) + Alt ± distance
           const panYaw = (input.isDown('ArrowLeft') ? 1 : 0) - (input.isDown('ArrowRight') ? 1 : 0);
           const panPitch = (input.isDown('ArrowUp') ? 1 : 0) - (input.isDown('ArrowDown') ? 1 : 0);
           if (panYaw) this.chaseYaw += panYaw * 1.6 * dt;
-          if (panPitch) this.chasePitch = clamp(this.chasePitch + panPitch * 1.1 * dt, -0.8, 1.1);
+          if (panPitch) this.chasePitch = clamp(this.chasePitch + panPitch * 1.1 * dt, -1.30, 1.30);
           const zoom = (input.anyDown('Equal', 'NumpadAdd') ? 1 : 0)
             - (input.anyDown('Minus', 'NumpadSubtract') ? 1 : 0);
-          if (zoom) this.chaseDist = clamp(this.chaseDist + zoom * 38 * dt, 12, 120);
+          if (zoom) this.chaseDist = clamp(this.chaseDist + zoom * 38 * dt, 7, 140);
         }
       }
 
@@ -492,7 +480,7 @@ export class Aircraft {
 
       const hdg = Math.atan2(flight.forward.x, -flight.forward.z);
       const yaw = hdg + Math.PI + this.chaseYaw;
-      const pitch = clamp(this.chasePitch, -0.6, 1.2);
+      const pitch = clamp(this.chasePitch, -1.30, 1.30);
       const dist = this.chaseDist;
       // Vertical offset is exactly sin(pitch) * dist so detaching from any
       // follow preset continues from the locked position without a jump.
@@ -503,23 +491,16 @@ export class Aircraft {
         pos.z - Math.cos(yaw) * Math.cos(pitch) * dist,
       );
       // keep above terrain
-      const gh = this.world.heightAt(_v.x, _v.z) + 2.5;
+      const gh = this.world.heightAt(_v.x, _v.z) + 2.0;
       if (_v.y < gh) _v.y = gh;
 
-      if (!this._camInit) {
-        cam.position.copy(_v);
-        this._camInit = true;
-      } else {
-        const k = 1 - Math.exp(-5 * dt);
-        cam.position.lerp(_v, k);
-      }
-      // Keep aircraft framed cleanly: center in orbit mode or when orbiting chase yaw,
-      // gentle forward lead when flying straight behind in chase mode.
-      const lead = this.mode === 'orbit'
-        ? 0
-        : 5.5 * Math.max(0, Math.cos(this.chaseYaw));
-      _v2.copy(pos).addScaledVector(flight.forward, lead);
-      _v2.y += this.mode === 'orbit' ? 0.35 : 0.85;
+      // Free manual orbit is welded to the spherical rig: no spring lag, so
+      // mouse rotation tracks 1:1 with zero mush, and the jet stays dead
+      // centre (no forward lead) while the pilot swings around it.
+      cam.position.copy(_v);
+      this._camInit = true;
+      _v2.copy(pos);
+      _v2.y += 0.35;
       cam.up.set(0, 1, 0);
       cam.lookAt(_v2);
       cam.fov = CONFIG.camera.externalFov;

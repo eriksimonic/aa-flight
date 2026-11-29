@@ -426,9 +426,14 @@ function splitAroundAirports(points, airports, margin) {
 }
 
 export class RoadNetwork {
-  constructor(scene, preset) {
+  constructor(scene, preset, opts = {}) {
     this.scene = scene;
     this.preset = preset || {};
+    // Bridges-only mode: the baked road SDF already paints every ground road,
+    // so 3D ribbons are built exclusively for bridges / viaducts (zero ground
+    // ribbon triangles, zero Z-fighting with the baked asphalt). Defaults to
+    // false so every existing caller and headless test keeps ground ribbons.
+    this.bridgesOnly = opts.bridgesOnly === true;
     const rankName = this.preset.name;
     this.capacity = rankName === 'low' ? 3500 : rankName === 'high' ? 15000 : 7000;
     const map = makeRoadTexture();
@@ -565,7 +570,13 @@ export class RoadNetwork {
       roads.push({ width, points, bridge });
     }
 
-    this.customRoads = roads.length > 0 ? roads : null;
+    // Bridges-only mode: keep just the bridge/viaduct polylines. An empty
+    // bridge list must still suppress the procedural network (an empty array is
+    // truthy, so `_rebuildCustom` runs and builds nothing) - otherwise the
+    // fallback would paint ground ribbons straight over the baked SDF roads.
+    const active = this.bridgesOnly ? roads.filter((r) => r.bridge === true) : roads;
+
+    this.customRoads = (active.length > 0 || this.bridgesOnly) ? active : null;
     this._lastX = Infinity;
     this._lastZ = Infinity;
     this._built = false;

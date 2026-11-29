@@ -136,6 +136,165 @@ function flight(over = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// 7. Headless geometry build: the rebuilt cockpit must construct in Node, stay
+//    inside the 75-mesh budget and keep the placement-accurate layout.
+// ---------------------------------------------------------------------------
+{
+  const cockpit = createCockpit();
+  ok(cockpit && cockpit.group && cockpit.group.isObject3D, 'createCockpit() builds headless');
+
+  let meshes = 0;
+  let instanced = 0;
+  let badShadow = 0;
+  cockpit.group.traverse((o) => {
+    if (!o.isMesh) return;
+    meshes++;
+    if (o.isInstancedMesh) instanced++;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const effect = mats.some((m) => !m || m.transparent
+      || m.blending === 2 /* AdditiveBlending */
+      || m.isMeshBasicMaterial);
+    if (effect && o.castShadow) badShadow++;
+  });
+  ok(meshes <= 75, 'cockpit mesh count stays inside the 75-mesh budget', String(meshes));
+  ok(meshes >= 30, 'cockpit keeps its detail (>= 30 meshes)', String(meshes));
+  ok(instanced >= 3, 'repeated parts are still instanced', String(instanced));
+  ok(badShadow === 0, 'transparent/additive/basic meshes never cast shadows', String(badShadow));
+
+  for (const name of ['hudGlass', 'aoaUp', 'aoaMid', 'aoaDown', 'masterCaution',
+    'canopyRain', 'cockpitSun', 'mfdScreenL', 'mfdScreenR', 'ded', 'icp',
+    'mainInstrumentPanel']) {
+    ok(!!cockpit.group.getObjectByName(name), `cockpit exposes ${name}`);
+  }
+  ok(!cockpit.group.getObjectByName('pedestal'), 'the non-authentic EHSI pedestal is gone');
+
+  // Return-shape contract.
+  const keys = ['group', 'update', 'hudGlass', 'mfdL', 'mfdR', 'screenL', 'screenR',
+    'aoaIndexer', 'aoaUp', 'aoaMid', 'aoaDown', 'masterCaution', 'canopyRain',
+    'cockpitSun', '_wasCockpitView'];
+  ok(keys.every((k) => k in cockpit), 'createCockpit() keeps its return shape',
+    keys.filter((k) => !(k in cockpit)).join(','));
+  ok(cockpit.hudGlass === cockpit.group.getObjectByName('hudGlass'),
+    'cockpit.hudGlass is the named combiner mesh');
+
+  // Placement: MIP plate 0.70 × 0.42 tilted −0.262 at (0, 0.726, −3.22).
+  const mip = cockpit.group.getObjectByName('mainInstrumentPanel');
+  ok(Math.abs(mip.rotation.x + 0.262) < 1e-6, 'MIP tilt is −0.262 rad',
+    String(mip.rotation.x));
+  ok(close(mip.position.x, 0) && close(mip.position.y, 0.726) && close(mip.position.z, -3.22),
+    'MIP sits at (0, 0.726, −3.22)', mip.position.toArray().join(','));
+  const sl = cockpit.group.getObjectByName('mfdScreenL');
+  const sr = cockpit.group.getObjectByName('mfdScreenR');
+  ok(Math.abs(Math.abs(sl.position.x) - 0.153) < 1e-6
+    && Math.abs(Math.abs(sr.position.x) - 0.153) < 1e-6,
+    'MFDs sit at x = ±0.153', `${sl.position.x}/${sr.position.x}`);
+  const glass = cockpit.group.getObjectByName('hudGlass');
+  const hudGroup = cockpit.group.getObjectByName('hud');
+  ok(!!hudGroup && close(hudGroup.position.y, 1.105) && close(hudGroup.position.z, -3.15),
+    'HUD combiner is at (0, 1.105, −3.150)',
+    hudGroup ? hudGroup.position.toArray().join(',') : 'missing');
+  ok(glass.parent === hudGroup, 'hudGlass rides the HUD group');
+  const ded = cockpit.group.getObjectByName('ded');
+  ok(close(ded.position.y, 0.948) && close(ded.position.z, -3.168),
+    'DED sits on the ICP plinth, not the right eyebrow', ded.position.toArray().join(','));
+  const seat = cockpit.group.getObjectByName('ejectionSeat');
+  ok(close(seat.position.y, 0.28) && close(seat.position.z, -2.36),
+    'ACES II seat pan is at (0, 0.280, −2.360)', seat.position.toArray().join(','));
+
+  // update() must run in headless Node for cockpit and external frames.
+  let threw = null;
+  try {
+    const live = {
+      aoa: 0.2, gearPos: 1, speed: 150, throttle: 0.7, stall: false,
+      controls: { pitch: 0.1, roll: -0.2, yaw: 0.15 },
+      position: { x: 0, y: 900, z: 0 }, verticalSpeed: 1.5, heading: 210,
+      rollDeg: 4, pitchDeg: 2, gForce: 1.2,
+    };
+    for (let i = 0; i < 12; i++) {
+      cockpit.update(1 / 60, live, {
+        cockpitView: true, night: 0.35, rain: 0.4, time: i / 60,
+        sunDir: { x: 0.4, y: 0.8, z: 0.4 }, overcast: 0.1,
+      });
+    }
+    cockpit.update(1 / 60, {}, {});
+    cockpit.update(1 / 60, live, { cockpitView: false });
+  } catch (e) {
+    threw = e;
+  }
+  ok(!threw, 'update() runs headless in both cockpit and external views',
+    threw ? String(threw && threw.message) : '');
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pilot-eye render regressions: the seven visual bugs found in the live
+//    cockpit screenshot must not come back.
+// ---------------------------------------------------------------------------
+{
+  const live = createCockpit();
+
+  // (1) HUD side struts stop on top of the glare shield — nothing may reach
+  //     through it (y = 1.02) and dangle in front of the MFDs.
+  const frame = live.group.getObjectByName('hudFrame');
+  const bb = frame.geometry.boundingBox;
+  const c = Math.cos(0.14), s = Math.sin(0.14);
+  let strutMinY = Infinity;
+  for (const y of [bb.min.y, bb.max.y]) {
+    for (const z of [bb.min.z, bb.max.z]) {
+      strutMinY = Math.min(strutMinY, 1.105 + y * c - z * s);
+    }
+  }
+  ok(strutMinY >= 1.0095, 'HUD struts bottom out on the glare shield (y ≥ 1.01)',
+    strutMinY.toFixed(4));
+
+  // (2) ICP keypad: a painted face plus 20 keycaps standing proud of it.
+  const icpFace = live.group.getObjectByName('icpFace');
+  const keys = live.group.getObjectByName('icpKeys');
+  ok(!!icpFace, 'ICP has a painted keypad face');
+  ok(icpFace && close(icpFace.position.z, 0.0272), 'ICP face plane sits at z = +0.0272',
+    icpFace ? String(icpFace.position.z) : 'missing');
+  ok(keys && keys.count === 20, 'ICP keypad has 20 labelled keys', keys ? String(keys.count) : 'missing');
+  if (keys) {
+    const im = keys.instanceMatrix.array;
+    ok(close(im[14], 0.031) && close(im[10], 0.010),
+      'ICP keycaps centre on z = +0.031, 10 mm proud of the plate',
+      im[14] + '/' + im[10]);
+    ok(im[14] + im[10] / 2 > icpFace.position.z + 0.005,
+      'ICP keycaps stand proud of the painted face',
+      (im[14] + im[10] / 2).toFixed(4) + ' vs ' + icpFace.position.z.toFixed(4));
+  }
+
+  // (3) AR/NWS indexer face rides its own tilted group, proud of the housing.
+  const arNws = live.group.getObjectByName('arNwsIndexer');
+  ok(arNws && arNws.parent && arNws.parent.name === 'arNwsIndexerGroup',
+    'AR/NWS face rides its own tilted group');
+  ok(arNws && close(arNws.position.z, 0.0115),
+    'AR/NWS face sits 1.5 mm proud of the housing front face',
+    arNws ? String(arNws.position.z) : 'missing');
+  ok(arNws && arNws.parent && close(arNws.parent.rotation.x, -0.12),
+    'AR/NWS group keeps the aoaIndexer −0.12 rad tilt');
+
+  // (4) Gear + CMDS panels bolt flat onto the inner sidewall fairing.
+  for (const nm of ['gearPanel', 'cmdsPanel']) {
+    const p = live.group.getObjectByName(nm);
+    ok(!!p, `cockpit exposes ${nm}`);
+    if (!p) continue;
+    ok(close(p.rotation.y, Math.PI / 2), `${nm} faces inboard (rot.y = +π/2)`, String(p.rotation.y));
+    ok(Math.abs(Math.abs(p.position.x) - 0.4836) < 1e-6,
+      `${nm} sits flush on the fairing face (|x| = 0.4836)`, String(p.position.x));
+  }
+
+  // (5)-(7) Source-level contracts for the coaming cheeks, the standby ADI and
+  // the re-sculpted grips.
+  const src = readFileSync(fileURLToPath(new URL('../src/aircraft/cockpit.js', import.meta.url)), 'utf8');
+  for (const token of ['drawStandbyADI', 'drawICPFront', 'stickBoot', 'FAIRING_FACE',
+    'forward coaming cheek']) {
+    ok(src.includes(token), `cockpit.js wires ${token}`);
+  }
+  ok(/CapsuleGeometry\(0\.0225/.test(src) && /CapsuleGeometry\(0\.0235/.test(src),
+    'throttle and sidestick grips are contoured capsules, not boxes');
+}
+
+// ---------------------------------------------------------------------------
 if (failures.length) {
   console.error(`\n${failures.length} cockpit check(s) FAILED:`);
   for (const f of failures) console.error('  ✗ ' + f);

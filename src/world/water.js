@@ -225,12 +225,29 @@ function signedArea2D(pts) {
  * @param {{rivers?: Array<{w:number, pts:Array<[number,number]>}>,
  *          lakes?: Array<Array<[number,number]>>}|null} data
  * @param {(x:number, z:number) => number} heightAt
+ * @param {{includeRivers?: boolean, minLakeAreaM2?: number,
+ *          minLakeCompactness?: number}} [opts]
+ *        includeRivers=false emits zero river ribbon triangles (rivers are
+ *        drawn by the terrain SDF shader); minLakeAreaM2>0 drops lake
+ *        polygons below that shoelace area (small ponds are SDF-baked too);
+ *        minLakeCompactness>0 drops polygons whose isoperimetric compactness
+ *        `4*pi*area/perimeter^2` is below it — those are elongated OSM
+ *        river-channel polygons (Soča/Isonzo/Vipava banks), which the baked
+ *        river SDF already draws at their true width.
  * @returns {{positions: Float32Array, normals: Float32Array,
  *            uvs: Float32Array, indices: Uint32Array,
  *            riverSegments: number, lakeCount: number,
- *            filteredSlopedBanks: number}}
+ *            filteredSlopedBanks: number,
+ *            filteredElongatedChannels: number}}
  */
-export function buildInlandWaterGeometry(data, heightAt) {
+export function buildInlandWaterGeometry(data, heightAt, opts = {}) {
+  // Hybrid rendering: the Vipava theater bakes every river and small pond into
+  // `vipava_rivers_sdf*.png`, so the runtime mesh only keeps large lakes. The
+  // defaults preserve the original full build for unit tests and callers.
+  const includeRivers = opts.includeRivers ?? true;
+  const minLakeAreaM2 = opts.minLakeAreaM2 ?? 0;
+  // 0 keeps every polygon, so the legacy full build stays byte-identical.
+  const minLakeCompactness = opts.minLakeCompactness ?? 0;
   const positions = [];
   const normals = [];
   const uvs = [];
@@ -238,7 +255,7 @@ export function buildInlandWaterGeometry(data, heightAt) {
   let riverSegments = 0;
   let lakeCount = 0;
 
-  const rivers = Array.isArray(data?.rivers) ? data.rivers : [];
+  const rivers = includeRivers && Array.isArray(data?.rivers) ? data.rivers : [];
   const lakes = Array.isArray(data?.lakes) ? data.lakes : [];
 
   // -- Pre-collect water polygons & AABBs ------------------------------------
@@ -249,6 +266,7 @@ export function buildInlandWaterGeometry(data, heightAt) {
   // stacking a ribbon 0.35 m above the 0.85 m lake sheet.
   const preparedLakes = [];
   let filteredSlopedBanks = 0;
+  let filteredElongatedChannels = 0;
   for (const raw of lakes) {
     const contour = openPolygon(raw);
     if (!contour) continue;
@@ -264,6 +282,33 @@ export function buildInlandWaterGeometry(data, heightAt) {
       if (z > maxZ) maxZ = z;
     }
 
+    // Polygons below the SDF-baked threshold are already drawn by the terrain
+    // shader's river map, so skip them before the expensive perimeter sampling.
+    const area = Math.abs(signedArea2D(contour));
+    if (minLakeAreaM2 > 0 && area < minLakeAreaM2) continue;
+
+    let perimeter = 0;
+    for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {
+      perimeter += Math.hypot(
+        contour[i][0] - contour[j][0],
+        contour[i][1] - contour[j][1],
+      );
+    }
+
+    // Isoperimetric compactness: a perfect circle is 1.0. OSM maps wide
+    // braided rivers as `natural=water` strips, and those polygons are long
+    // ribbons (compactness down to 0.002 here) that the baked river SDF
+    // draws at their true width. Triangulating them again as one flat sheet
+    // duplicates the river and buries/floats half the reach, so the hybrid
+    // scene filters them out by shape rather than by area alone.
+    const compactness = perimeter > 0
+      ? (4 * Math.PI * area) / (perimeter * perimeter + 1e-6)
+      : 0;
+    if (minLakeCompactness > 0 && compactness < minLakeCompactness) {
+      filteredElongatedChannels++;
+      continue;
+    }
+
     const hs = samplePerimeterHeights(contour, heightAt);
     if (hs.length === 0) continue;
 
@@ -273,14 +318,6 @@ export function buildInlandWaterGeometry(data, heightAt) {
     // downstream half. Detect them and let the continuous river ribbon draw
     // the reach instead; real lakes, ponds and dammed reservoirs are compact
     // (or flat) and stay in `preparedLakes`.
-    const area = Math.abs(signedArea2D(contour));
-    let perimeter = 0;
-    for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {
-      perimeter += Math.hypot(
-        contour[i][0] - contour[j][0],
-        contour[i][1] - contour[j][1],
-      );
-    }
     const avgWidth = perimeter > 0 ? (2 * area) / perimeter : Infinity;
     const span = Math.hypot(maxX - minX, maxZ - minZ);
     hs.sort((a, b) => a - b);
@@ -455,6 +492,7 @@ export function buildInlandWaterGeometry(data, heightAt) {
     riverSegments,
     lakeCount,
     filteredSlopedBanks,
+    filteredElongatedChannels,
   };
 }
 
@@ -465,11 +503,31 @@ export function buildInlandWaterGeometry(data, heightAt) {
 export class InlandWaterSystem {
   /**
    * @param {THREE.Scene|null} scene — null keeps everything headless-safe.
+   * @param {{largeLakesOnly?: boolean, includeRivers?: boolean,
+   *          minLakeAreaM2?: number, minLakeCompactness?: number,
+   *          bakedInTerrain?: boolean}} [opts]
+   *   `bakedInTerrain: true` is the Vipava scene mode: EVERY inland water
+   *   polygon (all lakes, reservoirs, ponds) and every river is baked into the
+   *   terrain SDF shader, so `setWaterData()` builds no 3D mesh at all (zero
+   *   overlapping water triangles). The lake basins are flattened in the DEM by
+   *   `scripts/bake_river_sdf.py`, which makes that baked surface horizontal.
+   *   `largeLakesOnly: true` is the legacy hybrid mode: rivers and small ponds
+   *   are SDF-baked and the mesh keeps flat mirror surfaces only for large,
+   *   compact lakes (area >= 25,000 m², compactness >= 0.18). Omitting both
+   *   preserves the legacy full mesh for callers/unit tests.
    */
-  constructor(scene = null) {
+  constructor(scene = null, opts = {}) {
     this.scene = scene;
     this.mesh = null;
     this.geometry = null;
+    this.bakedInTerrain = opts.bakedInTerrain === true;
+    this.largeLakesOnly = opts.largeLakesOnly === true;
+    this.opts = {
+      includeRivers: opts.includeRivers ?? !this.largeLakesOnly,
+      minLakeAreaM2: opts.minLakeAreaM2 ?? (this.largeLakesOnly ? 25000 : 0),
+      minLakeCompactness: opts.minLakeCompactness
+        ?? (this.largeLakesOnly ? 0.18 : 0),
+    };
     this.material = this._createMaterial();
   }
 
@@ -794,14 +852,39 @@ export class InlandWaterSystem {
 
   /**
    * Build & attach the merged water mesh, or clear it when `data == null`.
+   *
+   * `bakedInTerrain` systems never build a mesh: every river, lake and pond is
+   * already painted by the terrain SDF shader on the flattened DEM, so any
+   * additional 3D sheet would double-draw. `buildInlandWaterGeometry` stays
+   * untouched for the legacy/hybrid modes and the unit tests.
+   *
    * @param {{rivers?: Array, lakes?: Array}|null} data
    * @param {(x:number, z:number) => number} heightAt
+   * @param {{includeRivers?: boolean, minLakeAreaM2?: number,
+   *          minLakeCompactness?: number,
+   *          largeLakesOnly?: boolean}|null} [opts] — per-call override; when
+   *   omitted the constructor options apply (legacy full build by default).
    */
-  setWaterData(data, heightAt = terrainHeight) {
+  setWaterData(data, heightAt = terrainHeight, opts = null) {
     this._clearMesh();
     if (!data) return this;
+    if (this.bakedInTerrain) return this; // all water is baked into the terrain
 
-    const built = buildInlandWaterGeometry(data, heightAt);
+    let buildOpts = this.opts;
+    if (opts) {
+      buildOpts = {
+        includeRivers: opts.includeRivers ?? this.opts.includeRivers,
+        minLakeAreaM2: opts.minLakeAreaM2 ?? this.opts.minLakeAreaM2,
+        minLakeCompactness: opts.minLakeCompactness ?? this.opts.minLakeCompactness,
+      };
+      if (opts.largeLakesOnly === true) {
+        buildOpts.includeRivers = false;
+        buildOpts.minLakeAreaM2 = Math.max(25000, buildOpts.minLakeAreaM2);
+        buildOpts.minLakeCompactness = Math.max(0.18, buildOpts.minLakeCompactness);
+      }
+    }
+
+    const built = buildInlandWaterGeometry(data, heightAt, buildOpts);
     if (built.indices.length === 0) return this;
 
     const geometry = new THREE.BufferGeometry();
@@ -821,6 +904,7 @@ export class InlandWaterSystem {
     mesh.userData.riverSegments = built.riverSegments;
     mesh.userData.lakeCount = built.lakeCount;
     mesh.userData.filteredSlopedBanks = built.filteredSlopedBanks;
+    mesh.userData.filteredElongatedChannels = built.filteredElongatedChannels;
 
     this.geometry = geometry;
     this.mesh = mesh;

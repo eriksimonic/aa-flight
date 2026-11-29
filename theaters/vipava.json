@@ -1,0 +1,83 @@
+{
+  "id": "vipava",
+  "name": "Vipava Valley (100x100 km)",
+  "lat0": 45.8878,
+  "lon0": 13.8869,
+  "sizeM": 100000.0,
+  "macroSizeM": 500000.0,
+  "hdBox": {
+    "xMin": -25000,
+    "xMax": 15000,
+    "zMin": -15000,
+    "zMax": 15000,
+    "blendM": 1500
+  },
+  "hasSea": true,
+  "bathymetrySource": "emodnet:mean",
+  "outDir": "public/media",
+  "airports": [
+    {
+      "id": "LJAJ",
+      "code": "LJAJ",
+      "name": "Ajdovscina Airfield",
+      "heading": 84,
+      "length": 1100,
+      "width": 28,
+      "x": -450,
+      "z": -130,
+      "elevation": 113.1
+    },
+    {
+      "id": "LJPO",
+      "code": "LJPO",
+      "name": "Postojna Airfield",
+      "heading": 100,
+      "length": 1600,
+      "width": 34,
+      "x": 23808,
+      "z": 14825,
+      "elevation": 531.3
+    },
+    {
+      "id": "LJDI",
+      "code": "LJDI",
+      "name": "Divaca Airfield",
+      "heading": 120,
+      "length": 1500,
+      "width": 32,
+      "x": 8360,
+      "z": 23527,
+      "elevation": 440.7
+    },
+    {
+      "id": "LIPQ",
+      "code": "LIPQ",
+      "name": "Trieste Friuli Intl",
+      "heading": 90,
+      "length": 3000,
+      "width": 45,
+      "x": -32160,
+      "z": 6701,
+      "elevation": 7.3
+    },
+    {
+      "id": "LJPZ",
+      "code": "LJPZ",
+      "name": "Portoroz Airport",
+      "heading": 146,
+      "length": 1800,
+      "width": 36,
+      "x": -21086,
+      "z": 46065,
+      "elevation": -1.2
+    }
+  ],
+  "stages": {
+    "depthMaxM": 35,
+    "shoreDistMaxM": 250,
+    "riverSdfRangeM": 120,
+    "roadSdfRangeM": 60,
+    "cityHeightMaxM": 30,
+    "allLakesBaked": true
+  }
+}

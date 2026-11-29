@@ -47,6 +47,14 @@ function polygonArea(pts) {
   }
   return Math.abs(area) * 0.5;
 }
+/** Isoperimetric compactness 4*pi*A/P^2 (1.0 = circle), the 0.18 shape rule. */
+function polygonCompactness(pts) {
+  let perim = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    perim += Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+  }
+  return (4 * Math.PI * polygonArea(pts)) / (perim * perim + 1e-6);
+}
 
 // Lake level contract under test: median shoreline height and basin centre,
 // whichever is higher, plus 0.85 m (floored at 2.0 m). The old
@@ -610,6 +618,161 @@ function pointInPoly(x, z, pts) {
   check(geo.lakeCount === 2, `flat lake & dammed reservoir survive filtering (${geo.lakeCount})`);
   check(geo.filteredSlopedBanks === 1,
     `exactly one sloping riverbank filtered (${geo.filteredSlopedBanks})`);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Hybrid build: SDF rivers + large lakes only
+// ---------------------------------------------------------------------------
+// The Vipava scene draws rivers and small ponds inside the terrain SDF shader,
+// so the runtime mesh must emit zero river ribbon triangles and keep only lakes
+// whose shoelace area is >= 25,000 m².
+{
+  const flat = () => 40;
+  const smallPond = [[100, 100], [200, 100], [200, 200], [100, 200]];          // 10,000 m²
+  const bigLake = [[3000, 3000], [3600, 3000], [3600, 3500], [3000, 3500]];    // 300,000 m²
+  const hybridData = {
+    rivers: [{ w: 15, pts: riverPts }],
+    lakes: [smallPond, bigLake],
+  };
+
+  const bigOnly = buildInlandWaterGeometry({ rivers: [], lakes: [bigLake] }, flat);
+  const hybrid = buildInlandWaterGeometry(
+    hybridData, flat, { includeRivers: false, minLakeAreaM2: 25000 });
+
+  check(hybrid.riverSegments === 0,
+    `hybrid build emits 0 river segments (${hybrid.riverSegments})`);
+  check(hybrid.positions.length / 3 === bigOnly.positions.length / 3,
+    `hybrid keeps only the large lake (${hybrid.positions.length / 3} vs ${bigOnly.positions.length / 3} verts)`);
+  check(hybrid.positions.length / 3 === bigLake.length,
+    `hybrid emits only the >= 25,000 m² lake contour (${hybrid.positions.length / 3} verts)`);
+  check(hybrid.indices.length === bigOnly.indices.length,
+    'hybrid drops every small-pond triangle');
+  check(hybrid.indices.length / 3 === 2, `large quad triangulates to 2 faces (${hybrid.indices.length / 3})`);
+  check(hybrid.lakeCount === 1, `only one lake survives the 25,000 m² filter (${hybrid.lakeCount})`);
+
+  // includeRivers alone removes the ribbons without touching the lake filter.
+  const noRivers = buildInlandWaterGeometry(hybridData, flat, { includeRivers: false });
+  check(noRivers.riverSegments === 0, 'includeRivers:false emits zero river segments');
+  check(noRivers.lakeCount === 2, 'includeRivers:false keeps both lakes by default');
+
+  // Defaults stay byte-compatible with the legacy call.
+  const legacy = buildInlandWaterGeometry(hybridData, flat);
+  const explicit = buildInlandWaterGeometry(hybridData, flat, { includeRivers: true, minLakeAreaM2: 0 });
+  check(legacy.riverSegments === explicit.riverSegments && legacy.lakeCount === explicit.lakeCount
+    && legacy.positions.length === explicit.positions.length,
+  'default opts reproduce the legacy full geometry');
+
+  // -- minLakeCompactness: elongated river channels must not be 3D sheets ----
+  // OSM maps wide braided rivers (Soča/Isonzo/Tagliamento) as long thin
+  // `natural=water` polygons. Those are baked into the river SDF at their true
+  // width, so the mesh must keep only *compact* lakes (Vogršček, Koseški bajer
+  // …). Flat terrain keeps the older sloping-bank filter out of the way.
+  {
+    const riverStrip = [[0, 0], [3000, 0], [3000, 60], [0, 60]];      // 180,000 m²
+    const compactLake = [[4000, 4000], [4800, 4000], [4800, 4800], [4000, 4800]];
+    check(polygonCompactness(riverStrip) < 0.18,
+      `fixture river strip is elongated (${polygonCompactness(riverStrip).toFixed(3)})`);
+    check(polygonCompactness(compactLake) >= 0.18,
+      `fixture reservoir is compact (${polygonCompactness(compactLake).toFixed(3)})`);
+
+    const shapeData = { rivers: [], lakes: [riverStrip, compactLake] };
+    const unfiltered = buildInlandWaterGeometry(shapeData, () => 40);
+    check(unfiltered.lakeCount === 2, 'compactness 0 keeps both polygons (default)');
+    check(unfiltered.filteredElongatedChannels === 0,
+      'compactness 0 filters nothing by shape');
+
+    const shaped = buildInlandWaterGeometry(shapeData, () => 40,
+      { minLakeCompactness: 0.18 });
+    check(shaped.lakeCount === 1, `compactness 0.18 keeps only the lake (${shaped.lakeCount})`);
+    check(shaped.filteredElongatedChannels === 1,
+      `compactness 0.18 drops the river strip (${shaped.filteredElongatedChannels})`);
+    check(shaped.positions.length / 3 === compactLake.length,
+      'filtered build emits only the compact lake contour');
+
+    // A shape rule alone must not require a minimum area.
+    const smallAndBig = buildInlandWaterGeometry(
+      { rivers: [], lakes: [smallPond, compactLake] }, () => 40,
+      { minLakeCompactness: 0.18 });
+    check(smallAndBig.lakeCount === 2, 'compactness keeps small compact ponds');
+  }
+
+  // Real baked dataset: the hybrid build must agree exactly with an independent
+  // "large compact lakes only" dataset, and have no river vertices at all.
+  const here = dirname(fileURLToPath(import.meta.url));
+  const raw = JSON.parse(readFileSync(
+    join(here, '..', 'public', 'media', 'vipava_water.json'), 'utf8'));
+  const valley = (x, z) => 60 + 35 * Math.sin(x / 9000) * Math.cos(z / 7000)
+    + 12 * Math.sin((x + z) / 4300);
+  const largeByArea = raw.lakes.filter((l) => {
+    if (!Array.isArray(l) || l.length < 3) return false;
+    return l.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+      && polygonArea(l) >= 25000;
+  });
+  const riverChannels = largeByArea.filter((l) => polygonCompactness(l) < 0.18);
+  const largeLakes = largeByArea.filter((l) => polygonCompactness(l) >= 0.18);
+  check(largeByArea.length > 0 && largeByArea.length < raw.lakes.length,
+    `real dataset has ${largeByArea.length}/${raw.lakes.length} lakes >= 25,000 m²`);
+  check(largeLakes.length > 0 && largeLakes.length <= 31,
+    `real dataset has ${largeLakes.length} large compact lakes (<= 31)`);
+  check(riverChannels.length > 0,
+    `real dataset has ${riverChannels.length} elongated river-channel polygons >= 25,000 m²`);
+
+  const realBig = buildInlandWaterGeometry({ rivers: [], lakes: largeLakes }, valley);
+  const areaOnly = buildInlandWaterGeometry({ rivers: [], lakes: largeByArea }, valley);
+  const realHybrid = buildInlandWaterGeometry(
+    raw, valley,
+    { includeRivers: false, minLakeAreaM2: 25000, minLakeCompactness: 0.18 });
+  check(realHybrid.riverSegments === 0,
+    `real hybrid build has 0 river segments (${realHybrid.riverSegments})`);
+  check(realHybrid.lakeCount === realBig.lakeCount,
+    `real hybrid keeps exactly the compact lakes (${realHybrid.lakeCount} vs ${realBig.lakeCount})`);
+  check(realHybrid.lakeCount <= 31,
+    `real hybrid drops to <= 31 true lakes (${realHybrid.lakeCount})`);
+  check(areaOnly.lakeCount > realHybrid.lakeCount,
+    `compactness filter removes the river polygons (${areaOnly.lakeCount} area-only -> ${realHybrid.lakeCount})`);
+  check(realHybrid.filteredElongatedChannels === riverChannels.length,
+    `filtered exactly the elongated channels (${realHybrid.filteredElongatedChannels} vs ${riverChannels.length})`);
+  check(realHybrid.filteredSlopedBanks === 0,
+    `compact lakes need no sloping-bank rescue (${realHybrid.filteredSlopedBanks})`);
+  check(realHybrid.positions.length === realBig.positions.length,
+    'real hybrid vertex count matches the large-lakes-only dataset');
+  check(realHybrid.positions.length > 0, 'real hybrid keeps the big reservoirs (e.g. Vogršček)');
+
+  // Every emitted lake vertex must belong to a compact polygon: sample the
+  // hybrid contours and assert none of them is an elongated river strip.
+  {
+    const emitted = realHybrid.positions.length / 3;
+    const compactVerts = largeLakes.reduce((n, l) => n + l.length, 0);
+    check(emitted === compactVerts,
+      `hybrid emits exactly the compact contours (${emitted} vs ${compactVerts} verts)`);
+  }
+
+  // Scene system with the Vipava default builds the same compact-lakes-only mesh.
+  const sys = new InlandWaterSystem(null, { largeLakesOnly: true });
+  check(sys.largeLakesOnly === true, 'system records largeLakesOnly');
+  check(sys.opts.includeRivers === false && sys.opts.minLakeAreaM2 === 25000,
+    'largeLakesOnly defaults to includeRivers:false + 25,000 m²');
+  check(sys.opts.minLakeCompactness === 0.18,
+    `largeLakesOnly defaults to compactness >= 0.18 (${sys.opts.minLakeCompactness})`);
+  sys.setWaterData(raw, valley);
+  check(sys.mesh !== null, 'large-lakes-only system still attaches a mesh');
+  check(sys.mesh.userData.riverSegments === 0, 'attached mesh has no river ribbon triangles');
+  check(sys.mesh.userData.lakeCount === realBig.lakeCount,
+    'attached mesh keeps exactly the compact lakes');
+  check(sys.mesh.userData.lakeCount <= 31,
+    `attached mesh has no elongated river polygons (${sys.mesh.userData.lakeCount})`);
+  check(sys.mesh.userData.filteredElongatedChannels === riverChannels.length,
+    'attached mesh reports every filtered river-channel polygon');
+  sys.dispose();
+
+  // Backward compatibility: no options => full rivers + lakes, as before.
+  const legacySys = new InlandWaterSystem(null);
+  check(legacySys.opts.minLakeCompactness === 0,
+    'default system keeps every polygon (compactness 0)');
+  legacySys.setWaterData(raw, valley);
+  check(legacySys.mesh !== null && legacySys.mesh.userData.riverSegments > 1000,
+    'default system still builds the full river mesh');
+  legacySys.dispose();
 }
 
 // ---------------------------------------------------------------------------

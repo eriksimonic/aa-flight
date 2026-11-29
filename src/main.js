@@ -37,7 +37,7 @@ import { TerrainEditorUI } from './ui/terrain_editor.js';
 import { AutopilotPromptUI } from './ui/autopilot_menu.js';
 import { UI } from './ui/menu.js';
 import { spawnPoint, airportNear, airportsNear, setActiveDEM, setCustomAirports, terrainHeight } from './world/terrain.js';
-import { loadVipavaDEM, loadVipavaOSM, loadVipavaBuildings, loadVipavaWater } from './world/dem.js';
+import { loadVipavaDEM, loadVipavaOSM, loadVipavaBuildings, loadVipavaWater, loadVipavaSurfaceMasks } from './world/dem.js';
 import { settlementsNear, clearSettlementCaches } from './world/settlements.js';
 import { clamp, smoothstep } from './world/noise.js';
 
@@ -624,6 +624,15 @@ class App {
           buildingsBin?.records || osm?.buildings || null,
           osm?.urbanZones || null,
         );
+        // Distant 3D night-light sprites: one additive THREE.Points cloud built
+        // from the same OSM urban zones plus the individual building records,
+        // so far towns have real parallax depth at night where the 3D houses
+        // have already faded out (~800 m+) and each active building scatters
+        // pinpoint window lights instead of a uniform glow disc.
+        this.world.terrain.setNightLightSources(
+          osm?.urbanZones || null,
+          buildingsBin?.records || osm?.buildings || null,
+        );
         this.world.roads.setCustomRoads(osm?.roads || null);
         // Feature 31/33/40: hand the H4 + valley arteries (with bridge tags)
         // to the traffic pools so head/tail-light streaks ride over viaducts.
@@ -633,7 +642,19 @@ class App {
         );
         // Real OSM rivers/lakes are draped on the freshly active HD DEM, so the
         // water has to be built after setActiveDEM/setCustomAirports above.
-        this.world.inlandWater.setWaterData(water);
+        // World forwards the same extract to the vegetation water mask, which
+        // keeps every tree out of the lake beds and river channels.
+        this.world.setWaterData(water);
+        // Strict 3D tree exclusion: the baked OSM road centrelines (halfWidth
+        // + 4.5 m shoulder, plus each crown's radius) so no tree or canopy
+        // ever sits on a carriageway. The CPU SDF/sea rasters stream in after
+        // boot and the next vegetation rebuild picks them up.
+        this.world.setRoadData(osm?.roads || null);
+        loadVipavaSurfaceMasks()
+          .then((masks) => {
+            if (masks && this._activeTheater === 'vipava') this.world.setBakedMasks(masks);
+          })
+          .catch(() => {});
         // Iconic landmarks are re-grounded per-pier & per-corner on the HD DEM.
         this.world.landmarks.setLandmarks(osm?.landmarks || null);
         this._vipavaRoads = osm?.roads || [];
@@ -715,7 +736,9 @@ class App {
         this.world.buildings.setCustomBuildings(null);
         this.world.roads.setCustomRoads(null);
         this.world.roadTraffic.clear();
-        this.world.inlandWater.setWaterData(null);
+        this.world.setWaterData(null);
+        this.world.setRoadData(null);
+        this.world.setBakedMasks(null);
         this.world.landmarks.setLandmarks(null);
         this._vipavaGeoOrigin = null;
         this._vipavaPlaces = null;
@@ -728,7 +751,9 @@ class App {
       this.world.buildings.setCustomBuildings(null);
       this.world.roads.setCustomRoads(null);
       this.world.roadTraffic.clear();
-      this.world.inlandWater.setWaterData(null);
+      this.world.setWaterData(null);
+      this.world.setRoadData(null);
+      this.world.setBakedMasks(null);
       this.world.landmarks.setLandmarks(null);
       this._vipavaGeoOrigin = null;
       this._vipavaPlaces = null;
@@ -1150,7 +1175,7 @@ class App {
       if (this._vipavaRoads?.length) {
         this.world.roadTraffic?.setCustomRoads?.(this._vipavaRoads, (x, z) => this.world.heightAt(x, z));
       }
-      if (this._vipavaWater) this.world.inlandWater?.setWaterData?.(this._vipavaWater);
+      if (this._vipavaWater) this.world?.setWaterData?.(this._vipavaWater);
     }
   }
 

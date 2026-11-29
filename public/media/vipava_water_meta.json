@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "projection": {
+    "lat0": 45.8878,
+    "lon0": 13.8869,
+    "mPerDegLat": 111132.92,
+    "mPerDegLon": 77550.65552424808
+  },
+  "sea": {
+    "url": "./media/vipava_sea.png",
+    "width": 1024,
+    "height": 1024,
+    "xMin": -50000.0,
+    "xMax": 50000.0,
+    "zMin": -50000.0,
+    "zMax": 50000.0,
+    "pxSizeX": 97.7517,
+    "pxSizeZ": 97.7517,
+    "depthMaxM": 35.0,
+    "shoreDistMaxM": 250.0,
+    "channels": {
+      "r": "depthNorm",
+      "g": "shoreDistNorm",
+      "b": "sediment",
+      "a": "seaMask"
+    }
+  },
+  "riversHd": {
+    "url": "./media/vipava_rivers_sdf_hd.png",
+    "width": 4096,
+    "height": 4096,
+    "xMin": -25000.0,
+    "xMax": 15000.0,
+    "zMin": -15000.0,
+    "zMax": 15000.0,
+    "pxSizeX": 9.768,
+    "pxSizeZ": 7.326,
+    "sdfRangeM": 120.0,
+    "largeLakeMinAreaM2": 25000.0,
+    "largeLakeMinCompactness": 0.18,
+    "channels": {
+      "r": "sdfNorm",
+      "g": "flowX",
+      "b": "flowZ",
+      "a": "widthNorm"
+    },
+    "flow": {
+      "decode": "vec2(g, b) * 2.0 - 1.0",
+      "direction": "downhill along the river polyline (DEM-smoothed)",
+      "speedMin": 0.25,
+      "speedMax": 1.0,
+      "speedCurve": [
+        [
+          0.0,
+          0.25
+        ],
+        [
+          0.005,
+          0.55
+        ],
+        [
+          0.02,
+          0.75
+        ],
+        [
+          0.035,
+          1.0
+        ]
+      ],
+      "speedWindowM": 90.0,
+      "directionWindowM": 240.0,
+      "stillWater": 128
+    }
+  },
+  "riversReg": {
+    "url": "./media/vipava_rivers_sdf.png",
+    "width": 1024,
+    "height": 1024,
+    "xMin": -50000.0,
+    "xMax": 50000.0,
+    "zMin": -50000.0,
+    "zMax": 50000.0,
+    "pxSizeX": 97.7517,
+    "pxSizeZ": 97.7517,
+    "sdfRangeM": 120.0,
+    "largeLakeMinAreaM2": 25000.0,
+    "largeLakeMinCompactness": 0.18,
+    "channels": {
+      "r": "sdfNorm",
+      "g": "flowX",
+      "b": "flowZ",
+      "a": "widthNorm"
+    },
+    "flow": {
+      "decode": "vec2(g, b) * 2.0 - 1.0",
+      "direction": "downhill along the river polyline (DEM-smoothed)",
+      "speedMin": 0.25,
+      "speedMax": 1.0,
+      "speedCurve": [
+        [
+          0.0,
+          0.25
+        ],
+        [
+          0.005,
+          0.55
+        ],
+        [
+          0.02,
+          0.75
+        ],
+        [
+          0.035,
+          1.0
+        ]
+      ],
+      "speedWindowM": 90.0,
+      "directionWindowM": 240.0,
+      "stillWater": 128
+    }
+  },
+  "allLakesBaked": true,
+  "allRiversBaked": true,
+  "lakeBasinFlattening": {
+    "enabled": true,
+    "minAreaM2": 15000.0,
+    "minCompactness": 0.06,
+    "shoreBlendM": 25.0,
+    "minWaterlineY": 2.0,
+    "dem": {
+      "regional": {
+        "flattened": 107,
+        "skippedBelowSeaLevel": 1,
+        "skippedElongated": 74,
+        "skippedAlreadyFlat": 9,
+        "interiorPixels": 13114,
+        "shoreRingPixels": 3067
+      },
+      "hd": {
+        "flattened": 11,
+        "skippedBelowSeaLevel": 1,
+        "skippedElongated": 74,
+        "skippedAlreadyFlat": 0,
+        "interiorPixels": 7335,
+        "shoreRingPixels": 3469
+      }
+    }
+  },
+  "largeLakeMinAreaM2": 25000.0,
+  "largeLakeMinCompactness": 0.18,
+  "source": {
+    "bathymetry": "EMODnet Bathymetry WCS emodnet:mean (EPSG:4326)",
+    "dem": "./media/vipava_dem.png",
+    "water": "./media/vipava_water.json"
+  }
+}

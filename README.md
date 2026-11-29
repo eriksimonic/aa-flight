@@ -116,6 +116,18 @@ tests/                    settlement generator + flight model
 - Quality presets trade pixel ratio, cloud counts, building radius and tree
   counts. Medium targets a laptop iGPU.
 
+## Data Sources & Licensing Disclaimer
+
+- **OpenStreetMap vector data** (buildings, roads, water, land use and
+  cultivation): © OpenStreetMap contributors, licensed under the Open Database
+  License (ODbL 1.0).
+- **Elevation / DEM and bathymetry**: Copernicus DEM, NASA SRTM, EMODnet
+  Bathymetry and Slovenia public geodata — attribution is required.
+- **Ortho / satellite imagery**: commercial redistribution requires
+  commercial-safe sources (e.g. Copernicus Sentinel-2 or Slovenia GURS DOF),
+  not restricted tile providers.
+- This repository is a non-commercial, for-fun flight simulation project.
+
 ## Known limits
 
 - Visuals are stylised/procedural, not study-level. The F-16 and cockpit are

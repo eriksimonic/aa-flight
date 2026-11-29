@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "id": "vipava",
+  "name": "Vipava Valley (100x100 km)",
+  "generatedAt": "2026-11-29T11:38:15+00:00",
+  "config": "theaters/vipava.json",
+  "outDir": "./media",
+  "ok": false,
+  "assets": [
+    {
+      "file": "public/media/vipava_dem.png",
+      "url": "./media/vipava_dem.png",
+      "kind": "demRegional",
+      "bytes": 5323286,
+      "modified": "2026-11-29T10:02:48+00:00",
+      "width": 2048,
+      "height": 2048,
+      "mode": "RGB",
+      "stage": "dem"
+    },
+    {
+      "file": "public/media/vipava_dem_hd.png",
+      "url": "./media/vipava_dem_hd.png",
+      "kind": "demHd",
+      "bytes": 4713663,
+      "modified": "2026-11-29T10:02:45+00:00",
+      "width": 2048,
+      "height": 2048,
+      "mode": "RGB",
+      "stage": "dem"
+    },
+    {
+      "file": "public/media/vipava_dem_macro.png",
+      "url": "./media/vipava_dem_macro.png",
+      "kind": "demMacro",
+      "bytes": 1785736,
+      "modified": "2026-11-28T15:24:09+00:00",
+      "width": 1024,
+      "height": 1024,
+      "mode": "RGB",
+      "stage": "dem"
+    },
+    {
+      "file": "public/media/vipava_meta.json",
+      "url": "./media/vipava_meta.json",
+      "kind": "terrainMeta",
+      "bytes": 1766,
+      "modified": "2026-11-28T15:24:09+00:00",
+      "jsonKeys": 13,
+      "stage": "dem"
+    },
+    {
+      "file": "public/media/vipava_ortho_hd.jpg",
+      "url": "./media/vipava_ortho_hd.jpg",
+      "kind": "orthoHd",
+      "bytes": 2715908,
+      "modified": "2026-11-28T20:53:26+00:00",
+      "width": 4096,
+      "height": 3072,
+      "mode": "RGB",
+      "stage": "ortho"
+    },
+    {
+      "file": "public/media/vipava_ortho.jpg",
+      "url": "./media/vipava_ortho.jpg",
+      "kind": "orthoRegional",
+      "bytes": 814106,
+      "modified": "2026-11-28T20:53:27+00:00",
+      "width": 2048,
+      "height": 2048,
+      "mode": "RGB",
+      "stage": "ortho"
+    },
+    {
+      "file": "public/media/vipava_ortho_macro.jpg",
+      "url": "./media/vipava_ortho_macro.jpg",
+      "kind": "orthoMacro",
+      "bytes": 896552,
+      "modified": "2026-11-28T20:53:27+00:00",
+      "width": 2048,
+      "height": 2048,
+      "mode": "RGB",
+      "stage": "ortho"
+    },
+    {
+      "file": "public/media/vipava_ortho_meta.json",
+      "url": "./media/vipava_ortho_meta.json",
+      "kind": "orthoMeta",
+      "bytes": 479,
+      "modified": "2026-11-28T15:33:19+00:00",
+      "jsonKeys": 3,
+      "stage": "ortho"
+    },
+    {
+      "file": "public/media/vipava_osm.json",
+      "url": "./media/vipava_osm.json",
+      "kind": "osm",
+      "bytes": 429726,
+      "modified": "2026-11-28T14:55:16+00:00",
+      "jsonKeys": 4,
+      "stage": "osm"
+    },
+    {
+      "file": "public/media/vipava_buildings.bin",
+      "url": "./media/vipava_buildings.bin",
+      "kind": "buildingsBin",
+      "bytes": 1070016,
+      "modified": "2026-11-28T13:50:34+00:00",
+      "records": 53500,
+      "stage": "osm"
+    },
+    {
+      "file": "public/media/vipava_water.json",
+      "url": "./media/vipava_water.json",
+      "kind": "water",
+      "bytes": 938192,
+      "modified": "2026-11-28T12:31:46+00:00",
+      "jsonKeys": 2,
+      "stage": "osm"
+    },
+    {
+      "file": "public/media/vipava_sea.png",
+      "url": "./media/vipava_sea.png",
+      "kind": "sea",
+      "bytes": 94662,
+      "modified": "2026-11-29T07:52:58+00:00",
+      "width": 1024,
+      "height": 1024,
+      "mode": "RGBA",
+      "stage": "sea"
+    },
+    {
+      "file": "public/media/vipava_rivers_sdf_hd.png",
+      "url": "./media/vipava_rivers_sdf_hd.png",
+      "kind": "riverSdfHd",
+      "bytes": 689637,
+      "modified": "2026-11-29T10:31:47+00:00",
+      "width": 4096,
+      "height": 4096,
+      "mode": "RGBA",
+      "stage": "water_sdf"
+    },
+    {
+      "file": "public/media/vipava_rivers_sdf.png",
+      "url": "./media/vipava_rivers_sdf.png",
+      "kind": "riverSdfRegional",
+      "bytes": 208244,
+      "modified": "2026-11-29T10:31:48+00:00",
+      "width": 1024,
+      "height": 1024,
+      "mode": "RGBA",
+      "stage": "water_sdf"
+    },
+    {
+      "file": "public/media/vipava_water_meta.json",
+      "url": "./media/vipava_water_meta.json",
+      "kind": "waterMeta",
+      "bytes": 3333,
+      "modified": "2026-11-29T10:31:48+00:00",
+      "jsonKeys": 11,
+      "stage": "water_sdf"
+    },
+    {
+      "file": "public/media/vipava_roads_sdf_hd.png",
+      "url": "./media/vipava_roads_sdf_hd.png",
+      "kind": "roadSdfHd",
+      "bytes": 5186555,
+      "modified": "2026-11-29T11:35:47+00:00",
+      "width": 4096,
+      "height": 4096,
+      "mode": "RGBA",
+      "stage": "roads_sdf"
+    },
+    {
+      "file": "public/media/vipava_roads_sdf.png",
+      "url": "./media/vipava_roads_sdf.png",
+      "kind": "roadSdfRegional",
+      "bytes": 180163,
+      "modified": "2026-11-29T11:35:47+00:00",
+      "width": 1024,
+      "height": 1024,
+      "mode": "RGBA",
+      "stage": "roads_sdf"
+    },
+    {
+      "file": "public/media/vipava_city_night.png",
+      "url": "./media/vipava_city_night.png",
+      "kind": "cityNight",
+      "bytes": 950297,
+      "modified": "2026-11-29T11:35:50+00:00",
+      "width": 2048,
+      "height": 2048,
+      "mode": "RGBA",
+      "stage": "roads_sdf"
+    },
+    {
+      "file": "public/media/vipava_landscape_meta.json",
+      "url": "./media/vipava_landscape_meta.json",
+      "kind": "landscapeMeta",
+      "bytes": 4426,
+      "modified": "2026-11-29T11:36:14+00:00",
+      "jsonKeys": 12,
+      "stage": "roads_sdf"
+    }
+  ],
+  "totals": {
+    "files": 19,
+    "bytes": 26006747
+  },
+  "stages": [
+    {
+      "id": "dem",
+      "outputs": 4,
+      "finishedAt": null
+    },
+    {
+      "id": "polders",
+      "outputs": 1,
+      "finishedAt": null
+    },
+    {
+      "id": "rivers_carve",
+      "outputs": 2,
+      "finishedAt": null
+    },
+    {
+      "id": "ortho",
+      "outputs": 4,
+      "finishedAt": null
+    },
+    {
+      "id": "osm",
+      "outputs": 3,
+      "finishedAt": null
+    },
+    {
+      "id": "sea",
+      "outputs": 1,
+      "finishedAt": null
+    },
+    {
+      "id": "water_sdf",
+      "outputs": 3,
+      "finishedAt": null
+    },
+    {
+      "id": "roads_sdf",
+      "outputs": 4,
+      "finishedAt": "2026-11-29T08:31:26+00:00"
+    },
+    {
+      "id": "manifest",
+      "outputs": 1,
+      "finishedAt": "2026-11-29T11:38:15+00:00"
+    }
+  ],
+  "validation": {
+    "errors": [
+      "public/media/vipava_rivers_sdf_hd.png: 4096x4096 px, expected 2048x2048",
+      "public/media/vipava_roads_sdf_hd.png: 4096x4096 px, expected 2048x2048"
+    ]
+  }
+}

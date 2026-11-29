@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "id": "vipava",
+  "name": "Vipava Valley (100x100 km)",
+  "lat0": 45.8878,
+  "lon0": 13.8869,
+  "sizeM": 100000.0,
+  "landuseHd": {
+    "file": "vipava_landuse_hd.png",
+    "url": "./media/vipava_landuse_hd.png",
+    "width": 2048,
+    "height": 2048,
+    "xMin": -25000.0,
+    "xMax": 15000.0,
+    "zMin": -15000.0,
+    "zMax": 15000.0,
+    "pxSizeX": 19.5312,
+    "pxSizeZ": 14.6484,
+    "channels": {
+      "r": "cultivation",
+      "g": "forestWood",
+      "b": "rockBare",
+      "a": "urban"
+    },
+    "categories": {
+      "meadow": {
+        "channel": "r",
+        "value": 64,
+        "description": "landuse=meadow|grass, natural=grassland",
+        "polygons": 112921,
+        "coveragePct": 15.296
+      },
+      "farmland": {
+        "channel": "r",
+        "value": 128,
+        "description": "landuse=farmland|allotments",
+        "polygons": 56704,
+        "coveragePct": 3.656
+      },
+      "orchard": {
+        "channel": "r",
+        "value": 192,
+        "description": "landuse=orchard|plant_nursery|greenhouse_horticulture",
+        "polygons": 30088,
+        "coveragePct": 1.626
+      },
+      "vineyard": {
+        "channel": "r",
+        "value": 255,
+        "description": "landuse=vineyard",
+        "polygons": 17728,
+        "coveragePct": 3.888
+      },
+      "scrub": {
+        "channel": "g",
+        "value": 160,
+        "description": "natural=scrub|heath",
+        "polygons": 98707,
+        "coveragePct": 3.159
+      },
+      "forest": {
+        "channel": "g",
+        "value": 255,
+        "description": "landuse=forest, natural=wood",
+        "polygons": 107259,
+        "coveragePct": 68.292
+      },
+      "sand": {
+        "channel": "b",
+        "value": 160,
+        "description": "natural=shingle|sand",
+        "polygons": 387,
+        "coveragePct": 0.017
+      },
+      "rock": {
+        "channel": "b",
+        "value": 255,
+        "description": "natural=bare_rock|scree|cliff, landuse=quarry",
+        "polygons": 2774,
+        "coveragePct": 0.301
+      },
+      "urban": {
+        "channel": "a",
+        "value": 255,
+        "description": "landuse=residential|industrial|commercial|retail|construction",
+        "polygons": 6485,
+        "coveragePct": 3.193
+      }
+    }
+  },
+  "landuseReg": {
+    "file": "vipava_landuse.png",
+    "url": "./media/vipava_landuse.png",
+    "width": 1024,
+    "height": 1024,
+    "xMin": -50000.0,
+    "xMax": 50000.0,
+    "zMin": -50000.0,
+    "zMax": 50000.0,
+    "pxSizeX": 97.6562,
+    "pxSizeZ": 97.6562,
+    "channels": {
+      "r": "cultivation",
+      "g": "forestWood",
+      "b": "rockBare",
+      "a": "urban"
+    },
+    "categories": {
+      "meadow": {
+        "channel": "r",
+        "value": 64,
+        "description": "landuse=meadow|grass, natural=grassland",
+        "polygons": 112921,
+        "coveragePct": 16.716
+      },
+      "farmland": {
+        "channel": "r",
+        "value": 128,
+        "description": "landuse=farmland|allotments",
+        "polygons": 56704,
+        "coveragePct": 7.171
+      },
+      "orchard": {
+        "channel": "r",
+        "value": 192,
+        "description": "landuse=orchard|plant_nursery|greenhouse_horticulture",
+        "polygons": 30088,
+        "coveragePct": 2.397
+      },
+      "vineyard": {
+        "channel": "r",
+        "value": 255,
+        "description": "landuse=vineyard",
+        "polygons": 17728,
+        "coveragePct": 2.646
+      },
+      "scrub": {
+        "channel": "g",
+        "value": 160,
+        "description": "natural=scrub|heath",
+        "polygons": 98707,
+        "coveragePct": 3.156
+      },
+      "forest": {
+        "channel": "g",
+        "value": 255,
+        "description": "landuse=forest, natural=wood",
+        "polygons": 107259,
+        "coveragePct": 59.546
+      },
+      "sand": {
+        "channel": "b",
+        "value": 160,
+        "description": "natural=shingle|sand",
+        "polygons": 387,
+        "coveragePct": 0.06
+      },
+      "rock": {
+        "channel": "b",
+        "value": 255,
+        "description": "natural=bare_rock|scree|cliff, landuse=quarry",
+        "polygons": 2774,
+        "coveragePct": 0.437
+      },
+      "urban": {
+        "channel": "a",
+        "value": 255,
+        "description": "landuse=residential|industrial|commercial|retail|construction",
+        "polygons": 6485,
+        "coveragePct": 4.469
+      }
+    }
+  },
+  "polygons": {
+    "meadow": 112921,
+    "farmland": 56704,
+    "orchard": 30088,
+    "vineyard": 17728,
+    "scrub": 98707,
+    "forest": 107259,
+    "sand": 387,
+    "rock": 2774,
+    "urban": 6485
+  },
+  "source": {
+    "type": "OpenStreetMap Overpass API",
+    "attribution": "(c) OpenStreetMap contributors, ODbL 1.0",
+    "cache": "theaters/.bake_state/vipava_landuse_osm.json",
+    "queriedAreaM": [
+      -50000.0,
+      50000.0,
+      -50000.0,
+      50000.0
+    ],
+    "tiles": 25
+  }
+}

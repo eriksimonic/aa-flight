@@ -77,11 +77,9 @@ export class Input {
   _onMouseMove(e) {
     this.mouse.x = e.clientX;
     this.mouse.y = e.clientY;
-    if (this.pointerLocked) {
-      this.mouse.dx += e.movementX || 0;
-      this.mouse.dy += e.movementY || 0;
-    } else if (this.mouse.buttons & (1 << 0)) {
-      // drag-to-look also works when pointer lock is off (external views)
+    // Pointer-lock look, plus left- or right-drag when lock is off (external
+    // orbit views need both buttons to feel equally responsive).
+    if (this.pointerLocked || (this.mouse.buttons & (1 << 0)) || (this.mouse.buttons & (1 << 2))) {
       this.mouse.dx += e.movementX || 0;
       this.mouse.dy += e.movementY || 0;
     }

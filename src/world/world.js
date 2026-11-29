@@ -26,9 +26,12 @@ export class World {
     this.airports = new AirportSystem(scene, preset);
     this.buildings = new BuildingSystem(scene, preset);
     this.vegetation = new VegetationSystem(scene, preset);
-    this.roads = new RoadNetwork(scene, preset);
+    this.roads = new RoadNetwork(scene, preset, { bridgesOnly: true });
     // Real OSM rivers & lakes, draped over the active terrain (Vipava theater).
-    this.inlandWater = new InlandWaterSystem(scene);
+    // All-Water-in-Terrain: every river, lake and reservoir is baked into the
+    // terrain SDF (and its basin flattened in the DEM), so this system builds
+    // zero 3D water triangles -- no sheet ever overlaps the terrain surface.
+    this.inlandWater = new InlandWaterSystem(scene, { bakedInTerrain: true });
     // Iconic real-world landmarks (churches, bridges, dams, masts, castles,
     // lighthouses) re-grounded on the active DEM when the theater is Vipava.
     this.landmarks = new LandmarkSystem(scene);
@@ -70,6 +73,36 @@ export class World {
       // Sparse arid theater: dim vegetation slightly in desert mode
       this.vegetation.group.visible = name !== 'desert';
     }
+  }
+
+  /**
+   * Hand the baked `vipava_water.json` extract to both consumers. The inland
+   * water system builds no mesh in `bakedInTerrain` mode; the vegetation system
+   * indexes the same polygons/polylines so no tree can spawn in a lake bed or
+   * river channel (6 m shoreline margin).
+   */
+  setWaterData(data) {
+    this.inlandWater?.setWaterData?.(data);
+    this.vegetation?.setWaterData?.(data);
+    return this;
+  }
+
+  /**
+   * Hand the baked OSM road centreline network to the vegetation system so no
+   * 3D tree ever spawns on a carriageway or its shoulder (halfWidth + 4.5 m).
+   */
+  setRoadData(data) {
+    this.vegetation?.setRoadData?.(data);
+    return this;
+  }
+
+  /**
+   * Hand the CPU copies of the baked road / river SDFs and the sea mask to the
+   * vegetation system: strict exclusion on roads, rivers, lakes and the sea.
+   */
+  setBakedMasks(masks) {
+    this.vegetation?.setBakedMasks?.(masks);
+    return this;
   }
 
   update(dt, camera, sky, weather) {

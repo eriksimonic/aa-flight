@@ -16,6 +16,13 @@
 // Headless-safe: no document/window access, `scene` may be null or a plain
 // { add, remove } stub, and every emitted index is clamped to its pool.
 //
+// Strict surface exclusion: a stem is rejected when it sits on a baked road
+// centreline (halfWidth + 4.5 m shoulder plus its own crown radius, so no
+// canopy overhangs asphalt), inside / on the bank of a river or lake (vector
+// extract + baked SDF, 6 m / 5 m margins), or on the sea (`y <= 1.5 m` or an
+// active EMODnet sea-mask texel). Masks are plain typed arrays, so the Node
+// tests exercise the exact same code path as the browser.
+//
 // Stability: `rebuild()` walks cells nearest-first on a smooth score (distance,
 // plus an out-of-FOV penalty behind the camera) and cuts off at `treeLimit`
 // inside a single 75 m bucket, so the emitted forest is a stable disc/teardrop
@@ -40,6 +47,38 @@ export const VEG_CELL = 95;
 // cells, and the radius prune below keeps the steady-state set near the streamed
 // neighborhood, so this only bites on very long teleports.
 export const MAX_CELL_CACHE = 40000;
+
+// Coarse water-mask spatial hash: 500 m cells index every lake AABB and river
+// micro-segment, so `VegetationSystem.isWater()` only tests the handful of
+// features crossing the queried cell. 6 m is the shoreline margin every tree
+// must keep clear (crown trunks included), and river ways are cut into 200 m
+// pieces so a long straight OSM reach registers only the cells it crosses.
+export const WATER_GRID_CELL = 500;
+export const WATER_SHORE_MARGIN = 6;
+export const RIVER_WATER_STEP_M = 200;
+
+// Strict 3D surface exclusion. Every stem must clear a feature by these
+// margins, measured from the feature EDGE (half-width for a road/river
+// centreline), and the trunk is additionally pushed out by its own crown
+// radius so no canopy ever overhangs asphalt or hangs over open water:
+//   * roads  -- halfWidth + 4.5 m from the centreline (+ crown radius);
+//   * rivers -- halfWidth + 6 m from the centreline (>= the required 5 m);
+//   * lakes  -- 6 m outside the shoreline ring (+ baked SDF bank margin);
+//   * sea    -- y <= 1.5 m or an active baked sea-mask texel.
+export const ROAD_SHOULDER_MARGIN = 4.5;
+export const WATER_BANK_MARGIN = 5.0;
+export const SEA_MAX_TREE_Y = 1.5;
+
+// Conservative upper bound on any emitted crown radius (conifer crownW tops
+// out at ~11 m, broadleaf at ~7.3 m). Only used to size the road-mask spatial
+// hash; the per-stem test uses the exact crown width.
+const ROAD_CROWN_MARGIN = 8.0;
+// A raster texel only counts as a carriageway / channel above this full width.
+// Below it the bake has no feature there (the neutral A channel is 0).
+const ROAD_MIN_WIDTH_M = 1.5;
+const RIVER_MIN_WIDTH_M = 1.0;
+// Sea mask alpha (0..255) at/above which a texel is open water.
+const SEA_MASK_ALPHA = 51; // 0.2 * 255
 
 // Per-tree cache payload, packed into one Float32Array:
 //   [0] dx (cell-relative)   [1] dz (cell-relative)   [2] y
@@ -68,6 +107,43 @@ function cellKeyZ(key) {
   return key - cx * CELL_KEY_SPAN - CELL_KEY_BIAS;
 }
 
+/** Even-odd ray cast against an open [x, z] ring (same rule as water.js). */
+function pointInRing(x, z, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i][0];
+    const zi = pts[i][1];
+    const xj = pts[j][0];
+    const zj = pts[j][1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** True when (x, z) is within the 6 m shore margin of a polygon boundary. */
+function _nearRing(x, z, pts) {
+  const m = WATER_SHORE_MARGIN;
+  const m2 = m * m;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const ax = pts[j][0];
+    const az = pts[j][1];
+    const bx = pts[i][0];
+    const bz = pts[i][1];
+    if (x < Math.min(ax, bx) - m || x > Math.max(ax, bx) + m) continue;
+    if (z < Math.min(az, bz) - m || z > Math.max(az, bz) + m) continue;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const l2 = dx * dx + dz * dz;
+    const t = l2 > 1e-9 ? clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1) : 0;
+    const ex = x - (ax + t * dx);
+    const ez = z - (az + t * dz);
+    if (ex * ex + ez * ez <= m2) return true;
+  }
+  return false;
+}
+
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -75,6 +151,114 @@ const _s = new THREE.Vector3();
 const _e = new THREE.Euler();
 const _c = new THREE.Color();
 const _fwd = new THREE.Vector3();
+
+/** Squared distance from (x, z) to the segment a-b. */
+function _segDist2(x, z, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const l2 = dx * dx + dz * dz;
+  const t = l2 > 1e-9 ? clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1) : 0;
+  const ex = x - (ax + t * dx);
+  const ez = z - (az + t * dz);
+  return ex * ex + ez * ez;
+}
+
+/**
+ * Baked CPU-side raster (road / river SDF or sea mask) packed as raw bytes.
+ * `stride` is bytes per texel; `rOff` / `aOff` select the distance and
+ * width/mask channels. `sdfMode` names the R encoding:
+ *   'signedEdge'       roads: R = 0.5 at the asphalt EDGE, < 0.5 on it,
+ *                      > 0.5 off it (the current bake, river convention);
+ *   'unsigned'         legacy roads: R = 0 at the centreline, 1 at range;
+ *   'signedCrossTrack' rivers: R = 0.5 at the bank, negative inside.
+ * Sampling is bilinear with the same uv mapping the terrain shader uses
+ * (`texture2D`, texel centres at `(i + 0.5) / n`), so the CPU exclusion
+ * boundary coincides with the painted one. Returns null for a malformed
+ * descriptor so the caller degrades to the next tier.
+ */
+function makeRaster(spec, { sdfRangeM = 0, widthMaxM = 0, sdfMode = 'signedCrossTrack' } = {}) {
+  if (!spec || typeof spec !== 'object') return null;
+  const w = spec.width | 0;
+  const h = spec.height | 0;
+  const data = spec.data;
+  const stride = Math.max(1, spec.stride | 0);
+  if (!(w > 1) || !(h > 1) || !data || data.length < w * h * stride) return null;
+  const xMin = Number(spec.xMin);
+  const xMax = Number(spec.xMax);
+  const zMin = Number(spec.zMin);
+  const zMax = Number(spec.zMax);
+  if (!Number.isFinite(xMin) || !Number.isFinite(xMax)
+      || !Number.isFinite(zMin) || !Number.isFinite(zMax)) return null;
+  if (!(xMax > xMin) || !(zMax > zMin)) return null;
+  return {
+    w,
+    h,
+    data,
+    stride,
+    rOff: spec.rOff | 0,
+    aOff: spec.aOff | 0,
+    xMin,
+    xMax,
+    zMin,
+    zMax,
+    // uv = (p - min) * inv * w - 0.5, i.e. world metres -> texel index.
+    invX: w / (xMax - xMin),
+    invZ: h / (zMax - zMin),
+    rangeM: sdfRangeM,
+    rangeM2: sdfRangeM > 0 ? sdfRangeM * 2 : 0,
+    widthMaxM,
+    sdfMode,
+  };
+}
+
+const _rasterOut = { r: 0, a: 0 };
+
+/** Bilinear texel fetch. `out.r` / `out.a` are the raw 0..255 channels. */
+function sampleRaster(ras, x, z, out) {
+  const u = (x - ras.xMin) * ras.invX - 0.5;
+  const v = (z - ras.zMin) * ras.invZ - 0.5;
+  const maxU = ras.w - 1;
+  const maxV = ras.h - 1;
+  if (u < -0.5 || v < -0.5 || u > maxU + 0.5 || v > maxV + 0.5) return false;
+  const cx = u < 0 ? 0 : (u > maxU ? maxU : u);
+  const cz = v < 0 ? 0 : (v > maxV ? maxV : v);
+  const x0 = cx | 0;
+  const z0 = cz | 0;
+  const fx = cx - x0;
+  const fz = cz - z0;
+  const x1 = x0 < maxU ? x0 + 1 : x0;
+  const z1 = z0 < maxV ? z0 + 1 : z0;
+  const d = ras.data;
+  const s = ras.stride;
+  const ro = ras.rOff;
+  const ao = ras.aOff;
+  const i00 = z0 * ras.w + x0;
+  const i10 = z0 * ras.w + x1;
+  const i01 = z1 * ras.w + x0;
+  const i11 = z1 * ras.w + x1;
+  const rTop = d[i00 * s + ro] + (d[i10 * s + ro] - d[i00 * s + ro]) * fx;
+  const rBot = d[i01 * s + ro] + (d[i11 * s + ro] - d[i01 * s + ro]) * fx;
+  const aTop = d[i00 * s + ao] + (d[i10 * s + ao] - d[i00 * s + ao]) * fx;
+  const aBot = d[i01 * s + ao] + (d[i11 * s + ao] - d[i01 * s + ao]) * fx;
+  out.r = rTop + (rBot - rTop) * fz;
+  out.a = aTop + (aBot - aTop) * fz;
+  return true;
+}
+
+/** Normalise a Baked-OSM / roadnet polyline into `[[x, z], ...]`. */
+function _roadPolyline(raw) {
+  const pts = Array.isArray(raw.pts) ? raw.pts : (Array.isArray(raw.points) ? raw.points : null);
+  if (!pts || pts.length < 2) return null;
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const x = Array.isArray(p) ? Number(p[0]) : (p && Number(p.x));
+    const z = Array.isArray(p) ? Number(p[1]) : (p && Number(p.z));
+    if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+    out.push([x, z]);
+  }
+  return out.length >= 2 ? out : null;
+}
 
 // ---------------------------------------------------------------------------
 // Geometry helpers (pure, headless)
@@ -415,6 +599,444 @@ export class VegetationSystem {
     // Read-only observability for tests: terrainHeight calls made by the last
     // rebuild. Cached cells cost zero samples, which is the whole point.
     this._heightSamples = 0;
+
+    // Water exclusion mask (rivers, lakes, reservoirs). `setWaterData()` builds
+    // a coarse 500 m spatial hash of expanded lake polygons / river segments so
+    // `isWater(x, z)` is O(nearby features) per stem. Null until a water
+    // extract is installed, so non-Vipava theaters pay one null check.
+    this._waterData = null;
+    this._waterGrid = null;
+    this._epochWater = null;
+
+    // Road + baked-surface exclusion (strict 3D off-limits zones). All null
+    // until a route/SDF extract is installed, so a procedural theater pays a
+    // handful of null checks per stem.
+    //   * `_roadGrid`    -- 500 m hash of baked OSM road centreline segments;
+    //   * `_roadSdfs`    -- packed `vipava_roads_sdf*.png` rasters (finest first);
+    //   * `_riverSdfs`   -- packed `vipava_rivers_sdf*.png` rasters (finest first);
+    //   * `_seaMask`     -- packed `vipava_sea.png` alpha channel.
+    this._roadData = null;
+    this._roadGrid = null;
+    this._roadStats = null;
+    this._roadSdfs = [];
+    this._riverSdfs = [];
+    this._seaMask = null;
+    this._bakedMasks = null;
+    this._epochRoad = null;
+    this._epochMasks = null;
+  }
+
+  /**
+   * Install (or clear) the baked OSM water extract used to keep trees out of
+   * every lake bed and river channel. Headless-safe: tolerates `null`, missing
+   * keys, malformed rings and non-finite coordinates.
+   *
+   * The mask is a 500 m spatial hash:
+   *   * lake/water polygons -- AABB + point-in-polygon, plus a 6 m shoreline
+   *     ring measured by exact point-to-edge distance;
+   *   * river polylines -- subdivided every ~200 m and indexed per segment
+   *     with `halfWidth + 6 m` reach.
+   *
+   * Installing new data invalidates the deterministic cell cache, so a rebuild
+   * re-samples forests against the new shoreline.
+   */
+  setWaterData(data) {
+    // Same extract identity: keep the built mask and the forest cache (the
+    // terrain-edit re-ground passes this exact object repeatedly).
+    if (data === this._waterData && (data === null || this._waterGrid !== null)) return this;
+
+    this.clearCellCache();
+    this._waterData = null;
+    this._waterGrid = null;
+    this._epochWater = null;
+    this._waterStats = null;
+    if (!data || typeof data !== 'object') return this;
+
+    const grid = new Map();
+    const register = (minX, maxX, minZ, maxZ, entry) => {
+      const cx0 = Math.floor(minX / WATER_GRID_CELL);
+      const cx1 = Math.floor(maxX / WATER_GRID_CELL);
+      const cz0 = Math.floor(minZ / WATER_GRID_CELL);
+      const cz1 = Math.floor(maxZ / WATER_GRID_CELL);
+      for (let cz = cz0; cz <= cz1; cz++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const key = cellKey(cx, cz);
+          const list = grid.get(key);
+          if (list) list.push(entry);
+          else grid.set(key, [entry]);
+        }
+      }
+    };
+
+    // -- Lake / water polygons ------------------------------------------
+    const lakes = Array.isArray(data.lakes) ? data.lakes : [];
+    let lakeCount = 0;
+    for (const raw of lakes) {
+      if (!Array.isArray(raw) || raw.length < 3) continue;
+      const pts = [];
+      let ok = true;
+      for (const p of raw) {
+        if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) {
+          ok = false;
+          break;
+        }
+        pts.push([p[0], p[1]]);
+      }
+      if (!ok) continue;
+      if (pts.length > 3) {
+        const a = pts[0];
+        const b = pts[pts.length - 1];
+        if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) pts.pop();
+      }
+      if (pts.length < 3) continue;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const [x, z] of pts) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+      const entry = {
+        pts,
+        minX: minX - WATER_SHORE_MARGIN,
+        maxX: maxX + WATER_SHORE_MARGIN,
+        minZ: minZ - WATER_SHORE_MARGIN,
+        maxZ: maxZ + WATER_SHORE_MARGIN,
+      };
+      register(entry.minX, entry.maxX, entry.minZ, entry.maxZ, entry);
+      lakeCount++;
+    }
+
+    // -- River centrelines ----------------------------------------------
+    const rivers = Array.isArray(data.rivers) ? data.rivers : [];
+    let riverSegments = 0;
+    for (const river of rivers) {
+      if (!river || !Array.isArray(river.pts) || river.pts.length < 2) continue;
+      const halfWidth = Math.max(1.5, (Number.isFinite(river.w) ? river.w : 15) * 0.5)
+        + WATER_SHORE_MARGIN;
+      const reach = halfWidth;
+      const pts = river.pts;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        if (!Array.isArray(a) || !Array.isArray(b)) continue;
+        if (!Number.isFinite(a[0]) || !Number.isFinite(a[1])
+            || !Number.isFinite(b[0]) || !Number.isFinite(b[1])) continue;
+        const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!(segLen > 1e-6)) continue;
+        // Subdivide long OSM ways so each micro-segment only touches the cells
+        // it actually crosses (a 40 km straight reach must not register its
+        // whole bounding box in thousands of cells).
+        const pieces = Math.max(1, Math.ceil(segLen / RIVER_WATER_STEP_M));
+        for (let k = 0; k < pieces; k++) {
+          const t0 = k / pieces;
+          const t1 = (k + 1) / pieces;
+          const ax = a[0] + (b[0] - a[0]) * t0;
+          const az = a[1] + (b[1] - a[1]) * t0;
+          const bx = a[0] + (b[0] - a[0]) * t1;
+          const bz = a[1] + (b[1] - a[1]) * t1;
+          if (Math.hypot(bx - ax, bz - az) < 1e-6) continue;
+          const entry = { ax, az, bx, bz, reach };
+          register(
+            Math.min(ax, bx) - reach, Math.max(ax, bx) + reach,
+            Math.min(az, bz) - reach, Math.max(az, bz) + reach,
+            entry,
+          );
+          riverSegments++;
+        }
+      }
+    }
+
+    if (lakeCount === 0 && riverSegments === 0) return this;
+    this._waterData = data;
+    this._waterGrid = grid;
+    this._epochWater = data;
+    this._waterStats = { lakes: lakeCount, riverSegments };
+    return this;
+  }
+
+  /**
+   * True when (x, z) is inside (or within the 6 m shore margin of) any river,
+   * lake or reservoir in the installed water extract. Always false when no
+   * data is installed.
+   */
+  isWater(x, z) {
+    const grid = this._waterGrid;
+    if (!grid) return false;
+    const list = grid.get(cellKey(
+      Math.floor(x / WATER_GRID_CELL), Math.floor(z / WATER_GRID_CELL)));
+    if (!list) return false;
+
+    for (let k = 0; k < list.length; k++) {
+      const e = list[k];
+      if (x < e.minX || x > e.maxX || z < e.minZ || z > e.maxZ) continue;
+
+      if (!e.pts) {
+        // River micro-segment: exact squared point-to-segment distance.
+        const dx = e.bx - e.ax;
+        const dz = e.bz - e.az;
+        const l2 = dx * dx + dz * dz;
+        const t = clamp(((x - e.ax) * dx + (z - e.az) * dz) / (l2 || 1), 0, 1);
+        const ex = x - (e.ax + t * dx);
+        const ez = z - (e.az + t * dz);
+        if (ex * ex + ez * ez <= e.reach * e.reach) return true;
+        continue;
+      }
+
+      if (pointInRing(x, z, e.pts)) return true;
+      if (_nearRing(x, z, e.pts)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Install the baked OSM road network used to keep 3D trees off every
+   * carriageway and its shoulder. Accepts the raw extract (`{ roads: [...] }`),
+   * a bare roads array, or `RoadNetwork`-style polylines
+   * (`{ width | w, points | pts }`). Headless-safe: tolerates null, missing
+   * keys, malformed polylines and non-finite coordinates.
+   *
+   * The index is the same 500 m spatial hash used for water: each way is cut
+   * into ~200 m micro-segments and every segment is registered with
+   * `halfWidth + 4.5 m + crown radius` reach, so `isRoad()` only visits the
+   * handful of segments crossing the queried cell.
+   */
+  setRoadData(data) {
+    const src = data || null;
+    if (src === this._roadData) return this;
+
+    this.clearCellCache();
+    this._roadData = null;
+    this._roadGrid = null;
+    this._roadStats = null;
+    this._epochRoad = src;
+    if (!src) return this;
+
+    const roads = Array.isArray(src) ? src : (Array.isArray(src.roads) ? src.roads : null);
+    if (!roads || roads.length === 0) return this;
+
+    const grid = new Map();
+    const register = (minX, maxX, minZ, maxZ, entry) => {
+      const cx0 = Math.floor(minX / WATER_GRID_CELL);
+      const cx1 = Math.floor(maxX / WATER_GRID_CELL);
+      const cz0 = Math.floor(minZ / WATER_GRID_CELL);
+      const cz1 = Math.floor(maxZ / WATER_GRID_CELL);
+      for (let cz = cz0; cz <= cz1; cz++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const key = cellKey(cx, cz);
+          const list = grid.get(key);
+          if (list) list.push(entry);
+          else grid.set(key, [entry]);
+        }
+      }
+    };
+
+    const baseReach = ROAD_SHOULDER_MARGIN + ROAD_CROWN_MARGIN;
+    let wayCount = 0;
+    let segmentCount = 0;
+    for (let r = 0; r < roads.length; r++) {
+      const road = roads[r];
+      if (!road || typeof road !== 'object') continue;
+      const pts = _roadPolyline(road);
+      if (!pts) continue;
+      const rawW = Number.isFinite(road.w) ? road.w : road.width;
+      const width = Number.isFinite(rawW) ? Math.max(2, rawW) : 9;
+      const half = width * 0.5;
+      const reach = half + baseReach;
+      wayCount++;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!(segLen > 1e-6)) continue;
+        const pieces = Math.max(1, Math.ceil(segLen / RIVER_WATER_STEP_M));
+        for (let k = 0; k < pieces; k++) {
+          const t0 = k / pieces;
+          const t1 = (k + 1) / pieces;
+          const ax = a[0] + (b[0] - a[0]) * t0;
+          const az = a[1] + (b[1] - a[1]) * t0;
+          const bx = a[0] + (b[0] - a[0]) * t1;
+          const bz = a[1] + (b[1] - a[1]) * t1;
+          if (Math.hypot(bx - ax, bz - az) < 1e-6) continue;
+          const entry = {
+            ax,
+            az,
+            bx,
+            bz,
+            half,
+            minX: Math.min(ax, bx) - reach,
+            maxX: Math.max(ax, bx) + reach,
+            minZ: Math.min(az, bz) - reach,
+            maxZ: Math.max(az, bz) + reach,
+          };
+          register(entry.minX, entry.maxX, entry.minZ, entry.maxZ, entry);
+          segmentCount++;
+        }
+      }
+    }
+
+    if (segmentCount === 0) return this;
+    this._roadData = src;
+    this._roadGrid = grid;
+    this._roadStats = { ways: wayCount, segments: segmentCount };
+    return this;
+  }
+
+  /**
+   * Install the baked CPU-side exclusion rasters from `vipava_roads_sdf*.png`,
+   * `vipava_rivers_sdf*.png` and `vipava_sea.png` (see
+   * `loadVipavaSurfaceMasks()` in dem.js). Each SDF spec is
+   * `{ width, height, xMin, xMax, zMin, zMax, sdfRangeM, widthMaxM, sdfMode,
+   * data }` with two interleaved bytes per texel (`r` distance, `a` width); the
+   * road R channel is the signed distance to the asphalt edge
+   * (`sdfMode: 'signedEdge'`, 0.5 == edge; `'unsigned'` legacy bakes carry a
+   * distance to the centreline), the river R channel signed (0.5 = bank); the
+   * sea mask spec is
+   * `{ width, height, xMin..., data }` with one alpha byte per texel. Extra
+   * tiers are allowed; the smallest box (the HD inset) wins, matching the
+   * terrain shader.
+   *
+   * Headless-safe: plain typed arrays only, no Image / canvas / document.
+   */
+  setBakedMasks(masks) {
+    if (masks === this._bakedMasks) return this;
+    this.clearCellCache();
+    this._bakedMasks = null;
+    this._roadSdfs = [];
+    this._riverSdfs = [];
+    this._seaMask = null;
+    this._epochMasks = masks || null;
+    if (!masks || typeof masks !== 'object') return this;
+
+    const push = (list, spec, kind) => {
+      const mode = spec && spec.sdfMode;
+      const sdfMode = kind === 'road'
+        // Roads bake a signed edge distance; a legacy spec is still decoded as
+        // the unsigned centreline field, an explicit signed cross-track one as
+        // that. An absent mode keeps the old unsigned default.
+        ? (mode === 'signedEdge' || mode === 'signedCrossTrack'
+          ? mode
+          : 'unsigned')
+        : 'signedCrossTrack';
+      const ras = makeRaster(spec, {
+        sdfRangeM: Number.isFinite(spec && spec.sdfRangeM)
+          ? spec.sdfRangeM
+          : (kind === 'road' ? 60 : 120),
+        widthMaxM: Number.isFinite(spec && spec.widthMaxM) ? spec.widthMaxM : (kind === 'road' ? 32 : 80),
+        sdfMode,
+      });
+      if (ras) list.push(ras);
+    };
+    const each = (value, fn) => {
+      if (Array.isArray(value)) {
+        for (const spec of value) fn(spec);
+      } else if (value) {
+        fn(value);
+      }
+    };
+    each(masks.roads, (spec) => push(this._roadSdfs, spec, 'road'));
+    each(masks.rivers, (spec) => push(this._riverSdfs, spec, 'river'));
+    this._seaMask = makeRaster(masks.sea, {});
+    // Finest (smallest world box) tier first: the HD inset is authoritative
+    // inside its box exactly like the shader's HD/regional hand-over.
+    const area = (r) => (r.xMax - r.xMin) * (r.zMax - r.zMin);
+    this._roadSdfs.sort((a, b) => area(a) - area(b));
+    this._riverSdfs.sort((a, b) => area(a) - area(b));
+    return this;
+  }
+
+  /**
+   * True when (x, z) is on (or within `ROAD_SHOULDER_MARGIN + extra` metres of)
+   * a baked road centreline. `extra` is the tree's crown radius, so a canopy
+   * can never hang over the asphalt.
+   */
+  isRoad(x, z, extra = 0) {
+    const margin = ROAD_SHOULDER_MARGIN + (extra > 0 ? extra : 0);
+
+    const grid = this._roadGrid;
+    if (grid) {
+      const list = grid.get(cellKey(
+        Math.floor(x / WATER_GRID_CELL), Math.floor(z / WATER_GRID_CELL)));
+      if (list) {
+        for (let k = 0; k < list.length; k++) {
+          const e = list[k];
+          if (x < e.minX || x > e.maxX || z < e.minZ || z > e.maxZ) continue;
+          const reach = e.half + margin;
+          if (_segDist2(x, z, e.ax, e.az, e.bx, e.bz) <= reach * reach) return true;
+        }
+      }
+    }
+
+    const sdfs = this._roadSdfs;
+    for (let k = 0; k < sdfs.length; k++) {
+      const ras = sdfs[k];
+      if (x < ras.xMin || x > ras.xMax || z < ras.zMin || z > ras.zMax) continue;
+      if (!sampleRaster(ras, x, z, _rasterOut)) continue;
+      const halfW = (_rasterOut.a / 255) * ras.widthMaxM * 0.5;
+      // Neutral texel (no baked carriageway here): this tier is authoritative.
+      if (halfW * 2 < ROAD_MIN_WIDTH_M) return false;
+      const rNorm = _rasterOut.r / 255;
+      if (ras.sdfMode === 'signedEdge') {
+        // Signed distance to the asphalt EDGE (0.5 == edge): negative on the
+        // carriageway, positive on the shoulder / land. One comparison covers
+        // the asphalt and the 4.5 m + crown margin outside it.
+        const edgeDistM = (rNorm - 0.5) * ras.rangeM2;
+        return edgeDistM <= margin;
+      }
+      // Legacy fields carry a distance from the CENTRELINE: unsigned (R = 0 at
+      // the centreline) or signed cross-track (R = 0.5 there), so the
+      // carriageway half width is still needed to reach the edge.
+      const distM = ras.sdfMode === 'unsigned'
+        ? rNorm * ras.rangeM
+        : Math.abs((rNorm - 0.5) * ras.rangeM2);
+      return distM <= halfW + margin;
+    }
+    return false;
+  }
+
+  /**
+   * True when (x, z) is in (or within `WATER_BANK_MARGIN` of) a baked river /
+   * lake channel from `vipava_rivers_sdf*.png`. The SDF is negative inside the
+   * water and zero at the bank, so the test is `sdf <= bankMargin`.
+   */
+  isRiver(x, z) {
+    const sdfs = this._riverSdfs;
+    for (let k = 0; k < sdfs.length; k++) {
+      const ras = sdfs[k];
+      if (x < ras.xMin || x > ras.xMax || z < ras.zMin || z > ras.zMax) continue;
+      if (!sampleRaster(ras, x, z, _rasterOut)) continue;
+      const widthM = (_rasterOut.a / 255) * ras.widthMaxM;
+      if (widthM < RIVER_MIN_WIDTH_M) return false; // no baked water here
+      const d = (_rasterOut.r / 255 - 0.5) * ras.rangeM2;
+      return d <= WATER_BANK_MARGIN;
+    }
+    return false;
+  }
+
+  /** True when (x, z) falls on an active baked sea-mask texel. */
+  isSea(x, z) {
+    const ras = this._seaMask;
+    if (!ras) return false;
+    if (x < ras.xMin || x > ras.xMax || z < ras.zMin || z > ras.zMax) return false;
+    if (!sampleRaster(ras, x, z, _rasterOut)) return false;
+    return _rasterOut.a >= SEA_MASK_ALPHA;
+  }
+
+  /**
+   * Combined strict exclusion for one stem. `crownR` widens the road margin so
+   * no crown overhangs asphalt; the water mask mirrors water.js's
+   * point-in-polygon / half-width rules, and the baked rasters catch features
+   * missing from the vector extract (and the sea).
+   */
+  _isBlocked(x, z, crownR) {
+    if ((this._roadGrid || this._roadSdfs.length) && this.isRoad(x, z, crownR)) return true;
+    if (this._waterGrid && this.isWater(x, z)) return true;
+    if (this._riverSdfs.length && this.isRiver(x, z)) return true;
+    if (this._seaMask && this.isSea(x, z)) return true;
+    return false;
   }
 
   /**
@@ -727,13 +1349,19 @@ ${leafStipple}
     this._cellMisses = 0;
   }
 
-  /** Invalidate the cache when the DEM or the baked airport set is swapped. */
+  /** Invalidate the cache when the DEM, airports, water or surface masks change. */
   _syncTerrainEpoch() {
     const dem = getActiveDEM();
     const airports = getCustomAirports();
-    if (dem === this._epochDEM && airports === this._epochAirports) return;
+    if (dem === this._epochDEM && airports === this._epochAirports
+        && this._waterData === this._epochWater
+        && this._roadData === this._epochRoad
+        && this._bakedMasks === this._epochMasks) return;
     this._epochDEM = dem;
     this._epochAirports = airports;
+    this._epochWater = this._waterData;
+    this._epochRoad = this._roadData;
+    this._epochMasks = this._bakedMasks;
     this.clearCellCache();
   }
 
@@ -810,7 +1438,10 @@ ${leafStipple}
 
     const hCell = terrainHeight(baseX, baseZ);
     this._heightSamples++;
-    if (hCell < 3.0) return null; // sea, rivers, low wetlands
+    // Sea / open-water rejection: at or below the 1.5 m sea datum, or a texel
+    // the baked EMODnet sea mask flags as water.
+    if (hCell <= SEA_MAX_TREE_Y) return null;
+    if (this._seaMask && this.isSea(baseX, baseZ)) return null;
     const cellSlope = slopeAt(baseX, baseZ);
     if (cellSlope > 0.65) return null; // cliffs / scree
 
@@ -829,7 +1460,7 @@ ${leafStipple}
       const z = baseZ + (rng() - 0.5) * cell;
       const y = terrainHeight(x, z);
       this._heightSamples++;
-      if (y < 3.0) continue;
+      if (y <= SEA_MAX_TREE_Y) continue;
       // Fine-grained cliff rejection only where the cell is already steep.
       if (cellSlope > 0.3 && slopeAt(x, z) > 0.65) continue;
       if (ap) {
@@ -871,6 +1502,14 @@ ${leafStipple}
         _c.setHex(BROADLEAF_COLORS[(rng() * BROADLEAF_COLORS.length) | 0]).convertSRGBToLinear();
         _c.multiplyScalar(0.86 + rng() * 0.26);
       }
+
+      // Strict 3D exclusion (roads, rivers, lakes, sea). Checked once the crown
+      // is sized so the road margin can include this tree's crown radius: a
+      // trunk clears the asphalt edge by halfWidth + 4.5 m and its canopy
+      // stays entirely off the carriageway. The vector water mask keeps the
+      // same 6 m shoreline rule as the All-Water-in-Terrain pass, and the
+      // baked SDF rasters catch any reach missing from the vector extract.
+      if (this._isBlocked(x, z, crownW * 0.5)) continue;
 
       out.push(
         x - baseX,
@@ -1007,6 +1646,17 @@ ${leafStipple}
 
   dispose() {
     this.clearCellCache();
+    this._waterData = null;
+    this._waterGrid = null;
+    this._epochWater = null;
+    this._roadData = null;
+    this._roadGrid = null;
+    this._roadSdfs = [];
+    this._riverSdfs = [];
+    this._seaMask = null;
+    this._bakedMasks = null;
+    this._epochRoad = null;
+    this._epochMasks = null;
     this.trunkGeo.dispose();
     this.trunkMat.dispose();
     this.leafGeo.dispose();

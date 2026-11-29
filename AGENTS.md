@@ -5,7 +5,7 @@ This repository is developed with a primary orchestrator agent plus cheap, fast 
 ## 1. Subagent Delegation (Mandatory)
 
 - **Do NOT spawn built-in IDE / Antigravity subagents** (`invoke_subagent`) for code implementation, refactoring, or repetitive edits. They burn through the primary model's usage quota rapidly.
-- **Always delegate implementation subtasks to `hermes`** running **DeepSeek 4.1 Flash** (`deepseek-v4.1-flash`), which is the default model for implementation work (latest, fast, and cheapest).
+- **Always delegate implementation subtasks to `hermes`** running **DeepSeek 4.1 Flash** (`deepseek-v4.1-flash-1017`), which is the default model for implementation work (latest, fast, and cheapest).
 - Keep the primary agent focused on diagnosis, architecture, reviewing diffs, and final verification.
 
 ### Standard Hermes Invocation
@@ -15,14 +15,14 @@ Use `--query-file -` with a quoted heredoc so GLSL, quotes, and shell metacharac
 ```bash
 hermes chat --oneshot --yolo \
   --provider alibaba-coding-plan \
-  -m deepseek-v4.1-flash \
+  -m deepseek-v4.1-flash-1017 \
   --in /home/erik/Desktop/falcon-infinite \
   --query-file - <<'EOF'
 <clear, scoped task prompt naming exact files, invariants, and verification command>
 EOF
 ```
 
-- **Default model**: `deepseek-v4.1-flash`
+- **Default model**: `deepseek-v4.1-flash-1017`
 - **Default provider**: `alibaba-coding-plan`
 - Scope each Hermes task to a narrow set of files and require it to verify its own changes (e.g. relevant `node tests/...` suite + `npm run build`) before finishing.
 - After Hermes completes, inspect `git diff` and run full verification (`npm test && npm run build`) from the primary agent before reporting back.

@@ -1,4 +1,16 @@
-// F-16C Block 50 (Viper) cockpit interior.
+// F-16C Block 50 (Viper) cockpit interior — placement-accurate rebuild.
+//
+// Geometry follows docs/findings/f16_cockpit_reference.md §7 (recommended
+// layout in the cockpit.js group-local frame: metres, +X = pilot's right,
+// +Y = up, −Z = nose, pilot eye ≈ (0, 1.02, −2.40)):
+//   • MIP plate 0.70 × 0.42 × 0.06, tilt −0.262 rad, centre (0, 0.726, −3.22)
+//   • 141 mm MFD bezels at x ±0.153 with 20 OSBs + 100 mm raster
+//   • ADI/HSI directly under the ICP, AOA/airspeed/altimeter/VVI on the left
+//     wing, the six-gauge engine cluster on the right wing
+//   • 20-key labelled ICP (COM1…A-G, 1-9, RCL/ENTR, 0/M-SEL/WX) + DED on a
+//     −0.28 rad plinth flush with the MIP, WAR HUD combiner 0.20 × 0.16
+//   • labelled Dzus sub-panels with the row counts in §8 (never a uniform grid)
+//   • ACES II seat reclined 30°, aft canopy arch only, no forward bow
 //
 // Architecture notes:
 //  - Every static detail is merged into a handful of per-material BufferGeometry
@@ -14,14 +26,18 @@ import * as THREE from 'three';
 
 const HAS_DOM = typeof document !== 'undefined';
 
+// FS 37038 instrument faces, FS 36231 gull-grey structure, dead-matte glare
+// shield, ACES II olive shell (reference §6).
 const C = {
-  panel: 0x424844,
-  panelDark: 0x2c312d,
-  panelLight: 0x4f554d,
-  seat: 0x556248,
-  harness: 0x8a8568,
-  metal: 0x9aa1a5,
-  anodized: 0x25292c,
+  body: 0x3b3f3e,
+  panel: 0x141715,
+  panelLight: 0x2a2f2b,
+  shield: 0x2c2f2c,
+  seat: 0x2f3429,
+  cushion: 0x4b5140,
+  harness: 0x3a3d33,
+  metal: 0x8b8f88,
+  anodized: 0x1c1f1d,
   suit: 0x4b5340,
   glove: 0x2c3229,
   hudGreen: '#7dff9f',
@@ -30,7 +46,9 @@ const C = {
 const _sunLocal = new THREE.Vector3();
 const _sunWorld = new THREE.Vector3();
 const _invQ = new THREE.Quaternion();
-const _sunTarget = new THREE.Vector3(0, 0.72, -2.78);
+// Cockpit interior centre of interest for the shadow spotlight (MIP + ICP +
+// stick/throttle/seat, not the old 1.00 m-away panel).
+const _sunTarget = new THREE.Vector3(0, 0.70, -2.84);
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smoothstep = (edge0, edge1, x) => {
@@ -255,6 +273,26 @@ function setInstance(im, i, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz 
   im.setMatrixAt(i, _im4);
 }
 
+// A quad whose UVs sample one cell of the console label atlas.
+function atlasQuad(w, h, u0, v0, u1, v1) {
+  const g = new THREE.PlaneGeometry(w, h);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+  }
+  return g;
+}
+
+// A disc quad whose UVs sample one cell of the gauge atlas.
+function circleQuad(r, seg, u0, v0, u1, v1) {
+  const g = new THREE.CircleGeometry(r, seg);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+  }
+  return g;
+}
+
 // ---------------------------------------------------------------------------
 // Screen drawing
 // ---------------------------------------------------------------------------
@@ -340,6 +378,82 @@ function drawADI(ctx, W, H, t) {
   }
 }
 
+// Standby attitude indicator: a classic instrument ball — blue sky over brown
+// ground, white horizon + pitch bars, a fixed bank scale and the yellow
+// inverted-V aircraft symbol. (The 100 mm MFD raster uses drawADI above; a
+// 30 mm standby gauge cannot resolve its SPD/ALT data blocks, so it gets its
+// own scale-free face.)
+function drawStandbyADI(ctx, W, H) {
+  const cx = W / 2;
+  const cy = H / 2;
+  const R = Math.min(W, H) * 0.47;
+  ctx.fillStyle = '#0b0e0c';
+  ctx.fillRect(0, 0, W, H);
+
+  // attitude ball
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#2266a8';
+  ctx.fillRect(cx - R, cy - R, R * 2, R);
+  ctx.fillStyle = '#8a5a2a';
+  ctx.fillRect(cx - R, cy, R * 2, R);
+  ctx.strokeStyle = '#f2f6f0';
+  ctx.lineWidth = Math.max(1.5, W / 70);
+  ctx.beginPath();
+  ctx.moveTo(cx - R, cy);
+  ctx.lineTo(cx + R, cy);
+  ctx.stroke();
+  // pitch bars every 5°, longer every 10°
+  ctx.lineWidth = Math.max(1, W / 110);
+  for (let d = -20; d <= 20; d += 5) {
+    if (d === 0) continue;
+    const y = cy - d * (H / 120);
+    const w = (Math.abs(d) % 10 === 0 ? 0.20 : 0.11) * W;
+    ctx.beginPath();
+    ctx.moveTo(cx - w, y);
+    ctx.lineTo(cx - w * 0.34, y);
+    ctx.moveTo(cx + w * 0.34, y);
+    ctx.lineTo(cx + w, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // fixed bank scale
+  ctx.strokeStyle = '#e9eee6';
+  ctx.lineWidth = Math.max(1, W / 100);
+  for (const a of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
+    const rad = ((a - 90) * Math.PI) / 180;
+    const r0 = R * 0.88;
+    const r1 = R * (a % 30 === 0 ? 1.0 : 0.95);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(rad) * r0, cy + Math.sin(rad) * r0);
+    ctx.lineTo(cx + Math.cos(rad) * r1, cy + Math.sin(rad) * r1);
+    ctx.stroke();
+  }
+
+  // yellow aircraft reference: wings + inverted V
+  ctx.strokeStyle = '#ffcc22';
+  ctx.lineWidth = Math.max(2, W / 34);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - R * 0.60, cy);
+  ctx.lineTo(cx - R * 0.20, cy);
+  ctx.lineTo(cx, cy + R * 0.24);
+  ctx.lineTo(cx + R * 0.20, cy);
+  ctx.lineTo(cx + R * 0.60, cy);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+
+  // bezel
+  ctx.strokeStyle = '#20241f';
+  ctx.lineWidth = Math.max(2, W / 26);
+  ctx.beginPath();
+  ctx.arc(cx, cy, R + ctx.lineWidth / 2, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
 function drawHSI(ctx, W, H, t) {
   ctx.fillStyle = '#04100a';
   ctx.fillRect(0, 0, W, H);
@@ -419,177 +533,23 @@ function drawHSI(ctx, W, H, t) {
   ctx.fillText('WIND ' + String(Math.round(t.windDir)).padStart(3, '0') + '/' + Math.round(t.windKts), cx, H - 6);
 }
 
-// Center pedestal EHSI / ADI: sky-ground, pitch ladder, bank scale, compass
-// rose, course pointer and glide-slope deviation bars.
-function drawEHSI(ctx, W, H, t) {
-  ctx.fillStyle = '#04100a';
-  ctx.fillRect(0, 0, W, H);
-  const cx = W / 2;
-  const cy = H * 0.33;
-
-  // attitude area
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(6, 26, W - 12, H * 0.42);
-  ctx.clip();
-  ctx.translate(cx, cy);
-  ctx.rotate((-t.roll * Math.PI) / 180);
-  ctx.translate(0, ((t.pitch * Math.PI) / 180) * 2.0);
-  ctx.fillStyle = '#0d4a30';
-  ctx.fillRect(-W, -H, W * 2, H);
-  ctx.fillStyle = '#4a3418';
-  ctx.fillRect(-W, 0, W * 2, H);
-  ctx.strokeStyle = '#9dffc0';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(-W, 0);
-  ctx.lineTo(W, 0);
-  ctx.stroke();
-  ctx.strokeStyle = '#6fc48b';
-  ctx.lineWidth = 1;
-  for (let d = -25; d <= 25; d += 5) {
-    if (d === 0) continue;
-    const y = -d * 1.9;
-    const w = d % 10 === 0 ? 28 : 17;
-    ctx.beginPath();
-    ctx.moveTo(-w, y);
-    ctx.lineTo(-8, y);
-    ctx.moveTo(8, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // bank scale
-  ctx.save();
-  ctx.translate(cx, cy + 8);
-  ctx.strokeStyle = '#8dffb4';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, W * 0.36, Math.PI * 1.18, Math.PI * 1.82);
-  ctx.stroke();
-  for (let a = -60; a <= 60; a += 15) {
-    const rad = (a * Math.PI) / 180 - Math.PI / 2;
-    const r0 = W * 0.34;
-    const r1 = W * 0.36 + (a % 30 === 0 ? 4 : 2);
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(rad) * r0, Math.sin(rad) * r0);
-    ctx.lineTo(Math.cos(rad) * r1, Math.sin(rad) * r1);
-    ctx.stroke();
-  }
-  const bank = (-t.roll * Math.PI) / 180 - Math.PI / 2;
-  ctx.beginPath();
-  ctx.moveTo(Math.cos(bank) * W * 0.33, Math.sin(bank) * W * 0.33);
-  ctx.lineTo(Math.cos(bank - 0.04) * W * 0.37, Math.sin(bank - 0.04) * W * 0.37);
-  ctx.lineTo(Math.cos(bank + 0.04) * W * 0.37, Math.sin(bank + 0.04) * W * 0.37);
-  ctx.closePath();
-  ctx.fillStyle = '#e7fff0';
-  ctx.fill();
-  ctx.restore();
-
-  // aircraft reference
-  ctx.strokeStyle = '#e7fff0';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(cx - 26, cy);
-  ctx.lineTo(cx - 8, cy);
-  ctx.lineTo(cx - 3, cy + 5);
-  ctx.moveTo(cx + 26, cy);
-  ctx.lineTo(cx + 8, cy);
-  ctx.lineTo(cx + 3, cy + 5);
-  ctx.stroke();
-
-  // compass rose (lower half)
-  const ry = H * 0.80;
-  const R = W * 0.30;
-  ctx.strokeStyle = '#3f8a5a';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.arc(cx, ry, R, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.save();
-  ctx.translate(cx, ry);
-  ctx.rotate((-t.heading * Math.PI) / 180);
-  for (let a = 0; a < 360; a += 15) {
-    const rad = (a * Math.PI) / 180;
-    const r0 = R - (a % 45 === 0 ? 10 : 5);
-    ctx.beginPath();
-    ctx.moveTo(Math.sin(rad) * r0, -Math.cos(rad) * r0);
-    ctx.lineTo(Math.sin(rad) * R, -Math.cos(rad) * R);
-    ctx.strokeStyle = a % 45 === 0 ? '#8dffb4' : '#3f8a5a';
-    ctx.stroke();
-  }
-  ctx.restore();
-  // course pointer
-  ctx.strokeStyle = '#ffd479';
-  ctx.lineWidth = 2;
-  const course = ((t.heading + 12) * Math.PI) / 180;
-  ctx.beginPath();
-  ctx.moveTo(cx, ry);
-  ctx.lineTo(cx + Math.sin(course) * R * 0.92, ry - Math.cos(course) * R * 0.92);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, ry, 4, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // glide slope / speed deviation bars
-  ctx.strokeStyle = '#8dffb4';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(10, H * 0.48, 10, H * 0.28);
-  ctx.strokeRect(W - 20, H * 0.48, 10, H * 0.28);
-  const gs = clamp01(0.5 + Math.sin(t.heading * 0.02) * 0.3);
-  ctx.fillStyle = '#ffd479';
-  ctx.fillRect(11, H * 0.48 + gs * (H * 0.28 - 6), 8, 4);
-
-  // heading + range data
-  ctx.fillStyle = '#8dffb4';
-  ctx.font = 'bold 15px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(String(Math.round(t.heading)).padStart(3, '0') + '°', cx, H * 0.62);
-  ctx.font = '10px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('CRS ' + String(Math.round(((t.heading + 12) % 360))).padStart(3, '0'), 8, 18);
-  ctx.textAlign = 'right';
-  ctx.fillText('GS ' + Math.round(t.kts) + 'KT', W - 8, 18);
-  ctx.textAlign = 'center';
-  ctx.fillText((t.gear ? 'GEAR DN' : 'GEAR UP'), cx, H - 6);
-}
-
-function drawICP(ctx, W, H) {
-  ctx.fillStyle = '#0a1a10';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#1f3a2a';
-  ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
-  ctx.fillStyle = '#8dffb4';
-  ctx.font = 'bold 13px monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText('STEER 04', 7, 18);
-  ctx.font = '11px monospace';
-  ctx.fillStyle = '#c8ffd8';
-  ctx.fillText('142.300', 7, 34);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#8dffb4';
-  ctx.fillText('CAT I', W - 7, 18);
-  ctx.fillText('ILS 21', W - 7, 34);
-}
-
+// DED: 5 rows × 24 characters, LED green.
 function drawDED(ctx, W, H) {
   ctx.fillStyle = '#06130b';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#8dffb4';
-  ctx.font = 'bold 11px monospace';
+  ctx.font = 'bold 15px monospace';
   ctx.textAlign = 'left';
   const lines = [
-    'VIPER  1.03',
+    'VIPER  1.03   CAT I',
     'UHF  251.000',
     'TACAN 098X',
-    'STPT 04  142.3',
-    'CAT III',
+    'STPT 04  142.300',
     'WIND 210/12',
   ];
   for (let i = 0; i < lines.length; i++) {
     ctx.fillStyle = i === 0 ? '#c8ffd8' : '#8dffb4';
-    ctx.fillText(lines[i], 6, 13 + i * 9);
+    ctx.fillText(lines[i], 8, 19 + i * 17);
   }
 }
 
@@ -639,107 +599,51 @@ function drawRWR(ctx, W, H) {
   ctx.fillText('SEARCH', cx, 12);
 }
 
-function drawAnnunciator(ctx, W, H) {
-  ctx.fillStyle = '#131614';
+// AoA tape: ±32° vertical tape with the on-speed index at 11°.
+function drawAoaTape(ctx, W, H, aoaDeg) {
+  ctx.fillStyle = '#0b0f0c';
   ctx.fillRect(0, 0, W, H);
-  const labels = [['FIRE', '#ff5b3a'], ['HYD', '#ffcf5a'], ['OIL', '#ff5b3a']];
-  const w = W / 3;
-  for (let i = 0; i < 3; i++) {
-    ctx.fillStyle = '#0a0c0b';
-    ctx.fillRect(4 + i * w, 4, w - 8, H - 8);
-    ctx.fillStyle = labels[i][1];
-    ctx.globalAlpha = 0.35;
-    ctx.fillRect(6 + i * w, 6, w - 12, H - 12);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#0c0e0d';
-    ctx.font = 'bold 10px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(labels[i][0], 4 + i * w + w / 2, H / 2 + 4);
-  }
-}
-
-function drawCautionPanel(ctx, W, H) {
-  ctx.fillStyle = '#151816';
-  ctx.fillRect(0, 0, W, H);
-  const cells = [
-    ['ENG', '#3ad96a'], ['FUEL', '#d9b23a'], ['HYD', '#3a7ad9'],
-    ['ELEC', '#d9b23a'], ['GEAR', '#3ad96a'], ['FLCS', '#d94a3a'],
-    ['OXY', '#3a7ad9'], ['CANOPY', '#d9b23a'],
-  ];
-  const cw = W / 4;
-  const ch = H / 2;
-  for (let i = 0; i < cells.length; i++) {
-    const x = (i % 4) * cw;
-    const y = Math.floor(i / 4) * ch;
-    ctx.fillStyle = '#0b0d0c';
-    ctx.fillRect(x + 3, y + 3, cw - 6, ch - 6);
-    ctx.fillStyle = cells[i][1];
-    ctx.globalAlpha = 0.32;
-    ctx.fillRect(x + 4, y + 4, cw - 8, ch - 8);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#cfe6d6';
-    ctx.font = 'bold 9px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(cells[i][0], x + cw / 2, y + ch / 2 + 3);
-  }
-}
-
-function drawJettison(ctx, W, H) {
-  ctx.fillStyle = '#1b1d1a';
-  ctx.fillRect(0, 0, W, H);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(2, 2, W - 4, H - 4);
-  ctx.clip();
-  for (let i = -H; i < W + H; i += 14) {
-    ctx.strokeStyle = '#d9b23a';
-    ctx.lineWidth = 7;
+  ctx.strokeStyle = '#2f3a31';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(2, 2, W - 4, H - 4);
+  const cx = W * 0.62;
+  const dyPerDeg = H / 64;
+  const cy = H / 2 + (aoaDeg - 11) * dyPerDeg;
+  ctx.strokeStyle = '#7fbf94';
+  ctx.lineWidth = 1;
+  ctx.font = '9px monospace';
+  ctx.fillStyle = '#8dffb4';
+  ctx.textAlign = 'right';
+  for (let d = -6; d <= 32; d += 2) {
+    const y = cy - (d - 11) * dyPerDeg;
+    if (y < 4 || y > H - 4) continue;
+    const big = d % 4 === 0;
     ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + H, H);
+    ctx.moveTo(cx + (big ? 6 : 10), y);
+    ctx.lineTo(W - 5, y);
     ctx.stroke();
+    if (big) ctx.fillText(String(d), cx - 2, y + 3);
   }
-  ctx.restore();
-  ctx.fillStyle = '#141512';
-  ctx.fillRect(W * 0.16, H * 0.22, W * 0.68, H * 0.56);
-  ctx.fillStyle = '#ffd479';
-  ctx.font = 'bold 10px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('EMER JETT', W / 2, H * 0.62);
+  // on-speed bracket at 11°
+  const yOn = cy;
+  ctx.strokeStyle = '#33ff77';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(4, yOn - 5);
+  ctx.lineTo(10, yOn);
+  ctx.lineTo(4, yOn + 5);
+  ctx.stroke();
+  // current-AoA pointer
+  const yCur = cy;
+  ctx.fillStyle = '#e7fff0';
+  ctx.beginPath();
+  ctx.moveTo(W - 6, yCur - 4);
+  ctx.lineTo(W - 14, yCur);
+  ctx.lineTo(W - 6, yCur + 4);
+  ctx.closePath();
+  ctx.fill();
 }
 
-function drawConsoles(ctx, W, H) {
-  ctx.fillStyle = '#1c211d';
-  ctx.fillRect(0, 0, W, H);
-  const panels = ['COMM', 'NAV', 'IFF', 'ECM', 'LIGHT', 'FUEL'];
-  const cw = (W - 16) / 2;
-  const ch = (H - 20) / 3;
-  for (let i = 0; i < 6; i++) {
-    const x = 6 + (i % 2) * (cw + 4);
-    const y = 6 + Math.floor(i / 2) * (ch + 4);
-    ctx.fillStyle = '#262c27';
-    ctx.fillRect(x, y, cw, ch);
-    ctx.strokeStyle = '#3b443c';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
-    ctx.fillStyle = '#93b096';
-    ctx.font = 'bold 9px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(panels[i], x + 4, y + 11);
-    // sub-panel legends + screw heads
-    ctx.fillStyle = '#71876f';
-    ctx.font = '7px monospace';
-    for (let r = 0; r < 3; r++) ctx.fillText(['A', 'B', 'C'][r] + '  ON', x + 4, y + 24 + r * 11);
-    ctx.fillStyle = '#4a534b';
-    for (let k = 0; k < 4; k++) {
-      ctx.beginPath();
-      ctx.arc(x + 6 + (k % 2) * (cw - 12), y + 6 + Math.floor(k / 2) * (ch - 12), 1.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-}
-
-// Small 64x64 standby-gauge face for the center pedestal cluster.
 function drawMiniGauge(ctx, W, H, label, value, max, unit) {
   ctx.fillStyle = '#0b0f0c';
   ctx.fillRect(0, 0, W, H);
@@ -775,6 +679,442 @@ function drawMiniGauge(ctx, W, H, label, value, max, unit) {
   ctx.textAlign = 'center';
   ctx.fillText(label, cx, 10);
   ctx.fillText(Math.round(value) + unit, cx, H - 4);
+}
+
+// Left eyebrow lamp legends: 3 rows, 9 annunciators + the master-caution lamp
+// window (drawn dark; the lamp itself is a separate mesh so it can flash).
+function drawEyebrowLeft(ctx, W, H) {
+  ctx.clearRect(0, 0, W, H);
+  const rowY = [0.200, 0.5, 0.800];
+  const row1 = [['TF FAIL', -0.105], ['DBU ON', 0], ['TO/LDG CONFIG', 0.105]];
+  const row2 = [['ENG FIRE', -0.115], ['ENGINE', -0.038], ['HYD/OIL PRESS', 0.038], ['FLCS', 0.115]];
+  const row3 = [['CANOPY', 0.02], ['OXY LOW', 0.105]];
+  ctx.font = 'bold 11px monospace';
+  ctx.textAlign = 'center';
+  const put = (text, lx, ry) => {
+    const u = 0.5 + lx / 0.27;
+    const v = ry * H;
+    ctx.fillStyle = '#0a0d0b';
+    ctx.fillRect(u * W - 26, v - 8, 52, 10);
+    ctx.fillStyle = '#cfd8cb';
+    ctx.fillText(text, u * W, v + 15);
+  };
+  for (const [t, x] of row1) put(t, x, rowY[0]);
+  for (const [t, x] of row2) put(t, x, rowY[1]);
+  for (const [t, x] of row3) put(t, x, rowY[2]);
+  // master caution label under its wide lamp
+  ctx.fillStyle = '#cfd8cb';
+  ctx.fillText('MASTER CAUTION', (0.5 - 0.100 / 0.27) * W, rowY[2] * H + 15);
+}
+
+// Right eyebrow lighting-plate face: HUD up-front block, Threat Warning Prime
+// legends, RWR and standby-ADI frames (the two round displays sit on top).
+function drawEyebrowRight(ctx, W, H) {
+  ctx.fillStyle = '#101312';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#39413a';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(2, 2, W - 4, H - 4);
+  const px = (lx) => (0.5 + lx / 0.29) * W;
+  const py = (ly) => (0.5 - ly / 0.085) * H;
+  // HUD up-front control block
+  const bx = px(-0.100);
+  const bw = (0.085 / 0.29) * W;
+  const bh = (0.078 / 0.085) * H;
+  ctx.fillStyle = '#181c19';
+  ctx.fillRect(bx - bw / 2, py(0) - bh / 2, bw, bh);
+  ctx.strokeStyle = '#3a423b';
+  ctx.strokeRect(bx - bw / 2, py(0) - bh / 2, bw, bh);
+  ctx.fillStyle = '#cfd8cb';
+  ctx.font = 'bold 10px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('HUD', bx, py(0) - bh * 0.22);
+  ctx.fillStyle = '#8fa08f';
+  ctx.font = '8px monospace';
+  ctx.fillText('SYMB  RASTER  CONT', bx, py(0) + bh * 0.34);
+  // Threat Warning Prime legends
+  const tx = px(0.020);
+  ctx.fillStyle = '#cfd8cb';
+  ctx.font = 'bold 8px monospace';
+  ctx.fillText('THREAT', tx, py(0.020));
+  ctx.fillText('WARNING', tx, py(0.006));
+  ctx.fillStyle = '#8fa08f';
+  ctx.font = '7px monospace';
+  ctx.fillText('HANDOFF', tx, py(-0.010));
+  ctx.fillText('MSL LAUNCH', tx, py(-0.022));
+  ctx.fillText('PRIORITY', tx, py(-0.034));
+  // display captions
+  ctx.fillStyle = '#8fa08f';
+  ctx.font = 'bold 8px monospace';
+  ctx.fillText('ALR-56M', px(-0.045), py(-0.040));
+  ctx.fillText('STBY ADI', px(0.090), py(-0.034));
+  // Dzus screw heads
+  ctx.fillStyle = '#46504a';
+  for (let k = 0; k < 4; k++) {
+    ctx.beginPath();
+    ctx.arc(k % 2 ? W - 7 : 7, k < 2 ? 7 : H - 7, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawInstrMode(ctx, W, H) {
+  ctx.fillStyle = '#151816';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#3a423b';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
+  ctx.fillStyle = '#cfd8cb';
+  ctx.font = 'bold 9px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('INSTR MODE', 5, 12);
+  ctx.fillStyle = '#8fa08f';
+  ctx.font = '8px monospace';
+  ctx.fillText('ILS TCN   TCN   NAV   ILS NAV', 5, 24);
+  ctx.fillStyle = '#c9cdc4';
+  ctx.beginPath();
+  ctx.arc(W * 0.82, H * 0.72, 4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawArNws(ctx, W, H) {
+  ctx.fillStyle = '#111413';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#33ff77';
+  ctx.beginPath();
+  ctx.arc(W / 2, H * 0.24, H * 0.13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffb020';
+  ctx.beginPath();
+  ctx.arc(W / 2, H * 0.70, H * 0.13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#cfd8cb';
+  ctx.font = 'bold 13px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('AR', W / 2, H * 0.45);
+  ctx.fillText('NWS', W / 2, H * 0.93);
+}
+
+// ---------------------------------------------------------------------------
+// F-16C ICP key field. One table drives both the painted face (drawICPFront)
+// and the instanced keycaps, so a legend can never drift off its key.
+// Units: metres in the `icp` group frame (+x pilot's right, +y up, +z aft).
+// ---------------------------------------------------------------------------
+const ICP_W = 0.140;
+const ICP_H = 0.120;
+// [label, x, y, width, height]
+const ICP_KEYS = [
+  // top row — mode select keys
+  ['COM1', -0.0560, 0.0400, 0.0165, 0.0100],
+  ['COM2', -0.0336, 0.0400, 0.0165, 0.0100],
+  ['IFF', -0.0112, 0.0400, 0.0165, 0.0100],
+  ['LIST', 0.0112, 0.0400, 0.0165, 0.0100],
+  ['A-A', 0.0336, 0.0400, 0.0165, 0.0100],
+  ['A-G', 0.0560, 0.0400, 0.0165, 0.0100],
+  // 3 × 3 numeric block
+  ['1', -0.0470, 0.0190, 0.0195, 0.0100],
+  ['2', -0.0220, 0.0190, 0.0195, 0.0100],
+  ['3', 0.0030, 0.0190, 0.0195, 0.0100],
+  ['4', -0.0470, -0.0020, 0.0195, 0.0100],
+  ['5', -0.0220, -0.0020, 0.0195, 0.0100],
+  ['6', 0.0030, -0.0020, 0.0195, 0.0100],
+  ['7', -0.0470, -0.0230, 0.0195, 0.0100],
+  ['8', -0.0220, -0.0230, 0.0195, 0.0100],
+  ['9', 0.0030, -0.0230, 0.0195, 0.0100],
+  // data-entry column
+  ['RCL', 0.0430, 0.0190, 0.0260, 0.0100],
+  ['ENTR', 0.0430, -0.0020, 0.0260, 0.0100],
+  // bottom row
+  ['0', -0.0470, -0.0440, 0.0195, 0.0100],
+  ['M-SEL', -0.0095, -0.0440, 0.0480, 0.0100],
+  ['WX', 0.0430, -0.0440, 0.0260, 0.0100],
+];
+
+// ICP face plate: printed key legends, thumbwheel windows and the DCS/steer
+// wells. The raised keycaps sit in the upper half of each printed key so the
+// legend stays readable underneath them.
+function drawICPFront(ctx, W, H) {
+  ctx.fillStyle = '#191d1b';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#333a35';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, W - 2, H - 2);
+  const px = (x) => W * (0.5 + x / ICP_W);
+  const py = (y) => H * (0.5 - y / ICP_H);
+  const sx = W / ICP_W;
+  const sy = H / ICP_H;
+
+  ctx.textAlign = 'center';
+  for (const [label, kx, ky, kw, kh] of ICP_KEYS) {
+    const w = kw * sx;
+    const h = (kh + 0.0062) * sy;
+    const top = py(ky + 0.0019) - h / 2;
+    ctx.fillStyle = '#101312';
+    ctx.fillRect(px(kx) - w / 2, top, w, h);
+    ctx.strokeStyle = '#3d453e';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px(kx) - w / 2 + 0.5, top + 0.5, w - 1, h - 1);
+    // legend under the raised cap
+    ctx.fillStyle = '#d6ded2';
+    ctx.font = 'bold ' + Math.round(0.0046 * sy) + 'px monospace';
+    ctx.fillText(label, px(kx), py(ky - 0.0052));
+  }
+
+  // four knurled thumbwheel windows along the top edge
+  for (let i = 0; i < 4; i++) {
+    const x = -0.048 + i * 0.030;
+    ctx.fillStyle = '#080a09';
+    ctx.fillRect(px(x) - 0.013 * sx, py(0.0645), 0.026 * sx, 0.014 * sy);
+    ctx.strokeStyle = '#2b312c';
+    ctx.lineWidth = 1;
+    for (let k = 1; k < 5; k++) {
+      const yy = py(0.0645) + (0.014 * sy * k) / 5;
+      ctx.beginPath();
+      ctx.moveTo(px(x) - 0.013 * sx, yy);
+      ctx.lineTo(px(x) + 0.013 * sx, yy);
+      ctx.stroke();
+    }
+  }
+
+  // lower lip: steer / DCS selector wells
+  ctx.fillStyle = '#0d100e';
+  ctx.fillRect(px(-0.060), py(-0.0500), 0.050 * sx, 0.009 * sy);
+  ctx.fillRect(px(0.006), py(-0.0500), 0.048 * sx, 0.009 * sy);
+  ctx.fillStyle = '#8f9c8f';
+  ctx.font = Math.round(0.0038 * sy) + 'px monospace';
+  ctx.fillText('STEER', px(-0.035), py(-0.0535));
+  ctx.fillText('DCLT', px(0.030), py(-0.0535));
+}
+
+function drawGearPanel(ctx, W, H) {
+  ctx.fillStyle = '#151816';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#3a423b';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(2, 2, W - 4, H - 4);
+  ctx.fillStyle = '#cfd8cb';
+  ctx.font = 'bold 15px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('LG', 14, 26);
+  ctx.fillStyle = '#9aa89a';
+  ctx.font = '9px monospace';
+  ctx.fillText('DN LOCK REL', 14, 42);
+  // three green gear-down lamp windows, top right
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = '#0d2413';
+    ctx.fillRect(148 + i * 34, 20, 26, 16);
+    ctx.fillStyle = '#33ff77';
+    ctx.fillRect(151 + i * 34, 23, 20, 10);
+  }
+  // five legend rows down the aft edge, each with its toggle well at x = 46
+  const rows = ['HOOK', 'GND JETT', 'BRAKES', 'PARK BRK', 'STORES'];
+  ctx.textAlign = 'left';
+  for (let i = 0; i < rows.length; i++) {
+    const y = 74 + i * 40;
+    ctx.fillStyle = '#0a0d0b';
+    ctx.beginPath();
+    ctx.arc(46, y, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#39413a';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#9aa89a';
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText(rows[i], 66, y + 5);
+  }
+  ctx.fillStyle = '#6f7b6f';
+  ctx.font = '9px monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText('GEAR DOWN', 240, 250);
+}
+
+function drawCmds(ctx, W, H) {
+  ctx.fillStyle = '#151816';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#3a423b';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(2, 2, W - 4, H - 4);
+  ctx.fillStyle = '#cfd8cb';
+  ctx.font = 'bold 15px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('CMDS', 10, 24);
+  // 3 × 2 toggle matrix: legends above each well
+  const labels = [['RWR', 'JMR', 'MWS'], ['CH', 'FL', 'JETT']];
+  const cols = [60, 128, 196];
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 3; c++) {
+      const x = cols[c];
+      const y = 70 + r * 60;
+      ctx.fillStyle = '#9aa89a';
+      ctx.font = 'bold 12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(labels[r][c], x, y - 14);
+      ctx.fillStyle = '#0a0d0b';
+      ctx.beginPath();
+      ctx.arc(x, y, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#39413a';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+  // status lamps
+  ctx.fillStyle = '#33ff77';
+  ctx.fillRect(206, 148, 9, 9);
+  ctx.fillStyle = '#ffd479';
+  ctx.fillRect(228, 148, 9, 9);
+  ctx.fillStyle = '#9aa89a';
+  ctx.font = '9px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('GO', 204, 170);
+  ctx.fillText('RDY', 226, 170);
+}
+
+// ENGINE START panel face. Mirrored in X because it is mounted on the left
+// console's inboard side wall (rot.y = +π/2 turns the plane's +x to −z).
+function drawEngineStart(ctx, W, H) {
+  ctx.fillStyle = '#151816';
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(W, 0);
+  ctx.scale(-1, 1);
+  ctx.strokeStyle = '#3a423b';
+  ctx.strokeRect(1, 1, W - 2, H - 2);
+  ctx.fillStyle = '#cfd8cb';
+  ctx.font = 'bold 10px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('ENGINE', W / 2, 14);
+  ctx.fillText('START', W / 2, 26);
+  ctx.font = '8px monospace';
+  ctx.fillStyle = '#9aa89a';
+  const rows = ['RUN', 'JFS', 'EEC', 'FUEL', 'MAX PWR'];
+  for (let i = 0; i < rows.length; i++) ctx.fillText(rows[i], W / 2, 46 + i * 24);
+  ctx.restore();
+}
+
+// Labelled Dzus sub-panel atlas: 4 columns × 6 rows of console panel faces.
+const CONSOLE_PANELS = [
+  ['TEST', 'FIRE DET  OXY QTY  PROBE HEAT  EPU GEN  FLCS PWR'],
+  ['MISC ARM', 'RF  LASER  MASTER ARM  ALT REL  A/P ROLL  A/P PITCH'],
+  ['FLCS', 'DIGITAL  ALT FLAPS  MAN TF FLYUP  FLCS/BIT  SERVO'],
+  ['FUEL', 'FUEL MASTER  TANK INERTING  ENG FEED  AIR REFUEL'],
+  ['AUX COMM', 'IFF MASTER  M-4 CODE  CNI  REPLY  MONITOR'],
+  ['EXT LIGHT', 'ANTI COLL  POSITION  WING/TRAIL  FUSELAGE  FORM'],
+  ['EPU / ELEC', 'EPU  MAIN PWR  CAUTION RESET  GEN  BATT'],
+  ['AUDIO 1', 'COMM1  COMM2  MSL  TF  THREAT  SECURE VOICE'],
+  ['AUDIO 2', 'INTERCOM  TACAN  ILS  HOT MIC'],
+  ['MAN TRIM', 'ROLL TRIM  YAW TRIM  PITCH TRIM  TRIM AP/DISC'],
+  ['UHF', 'PRESET  A-3-2-T  MANUAL  TONE  VOL  SQUELCH'],
+  ['ECM', 'OPR  XMIT  DIM  RESET  BIT  PROGRAM 1-5'],
+  ['AVTR', 'CTVS  AVTR  TEST  DISPLAY SELECT'],
+  ['SNSR PWR', 'RDR  ALT  TGP  HTS'],
+  ['HUD', 'VV/VAH  ATT/FPM  DED DATA  DEPR RET  CAS  ALT RADAR'],
+  ['AVIONICS', 'FCC  SMS  MFD  UFC  INS  GPS  DL  MAP  MMC  ST STA'],
+  ['ANTI-ICE', 'ENGINE  IFF  UHF'],
+  ['AIR COND', 'TEMP  AIR SOURCE'],
+  ['INT LIGHT', 'CONSOLES  INST PNL  DED  CONSOLES FLD  INST FLD'],
+  ['DTU', 'CARTRIDGE  STATUS'],
+  ['NUCLEAR', 'CONSENT  SUIT PRESS'],
+  ['KY-58', 'MODE  VOLUME  FILL  CODE  ZEROIZE  PLAIN'],
+];
+
+const ATLAS_COLS = 4;
+const ATLAS_ROWS = 6;
+
+function drawConsoleAtlas(ctx, W, H) {
+  ctx.fillStyle = '#1a1e1b';
+  ctx.fillRect(0, 0, W, H);
+  const cw = W / ATLAS_COLS;
+  const ch = H / ATLAS_ROWS;
+  for (let i = 0; i < CONSOLE_PANELS.length; i++) {
+    const x = (i % ATLAS_COLS) * cw;
+    const y = Math.floor(i / ATLAS_COLS) * ch;
+    ctx.fillStyle = '#151816';
+    ctx.fillRect(x + 1, y + 1, cw - 2, ch - 2);
+    ctx.strokeStyle = '#39413a';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 2.5, y + 2.5, cw - 5, ch - 5);
+    ctx.fillStyle = '#cfd8cb';
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(CONSOLE_PANELS[i][0], x + 6, y + 16);
+    ctx.fillStyle = '#8fa08f';
+    ctx.font = '7px monospace';
+    // wrap the legend into two short rows
+    const words = CONSOLE_PANELS[i][1].split('  ');
+    let line = '';
+    let row = 0;
+    const flush = () => {
+      if (!line) return;
+      ctx.fillText(line, x + 6, y + 32 + row * 10);
+      row++;
+      line = '';
+    };
+    for (const w of words) {
+      const next = line ? line + '  ' + w : w;
+      if (ctx.measureText(next).width > cw - 12) flush();
+      line = line ? line + '  ' + w : w;
+    }
+    flush();
+    // four Dzus screw heads
+    ctx.fillStyle = '#46504a';
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath();
+      const sx = x + 7 + (k % 2) * (cw - 14);
+      const sy = y + 7 + Math.floor(k / 2) * (ch - 14);
+      ctx.arc(sx, sy, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// MIP gauge field: 9 instruments on one 3 × 3 face atlas (one mesh, one 10 Hz
+// redraw) — left wing ASI/ALT/VVI, right wing engine cluster + oil/hyd.
+const GAUGE_LAYOUT = [
+  { key: 'asi', label: 'ASI', max: 600, unit: '', x: -0.290, y: 0.797, dia: 0.083 },
+  { key: 'alt', label: 'ALT', max: 50000, unit: '', x: -0.290, y: 0.674, dia: 0.083 },
+  { key: 'vvi', label: 'VVI', max: 6000, unit: '', x: -0.290, y: 0.550, dia: 0.083 },
+  { key: 'rpm', label: 'RPM', max: 110, unit: '', x: 0.255, y: 0.882, dia: 0.060 },
+  { key: 'ftit', label: 'FTIT', max: 1000, unit: '', x: 0.315, y: 0.882, dia: 0.060 },
+  { key: 'noz', label: 'NOZ', max: 100, unit: '', x: 0.255, y: 0.756, dia: 0.060 },
+  { key: 'ff', label: 'FF', max: 10000, unit: '', x: 0.315, y: 0.756, dia: 0.060 },
+  { key: 'oil', label: 'OIL', max: 100, unit: '', x: 0.255, y: 0.631, dia: 0.045 },
+  { key: 'hyd', label: 'HYD', max: 3000, unit: '', x: 0.315, y: 0.631, dia: 0.045 },
+];
+
+function drawGaugeAtlas(ctx, W, H, vals) {
+  const cw = W / 3;
+  const ch = H / 3;
+  for (let i = 0; i < GAUGE_LAYOUT.length; i++) {
+    const g = GAUGE_LAYOUT[i];
+    ctx.save();
+    ctx.translate((i % 3) * cw, Math.floor(i / 3) * ch);
+    drawMiniGauge(ctx, cw, ch, g.label, vals[i] ?? 0, g.max, g.unit);
+    ctx.restore();
+  }
+}
+
+function drawJettison(ctx, W, H) {
+  ctx.fillStyle = '#1b1d1a';
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(2, 2, W - 4, H - 4);
+  ctx.clip();
+  for (let i = -H; i < W + H; i += 14) {
+    ctx.strokeStyle = '#d9b23a';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + H, H);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#141512';
+  ctx.fillRect(W * 0.16, H * 0.22, W * 0.68, H * 0.56);
+  ctx.fillStyle = '#ffd479';
+  ctx.font = 'bold 10px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('EMER JETT', W / 2, H * 0.62);
 }
 
 // ---------------------------------------------------------------------------
@@ -815,25 +1155,25 @@ export function createCockpit() {
 
   // ---- shared materials (every detail reuses these instances) ------------
   const matPanel = new THREE.MeshStandardMaterial({
-    color: C.panel, roughness: 0.82, metalness: 0.14,
-    emissive: 0x18201a, emissiveIntensity: 1.0,
+    color: C.body, roughness: 0.8, metalness: 0.1,
+    emissive: 0x141814, emissiveIntensity: 1.0,
   });
   const matDark = new THREE.MeshStandardMaterial({
-    color: C.panelDark, roughness: 0.78, metalness: 0.18,
-    emissive: 0x111713, emissiveIntensity: 1.0,
+    color: C.panel, roughness: 0.85, metalness: 0.05,
+    emissive: 0x101411, emissiveIntensity: 1.0,
   });
   const matLight = new THREE.MeshStandardMaterial({
-    color: C.panelLight, roughness: 0.74, metalness: 0.16,
+    color: C.panelLight, roughness: 0.7, metalness: 0.14,
     emissive: 0x171d18, emissiveIntensity: 1.0,
   });
-  const matMetal = new THREE.MeshStandardMaterial({ color: C.metal, roughness: 0.32, metalness: 0.85 });
-  const matSwitch = new THREE.MeshStandardMaterial({ color: 0xe8ece6, roughness: 0.42, metalness: 0.55 });
-  const matAnod = new THREE.MeshStandardMaterial({ color: C.anodized, roughness: 0.46, metalness: 0.72 });
-  const matBlack = new THREE.MeshStandardMaterial({ color: 0x141716, roughness: 0.62, metalness: 0.2 });
+  const matMetal = new THREE.MeshStandardMaterial({ color: C.metal, roughness: 0.35, metalness: 0.8 });
+  const matSwitch = new THREE.MeshStandardMaterial({ color: 0x6c7378, roughness: 0.50, metalness: 0.65 });
+  const matAnod = new THREE.MeshStandardMaterial({ color: C.anodized, roughness: 0.5, metalness: 0.6 });
+  const matBlack = new THREE.MeshStandardMaterial({ color: 0x101312, roughness: 0.62, metalness: 0.2 });
   const matSeat = new THREE.MeshStandardMaterial({
-    color: C.seat, roughness: 0.9, metalness: 0.04, emissive: 0x0c100a, emissiveIntensity: 0.8,
+    color: C.seat, roughness: 0.9, metalness: 0.04, emissive: 0x0b0f0a, emissiveIntensity: 0.8,
   });
-  const matHarness = new THREE.MeshStandardMaterial({ color: C.harness, roughness: 0.9 });
+  const matHarness = new THREE.MeshStandardMaterial({ color: C.harness, roughness: 0.95 });
   const matSuit = new THREE.MeshStandardMaterial({ color: C.suit, roughness: 0.88, metalness: 0.03 });
   const matGlove = new THREE.MeshStandardMaterial({ color: C.glove, roughness: 0.76, metalness: 0.08 });
   const matWhite = new THREE.MeshStandardMaterial({ color: 0xe6e8e2, roughness: 0.55, metalness: 0.1 });
@@ -842,15 +1182,19 @@ export function createCockpit() {
   // low sun rakes real texture across the glare shield.
   const glareTex = createGlareTexture();
   const matGlare = new THREE.MeshStandardMaterial({
-    color: 0x3a403a, map: glareTex || null, bumpMap: glareTex || null, bumpScale: 0.0022,
-    roughness: 0.94, metalness: 0.06, emissive: 0x0d110d, emissiveIntensity: 0.7,
+    color: C.shield, map: glareTex || null, bumpMap: glareTex || null, bumpScale: 0.0022,
+    roughness: 0.95, metalness: 0.02, emissive: 0x0b0e0b, emissiveIntensity: 0.7,
   });
   const matStripe = new THREE.MeshBasicMaterial({
     map: (HAS_DOM ? canvasTex(128, 32, drawJettison) : null)?.tex || null,
     color: 0xffffff, toneMapped: false,
   });
-  const consoleTex = canvasTex(192, 288, drawConsoles);
-  const matConsole = screenMaterial(consoleTex, 0x232824);
+  const consoleAtlas = canvasTex(512, 512, drawConsoleAtlas);
+  const matConsole = new THREE.MeshStandardMaterial({
+    color: consoleAtlas ? 0xffffff : 0x1b1f1c,
+    map: consoleAtlas ? consoleAtlas.tex : null,
+    roughness: 0.85, metalness: 0.05,
+  });
 
   // ---- static geometry batches -------------------------------------------
   const bGlare = new GeoBatch(matGlare);
@@ -865,25 +1209,30 @@ export function createCockpit() {
   const bWhite = new GeoBatch(matWhite);
 
   // ---- tub / floor -------------------------------------------------------
-  bDark.box(0.98, 0.05, 2.62, 0, 0.24, -2.30);
+  bDark.box(0.98, 0.05, 2.06, 0, 0.24, -2.58);
   // non-slip floor treads
   for (let i = 0; i < 7; i++) {
-    bPanel.box(0.86, 0.012, 0.035, 0, 0.268, -3.42 + i * 0.30);
+    bPanel.box(0.86, 0.012, 0.035, 0, 0.268, -3.32 + i * 0.30);
   }
   for (const side of [-1, 1]) {
-    bPanel.box(0.05, 0.50, 2.48, side * 0.52, 0.51, -2.25);
-    // angled side coamings from console to canopy sill
-    bPanel.box(0.055, 0.24, 2.15, side * 0.535, 0.69, -2.45, 0, 0, side * -0.06);
+    // side wall from console top up to the sill coaming
+    bPanel.box(0.05, 0.30, 2.40, side * 0.525, 0.66, -2.30);
+    // angled side coaming rising to the canopy sill
+    bPanel.box(0.055, 0.24, 2.15, side * 0.535, 0.700, -2.45, 0, 0, side * -0.06);
     // kick panels closing the forward corners
-    bDark.box(0.05, 0.42, 0.55, side * 0.51, 0.51, -3.45);
+    bDark.box(0.05, 0.42, 0.55, side * 0.51, 0.51, -3.40);
   }
-  // aft bulkhead
-  bDark.box(1.02, 0.72, 0.07, 0, 0.58, -0.96);
+  // rear bulkhead 0.35 m behind the seat back, canopy actuator above it
+  bDark.box(1.02, 0.72, 0.07, 0, 0.600, -1.550);
+  bAnod.box(0.24, 0.16, 0.10, 0, 0.86, -1.560);
   // front lower dash shelf closing the tub under the windshield
-  bDark.box(0.96, 0.08, 0.36, 0, 0.44, -3.56);
-  bAnod.box(0.98, 0.14, 0.08, 0, 0.52, -3.72);
-  // rear canopy bow behind the seat
-  bPanel.add(new THREE.TorusGeometry(0.54, 0.02, 6, 22, Math.PI), 0, 0.76, -1.00, 0, 0, 0, 1, 0.66, 1);
+  bDark.box(0.70, 0.26, 0.05, 0, 0.380, -3.150, -0.262, 0, 0);
+  bDark.box(0.96, 0.08, 0.30, 0, 0.400, -3.480);
+  bAnod.box(0.98, 0.14, 0.08, 0, 0.470, -3.640);
+  // aft canopy arch behind the headrest (no forward bow on the F-16)
+  bPanel.add(new THREE.TorusGeometry(0.54, 0.02, 6, 22, Math.PI), 0, 0.780, -1.620, 0, 0, 0, 1, 0.66, 1);
+  bAnod.box(0.06, 0.10, 0.05, -0.54, 0.735, -1.620);
+  bAnod.box(0.06, 0.10, 0.05, 0.54, 0.735, -1.620);
 
   // ---- heavy machined canopy sill rails ----------------------------------
   for (const side of [-1, 1]) {
@@ -910,245 +1259,414 @@ export function createCockpit() {
     stripes.build(group, 'sillJettisonStripes');
   }
 
-  // ---- 3-tier sculpted glare shield --------------------------------------
-  // Tier 1 (front bevel lip), tier 2 (main shelf), tier 3 (aft eyebrow
-  // shelves either side of the ICP gap).
-  bGlare.box(1.24, 0.042, 0.19, 0, 0.982, -3.567, 0.12, 0, 0);
-  bGlare.box(1.26, 0.018, 0.075, 0, 1.002, -3.652, 0.34, 0, 0);
-  bGlare.box(1.30, 0.05, 0.27, 0, 1.004, -3.412);
+  // ---- glare shield -------------------------------------------------------
+  // Top plate leaning back over the MIP, front lip down to the windshield.
+  // The plate is 1.04 m wide so it stays inside the ±0.545 sill rails, with
+  // the side cheeks tucked against the rail inner faces — no floating wings.
+  // The aft edge stops at z −3.15 so the eyebrow annunciator faces (mounted on
+  // its aft face) and the HUD-flanking indexers stay clear of the overhang.
+  bGlare.box(1.04, 0.040, 0.29, 0, 1.025, -3.295, 0.06, 0, 0);
+  bGlare.box(0.98, 0.035, 0.14, 0, 0.985, -3.460, 0.50, 0, 0);
   for (const side of [-1, 1]) {
-    bGlare.box(0.50, 0.045, 0.20, side * 0.375, 0.9925, -3.268, 0, 0, side * 0.02);
-    bGlare.box(0.075, 0.05, 0.30, side * 0.615, 0.994, -3.42, 0, 0, side * 0.14);
+    // strip the eyebrow panels bolt onto
+    bGlare.box(0.42, 0.045, 0.024, side * 0.30, 0.987, -3.152, -0.46, 0, 0);
+    bGlare.box(0.07, 0.05, 0.24, side * 0.515, 1.005, -3.28, 0, 0, side * 0.12);
+    // forward coaming cheek: closes the sky gap between the glare-shield edge
+    // (±0.52 at y 0.99) and the canopy sill rail (±0.545 at y 0.80), so the tub
+    // wraps continuously around the front dash with no holes.
+    bGlare.box(0.060, 0.200, 0.380, side * 0.5275, 0.905, -3.190, 0, 0, side * 0.06);
   }
-  // recessed instrument bay under the overhang (shadow anchor)
-  bDark.box(1.16, 0.055, 0.28, 0, 0.962, -3.415);
-  // HUD mounting plinth
-  bAnod.box(0.26, 0.05, 0.22, 0, 0.985, -3.40);
 
-  // ---- main instrument panel ---------------------------------------------
-  const panel = new THREE.Group();
-  panel.position.set(0, 0.72, -3.40);
-  panel.rotation.x = -0.20;
-  group.add(panel);
+  // ---- Main Instrument Panel ---------------------------------------------
+  // Plate 0.70 × 0.42 × 0.06, tilt −0.262 rad, centre (0, 0.726, −3.22).
+  // The plate is trimmed to the instrument field (AOA tape top -> VVI bottom)
+  // so there is no blank slab below ADI/HSI.
+  const MIP_TILT = -0.262;
+  const MIP_COS = Math.cos(0.262);
+  const MIP_Y = 0.726;
+  const mip = new THREE.Group();
+  mip.name = 'mainInstrumentPanel';
+  mip.position.set(0, MIP_Y, -3.220);
+  mip.rotation.x = MIP_TILT;
+  group.add(mip);
+  // world-space panel Y -> local dy up the tilted face
+  const mipDy = (y) => (y - MIP_Y) / MIP_COS;
 
-  const pDark = new GeoBatch(matDark);
-  const pBlack = new GeoBatch(matBlack);
-  const pMetal = new GeoBatch(matMetal);
+  const mipDark = new GeoBatch(matDark);
+  const mipAnod = new GeoBatch(matAnod);
+  const mipBlack = new GeoBatch(matBlack);
+  const mipMetal = new GeoBatch(matMetal);
+  const bLabels = new GeoBatch(matConsole);
 
-  pDark.box(1.04, 0.58, 0.06, 0, 0, 0);
-  pDark.box(1.06, 0.05, 0.09, 0, 0.285, 0.01);
-  pDark.box(1.06, 0.045, 0.08, 0, -0.285, 0.01);
-  pDark.build(panel);
+  mipDark.box(0.70, 0.42, 0.06, 0, 0, 0);
+  mipAnod.box(0.72, 0.018, 0.072, 0, 0.211, 0.004);
+  mipAnod.box(0.72, 0.018, 0.072, 0, -0.211, 0.004);
+  // canted outer wings hint (panel is one Dzus field in this frame)
+  mipDark.box(0.70, 0.028, 0.02, 0, 0.185, 0.030);
+  mipDark.box(0.70, 0.028, 0.02, 0, -0.185, 0.030);
 
-  // ---- MFD screens + bezels ----------------------------------------------
-  const mfdGeo = new THREE.PlaneGeometry(0.245, 0.245);
+  // ---- MFDs: 141 mm bezel, 100 mm raster, 20 OSBs each -------------------
+  const mfdGeo = new THREE.PlaneGeometry(0.100, 0.100);
   const mfdL = canvasTex(256, 256, (ctx, w, h) => drawADI(ctx, w, h, {
     roll: 0, pitch: 0, kts: 0, altFt: 0, g: 1, aoa: 0, vs: 0, gear: true, stall: false,
   }));
   const mfdR = canvasTex(256, 256, (ctx, w, h) => drawHSI(ctx, w, h, { heading: 0 }));
   const mfdMatL = screenMaterial(mfdL);
   const mfdMatR = screenMaterial(mfdR);
+  const MFD_X = 0.153;
+  const MFD_DY = mipDy(0.802);
+
   const screenL = new THREE.Mesh(mfdGeo, mfdMatL);
-  screenL.position.set(-0.238, 0.045, 0.0457);
+  screenL.name = 'mfdScreenL';
+  screenL.position.set(-MFD_X, MFD_DY, 0.0455);
   const screenR = new THREE.Mesh(mfdGeo, mfdMatR);
-  screenR.position.set(0.238, 0.045, 0.0457);
-  panel.add(screenL, screenR);
+  screenR.name = 'mfdScreenR';
+  screenR.position.set(MFD_X, MFD_DY, 0.0455);
+  mip.add(screenL, screenR);
 
-  const mfdCenters = [-0.238, 0.238];
-  for (const x of mfdCenters) {
-    // recessed bezel plate, screen sits 4 mm proud, raised frame + rockers
-    pBlack.box(0.30, 0.30, 0.014, x, 0.045, 0.036);
-    pBlack.box(0.268, 0.012, 0.020, x, 0.045 + 0.133, 0.046);
-    pBlack.box(0.268, 0.012, 0.020, x, 0.045 - 0.133, 0.046);
-    pBlack.box(0.012, 0.268, 0.020, x - 0.133, 0.045, 0.046);
-    pBlack.box(0.012, 0.268, 0.020, x + 0.133, 0.045, 0.046);
-    // corner rocker switches
-    for (const sx of [-1, 1]) {
-      for (const sy of [-1, 1]) {
-        pMetal.box(0.024, 0.03, 0.014, x + sx * 0.132, 0.045 + sy * 0.132, 0.048, 0, 0, sx * sy * 0.35);
-      }
-    }
+  for (const cx0 of [-MFD_X, MFD_X]) {
+    // recessed back plate + four raised bezel lips
+    mipBlack.box(0.141, 0.141, 0.012, cx0, MFD_DY, 0.034);
+    mipAnod.box(0.141, 0.020, 0.030, cx0, MFD_DY + 0.0605, 0.045);
+    mipAnod.box(0.141, 0.020, 0.030, cx0, MFD_DY - 0.0605, 0.045);
+    mipAnod.box(0.020, 0.101, 0.030, cx0 - 0.0605, MFD_DY, 0.045);
+    mipAnod.box(0.020, 0.101, 0.030, cx0 + 0.0605, MFD_DY, 0.045);
   }
-  pBlack.build(panel);
-  pMetal.build(panel);
 
-  // 20 physical OSB pushbuttons per MFD, one InstancedMesh for both screens.
-  const osbGeo = new THREE.BoxGeometry(0.032, 0.017, 0.016);
+  // 20 OSB pushbuttons per MFD — 5 per edge, one InstancedMesh for both.
+  const osbGeo = new THREE.BoxGeometry(0.015, 0.015, 0.010);
   const osb = new THREE.InstancedMesh(osbGeo, matLight, 40);
   osb.name = 'mfdOsb';
   osb.frustumCulled = false;
-  panel.add(osb);
-  let oi = 0;
-  for (const cx0 of mfdCenters) {
-    for (let i = 0; i < 5; i++) {
-      const off = (i - 2) * 0.050;
-      setInstance(osb, oi++, cx0 + off, 0.045 + 0.146, 0.050);
-      setInstance(osb, oi++, cx0 + off, 0.045 - 0.146, 0.050);
-      setInstance(osb, oi++, cx0 - 0.146, 0.045 + off, 0.050, 0, 0, Math.PI / 2);
-      setInstance(osb, oi++, cx0 + 0.146, 0.045 + off, 0.050, 0, 0, Math.PI / 2);
-    }
-  }
-  osb.instanceMatrix.needsUpdate = true;
-
-  // panel lower caution panel + HUD control head
-  const cautionPanelTex = canvasTex(256, 64, drawCautionPanel);
-  const cautionPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.34, 0.085),
-    screenMaterial(cautionPanelTex),
-  );
-  cautionPanel.position.set(0, -0.195, 0.034);
-  panel.add(cautionPanel);
-  // HUD control head on the panel top with five rotary knobs
+  mip.add(osb);
   {
-    const pHead = new GeoBatch(matLight);
-    pHead.box(0.32, 0.10, 0.03, 0, 0.245, 0.05);
-    pHead.build(panel, 'hudControlHead');
-    const pKnob = new GeoBatch(matMetal);
-    for (let i = 0; i < 5; i++) {
-      pKnob.cyl(0.010, 0.010, 0.016, 10, -0.10 + i * 0.05, 0.245, 0.072, Math.PI / 2, 0, 0);
+    let oi = 0;
+    for (const cx0 of [-MFD_X, MFD_X]) {
+      for (let i = 0; i < 5; i++) {
+        const off = (i - 2) * 0.025;
+        setInstance(osb, oi++, cx0 + off, MFD_DY + 0.0705, 0.0615);
+        setInstance(osb, oi++, cx0 + off, MFD_DY - 0.0705, 0.0615);
+        setInstance(osb, oi++, cx0 - 0.0705, MFD_DY + off, 0.0615);
+        setInstance(osb, oi++, cx0 + 0.0705, MFD_DY + off, 0.0615);
+      }
     }
-    pKnob.build(panel, 'hudControlKnobs');
+    osb.instanceMatrix.needsUpdate = true;
   }
 
-  // ---- 3D raised ICP beneath the HUD -------------------------------------
+  // ---- ADI + HSI directly under the ICP, INSTR MODE panel ----------------
+  const adiTex = canvasTex(128, 128, (ctx, w, h) => drawADI(ctx, w, h, {
+    roll: 0, pitch: 0, kts: 0, altFt: 0, g: 1, aoa: 0, vs: 0, gear: true, stall: false,
+  }));
+  const hsiTex = canvasTex(128, 128, (ctx, w, h) => drawHSI(ctx, w, h, { heading: 0 }));
+  const centerDy = mipDy(0.588);
+  for (const [x, tex, nm] of [[-0.055, adiTex, 'adiScreen'], [0.055, hsiTex, 'hsiScreen']]) {
+    mipBlack.cyl(0.0415, 0.0415, 0.012, 20, x, centerDy, 0.040, Math.PI / 2, 0, 0);
+    mipAnod.torus(0.0405, 0.006, 6, 20, x, centerDy, 0.052);
+    const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.0385, 24), screenMaterial(tex));
+    mesh.name = nm;
+    mesh.position.set(x, centerDy, 0.047);
+    mip.add(mesh);
+  }
+  {
+    const imDy = mipDy(0.544);
+    mipBlack.box(0.083, 0.040, 0.020, -0.160, imDy, 0.040);
+    const tex = canvasTex(158, 72, drawInstrMode);
+    const im = new THREE.Mesh(new THREE.PlaneGeometry(0.078, 0.036), screenMaterial(tex));
+    im.name = 'instrModePanel';
+    im.position.set(-0.160, imDy, 0.0505);
+    mip.add(im);
+  }
+
+  // ---- left wing: AOA tape, airspeed, altimeter, VVI ---------------------
+  // (the 9 round gauges share one atlas texture and one merged mesh)
+
+  // AOA tape: rectangular, 0.045 × 0.078, top of the left wing (sits a little
+  // below the reference y so it clears the overhanging eyebrow annunciators).
+  const aoaTapeDy = mipDy(0.892);
+  mipBlack.box(0.053, 0.086, 0.018, -0.245, aoaTapeDy, 0.040);
+  const aoaTex = canvasTex(90, 166, (ctx, w, h) => drawAoaTape(ctx, w, h, 11));
+  const aoaTapeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.078), screenMaterial(aoaTex));
+  aoaTapeMesh.name = 'aoaTape';
+  aoaTapeMesh.position.set(-0.245, aoaTapeDy, 0.0515);
+  mip.add(aoaTapeMesh);
+
+  // ---- gauge field: ASI/ALT/VVI left wing, RPM/FTIT/NOZ/FF + OIL/HYD right
+  const gaugeTex = canvasTex(192, 192, (ctx, w, h) => drawGaugeAtlas(ctx, w, h, []));
+  const gaugeBatch = new GeoBatch(
+    gaugeTex
+      ? new THREE.MeshBasicMaterial({ map: gaugeTex.tex, toneMapped: false })
+      : new THREE.MeshBasicMaterial({ color: 0x070a08, toneMapped: false }),
+  );
+  for (let i = 0; i < GAUGE_LAYOUT.length; i++) {
+    const g = GAUGE_LAYOUT[i];
+    const dy = mipDy(g.y);
+    const r = g.dia / 2;
+    mipBlack.cyl(r + 0.004, r + 0.004, 0.012, 20, g.x, dy, 0.040, Math.PI / 2, 0, 0);
+    mipAnod.torus(r + 0.0035, 0.005, 6, 20, g.x, dy, 0.052);
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    gaugeBatch.add(
+      circleQuad(r, 24, col / 3, 1 - (row + 1) / 3, (col + 1) / 3, 1 - row / 3),
+      g.x, dy, 0.047,
+    );
+  }
+  gaugeBatch.build(mip, 'mipGauges');
+
+  mipDark.build(mip, 'mipPlate');
+  mipAnod.build(mip, 'mipBezels');
+  mipBlack.build(mip, 'mipRecesses');
+  mipMetal.build(mip, 'mipHardware');
+
+  // ---- ICP plinth + DED at the panel centre line -------------------------
+  // Plinth sits nearly flush with the −0.262 MIP so the keypad reads as a
+  // mounted panel instead of a steep floating wedge.
   const icp = new THREE.Group();
-  icp.position.set(0, 0.858, -3.318);
-  icp.rotation.x = -0.55;
+  icp.name = 'icp';
+  icp.position.set(0, 0.875, -3.180);
+  icp.rotation.x = -0.28;
   group.add(icp);
   const icpAnod = new GeoBatch(matAnod);
   const icpBlack = new GeoBatch(matBlack);
-  const icpMetal = new GeoBatch(matMetal);
-  icpAnod.box(0.176, 0.132, 0.045, 0, 0, 0, 0.06);
-  icpAnod.box(0.19, 0.018, 0.055, 0, 0.072, -0.004);
-  // mounting bracket tying the raised ICP back into the instrument panel
-  icpAnod.box(0.15, 0.10, 0.085, 0, -0.028, -0.05);
-  icpAnod.box(0.19, 0.02, 0.06, 0, -0.074, -0.045);
-  icpBlack.box(0.146, 0.026, 0.012, 0, 0.043, 0.026);
-  // 4 knurled vertical thumbwheels (SYM / BRT / CONT / GAIN)
+  icpAnod.box(0.146, 0.128, 0.045, 0, 0, 0);
+  icpAnod.box(0.160, 0.030, 0.060, 0, 0.070, -0.006);
+  icpAnod.box(0.160, 0.060, 0.070, 0, -0.072, -0.010);
+  // dark recess the painted keypad plate is seated in (front face at z 0.0265)
+  icpBlack.box(0.140, 0.120, 0.006, 0, 0, 0.0235);
+  // 4 knurled thumbwheels along the top edge (SYM / BRT / RET DEPR / CONT)
   for (let i = 0; i < 4; i++) {
-    icpMetal.cyl(0.008, 0.008, 0.030, 8, -0.048 + i * 0.032, -0.044, 0.024, Math.PI / 2, 0, 0);
-    icpMetal.box(0.003, 0.004, 0.006, -0.048 + i * 0.032, -0.036, 0.024);
+    const x = -0.048 + i * 0.030;
+    icpAnod.cyl(0.0065, 0.0065, 0.026, 10, x, 0.057, 0.030, 0, 0, Math.PI / 2);
+    icpAnod.box(0.003, 0.004, 0.006, x, 0.057, 0.0335);
   }
-  // central 4-way DCS dobber
-  icpMetal.box(0.012, 0.012, 0.020, 0, -0.004, 0.026);
-  icpMetal.box(0.028, 0.008, 0.010, 0, -0.004, 0.026);
-  icpMetal.box(0.008, 0.028, 0.010, 0, -0.004, 0.026);
+  // DCS 4-way dobber in the data-entry cell + two seesaws and 2 × 3-way
+  // multifunction switches on the lower lip, dark matte anodised so the cockpit
+  // sun never blows them out to white specular.
+  icpBlack.box(0.022, 0.018, 0.010, 0.043, -0.0230, 0.032);
+  icpBlack.box(0.008, 0.008, 0.016, 0.043, -0.0230, 0.040);
+  icpBlack.box(0.020, 0.007, 0.010, -0.030, -0.0600, 0.030, 0, 0, 0.12);
+  icpBlack.box(0.020, 0.007, 0.010, -0.030, -0.0680, 0.030, 0, 0, -0.12);
+  icpBlack.box(0.016, 0.011, 0.009, -0.004, -0.0640, 0.030);
+  icpBlack.box(0.016, 0.011, 0.009, 0.020, -0.0640, 0.030);
   icpAnod.build(icp, 'icpHousing');
-  icpBlack.build(icp);
-  icpMetal.build(icp);
 
-  const icpTex = canvasTex(192, 48, drawICP);
-  if (icpTex) {
-    const icpDisplay = new THREE.Mesh(new THREE.PlaneGeometry(0.132, 0.026), screenMaterial(icpTex));
-    icpDisplay.position.set(0, 0.043, 0.033);
-    icp.add(icpDisplay);
+  // Painted ICP face: labelled F-16 ICP keys (COM1/COM2/IFF/LIST/A-A/A-G,
+  // 1-9, RCL/ENTR, 0/M-SEL/WX), thumbwheel windows and the STEER/DCLT wells.
+  {
+    const icpFront = canvasTex(512, 440, drawICPFront);
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(ICP_W, ICP_H),
+      new THREE.MeshStandardMaterial({
+        map: icpFront ? icpFront.tex : null,
+        color: icpFront ? 0xffffff : 0x191d1b,
+        roughness: 0.86, metalness: 0.06,
+      }),
+    );
+    face.name = 'icpFace';
+    face.position.set(0, 0, 0.0272);
+    icp.add(face);
   }
 
-  const icpKeyGeo = new THREE.BoxGeometry(0.027, 0.011, 0.018);
-  const icpKeys = new THREE.InstancedMesh(icpKeyGeo, matBlack, 12);
-  icpKeys.name = 'icpKeys';
-  icpKeys.frustumCulled = false;
-  icp.add(icpKeys);
-  let ki = 0;
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 4; c++) {
-      setInstance(icpKeys, ki++, -0.051 + c * 0.034, -0.014 - r * 0.024, 0.028);
+  // 20 raised keycaps, dark-grey matte and clearly spaced, standing 8.8 mm proud
+  // of the painted plate (z 0.026 .. 0.036) so the keypad reads as hardware
+  // instead of a flat grey rectangle.
+  {
+    const keyGeo = new THREE.BoxGeometry(1, 1, 1);
+    const keyMat = new THREE.MeshStandardMaterial({ color: 0x262a28, roughness: 0.78, metalness: 0.08 });
+    const keys = new THREE.InstancedMesh(keyGeo, keyMat, ICP_KEYS.length);
+    keys.name = 'icpKeys';
+    keys.frustumCulled = false;
+    icp.add(keys);
+    for (let i = 0; i < ICP_KEYS.length; i++) {
+      const [, kx, ky, kw, kh] = ICP_KEYS[i];
+      setInstance(keys, i, kx, ky + 0.0035, 0.031, 0, 0, 0, kw, kh, 0.010);
     }
+    keys.instanceMatrix.needsUpdate = true;
   }
-  icpKeys.instanceMatrix.needsUpdate = true;
 
-  // ---- eyebrow pods ------------------------------------------------------
-  // Left pod: AoA indexer + master caution + Fire/Hyd/Oil annunciators.
-  const eyebrowL = new THREE.Group();
-  eyebrowL.position.set(-0.352, 1.010, -3.262);
-  eyebrowL.rotation.x = -0.46;
-  group.add(eyebrowL);
-  const eLBatch = new GeoBatch(matAnod);
-  eLBatch.box(0.33, 0.072, 0.085, 0, 0, 0);
-  eLBatch.box(0.35, 0.012, 0.095, 0, 0.044, 0);
-  eLBatch.build(eyebrowL, 'eyebrowL');
+  // DED sits directly above the ICP keypad on the same plinth, leaning back
+  // with it (rotation.x −0.28, matching `icp`).
+  const dedTex = canvasTex(256, 96, drawDED);
+  {
+    // frame + mounting neck, static, in the root anodised batch (world coords)
+    bAnod.box(0.098, 0.042, 0.014, 0.025, 0.945, -3.1755, -0.28, 0, 0);
+    bAnod.box(0.040, 0.046, 0.030, 0.007, 0.923, -3.192, -0.28, 0, 0);
+    const ded = new THREE.Mesh(new THREE.PlaneGeometry(0.0857, 0.0318), screenMaterial(dedTex));
+    ded.name = 'ded';
+    ded.position.set(0.025, 0.948, -3.168);
+    ded.rotation.x = -0.28;
+    group.add(ded);
+  }
+  icpBlack.build(icp, 'icpRecesses');
 
-  const aoaIndexer = new THREE.Group();
-  aoaIndexer.position.set(-0.095, 0, 0.048);
-  eyebrowL.add(aoaIndexer);
-  aoaIndexer.add(new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.17, 0.022), matBlack));
-
+  // ---- eyebrow clusters ---------------------------------------------------
   const aoaLampMat = (hex) => new THREE.MeshStandardMaterial({
     color: 0x111310, roughness: 0.42, metalness: 0.08,
     emissive: hex, emissiveIntensity: 0.05,
   });
   const chevronShape = new THREE.Shape();
-  chevronShape.moveTo(0, 0.018);
-  chevronShape.lineTo(0.02, -0.013);
-  chevronShape.lineTo(-0.02, -0.013);
+  chevronShape.moveTo(0, 0.016);
+  chevronShape.lineTo(0.017, -0.011);
+  chevronShape.lineTo(-0.017, -0.011);
   chevronShape.closePath();
   const chevronGeo = new THREE.ShapeGeometry(chevronShape);
 
+  // AoA indexer perched on the glare shield just left of the HUD combiner
+  // (authentic F-16C placement): above the coaming, clear of both MFDs and
+  // the eyebrow plates.
+  const aoaIndexer = new THREE.Group();
+  aoaIndexer.name = 'aoaIndexer';
+  aoaIndexer.position.set(-0.132, 1.055, -3.155);
+  aoaIndexer.rotation.x = -0.12;
+  group.add(aoaIndexer);
+  bAnod.box(0.038, 0.098, 0.020, -0.132, 1.055, -3.155, -0.12, 0, 0);
   const aoaUp = new THREE.Mesh(chevronGeo, aoaLampMat(0xffaa22));
   aoaUp.name = 'aoaUp';
-  aoaUp.position.set(0, 0.053, 0.013);
-
-  const aoaMid = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.0055, 6, 16), aoaLampMat(0x33ff77));
+  aoaUp.position.set(0, 0.030, 0.0115);
+  const aoaMid = new THREE.Mesh(new THREE.TorusGeometry(0.0125, 0.0045, 6, 16), aoaLampMat(0x33ff77));
   aoaMid.name = 'aoaMid';
-  aoaMid.position.set(0, 0, 0.013);
-
+  aoaMid.position.set(0, 0, 0.0115);
   const aoaDown = new THREE.Mesh(chevronGeo, aoaLampMat(0xff3322));
   aoaDown.name = 'aoaDown';
   aoaDown.rotation.z = Math.PI;
-  aoaDown.position.set(0, -0.053, 0.013);
-
+  aoaDown.position.set(0, -0.030, 0.0115);
   aoaIndexer.add(aoaUp, aoaMid, aoaDown);
+
+  // AR / NWS indexer right of the HUD, on the glare shield. The face rides its
+  // own group with the identical −0.12 tilt as aoaIndexer, at local z +0.0115:
+  // 1.5 mm proud of the housing front face instead of buried inside it.
+  {
+    bAnod.box(0.038, 0.098, 0.020, 0.132, 1.055, -3.155, -0.12, 0, 0);
+    const arNws = new THREE.Group();
+    arNws.name = 'arNwsIndexerGroup';
+    arNws.position.set(0.132, 1.055, -3.155);
+    arNws.rotation.x = -0.12;
+    group.add(arNws);
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.034, 0.094),
+      screenMaterial(canvasTex(82, 200, drawArNws), 0x121513),
+    );
+    mesh.name = 'arNwsIndexer';
+    mesh.position.set(0, 0, 0.0115);
+    arNws.add(mesh);
+  }
+
+  // Left eyebrow: 10 discrete annunciators in 3 rows (master caution flashing).
+  const eyebrowL = new THREE.Group();
+  eyebrowL.name = 'eyebrowLeft';
+  eyebrowL.position.set(-0.315, 0.978, -3.150);
+  eyebrowL.rotation.x = -0.46;
+  group.add(eyebrowL);
+  {
+    const eb = new GeoBatch(matAnod);
+    eb.box(0.27, 0.085, 0.030, 0, 0, 0);
+    eb.box(0.28, 0.010, 0.036, 0, 0.045, 0);
+    // master-caution lamp housing (the lamp itself is a separate mesh)
+    eb.box(0.072, 0.028, 0.012, -0.100, -0.022, 0.010);
+    eb.build(eyebrowL, 'eyebrowLeftPlate');
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.258, 0.077),
+      screenMaterial(canvasTex(640, 156, drawEyebrowLeft), 0x121513),
+    );
+    face.position.set(0, 0, 0.0155);
+    eyebrowL.add(face);
+    // nine flush annunciator caps (one InstancedMesh, per-lamp off colour):
+    // thin dark-tinted windows, never bright unlit blocks.
+    const lampGeo = new THREE.BoxGeometry(0.024, 0.010, 0.0025);
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.1 });
+    const lamps = new THREE.InstancedMesh(lampGeo, lampMat, 9);
+    lamps.name = 'eyebrowLamps';
+    lamps.frustumCulled = false;
+    eyebrowL.add(lamps);
+    const spots = [
+      [-0.105, 0.022, 0x282214], [0, 0.022, 0x1b201c], [0.105, 0.022, 0x1b201c],
+      [-0.115, 0.000, 0x281818], [-0.038, 0.000, 0x1b201c], [0.038, 0.000, 0x282214], [0.115, 0.000, 0x1b201c],
+      [0.020, -0.022, 0x1b201c], [0.105, -0.022, 0x282214],
+    ];
+    const col = new THREE.Color();
+    for (let i = 0; i < spots.length; i++) {
+      const [x, y, hex] = spots[i];
+      setInstance(lamps, i, x, y, 0.0168);
+      col.setHex(hex);
+      lamps.setColorAt(i, col);
+    }
+    lamps.instanceMatrix.needsUpdate = true;
+    if (lamps.instanceColor) lamps.instanceColor.needsUpdate = true;
+  }
 
   const cautionMat = new THREE.MeshStandardMaterial({
     color: 0x3a2606, roughness: 0.45, metalness: 0.12,
     emissive: 0xffb020, emissiveIntensity: 0.05,
   });
   const masterCaution = new THREE.Group();
-  masterCaution.position.set(0.012, 0, 0.048);
+  masterCaution.name = 'masterCautionGroup';
+  masterCaution.position.set(-0.100, -0.022, 0.014);
   eyebrowL.add(masterCaution);
-  masterCaution.add(new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.058, 0.018), matBlack));
-  const cautionLamp = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.038, 0.014), cautionMat);
+  const cautionLamp = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.019, 0.006), cautionMat);
   cautionLamp.name = 'masterCaution';
-  cautionLamp.position.set(0, 0, 0.012);
+  cautionLamp.position.set(0, 0, 0.002);
   masterCaution.add(cautionLamp);
 
-  const annunTex = canvasTex(160, 42, drawAnnunciator);
-  const annun = new THREE.Mesh(new THREE.PlaneGeometry(0.092, 0.030), screenMaterial(annunTex));
-  annun.position.set(0.116, -0.004, 0.046);
-  eyebrowL.add(annun);
-
-  // Right pod: ALR-56M RWR scope + DED.
+  // Right eyebrow: RWR indicator, Threat Warning Prime, standby ADI and the
+  // HUD up-front control block, all on one plate.
   const eyebrowR = new THREE.Group();
-  eyebrowR.position.set(0.352, 1.010, -3.262);
+  eyebrowR.name = 'eyebrowRight';
+  eyebrowR.position.set(0.315, 0.978, -3.150);
   eyebrowR.rotation.x = -0.46;
   group.add(eyebrowR);
-  const eRBatch = new GeoBatch(matAnod);
-  eRBatch.box(0.33, 0.072, 0.085, 0, 0, 0);
-  eRBatch.box(0.35, 0.012, 0.095, 0, 0.044, 0);
-  eRBatch.cyl(0.047, 0.047, 0.02, 20, -0.080, 0, 0.044, Math.PI / 2, 0, 0);
-  eRBatch.box(0.17, 0.05, 0.02, 0.082, -0.006, 0.040);
-  eRBatch.build(eyebrowR, 'eyebrowR');
-
-  const rwrTex = canvasTex(128, 128, drawRWR);
-  const rwr = new THREE.Mesh(new THREE.CircleGeometry(0.040, 24), screenMaterial(rwrTex));
-  rwr.position.set(-0.080, 0, 0.056);
-  eyebrowR.add(rwr);
-
-  const dedTex = canvasTex(160, 64, drawDED);
-  const ded = new THREE.Mesh(new THREE.PlaneGeometry(0.148, 0.040), screenMaterial(dedTex));
-  ded.position.set(0.082, -0.004, 0.052);
-  eyebrowR.add(ded);
-
-  // ---- WAR HUD -----------------------------------------------------------
-  const hud = new THREE.Group();
-  hud.position.set(0, 1.13, -3.38);
-  group.add(hud);
-
-  // thick bevelled polycarbonate combiner
   {
-    const hw = 0.15;
-    const hh = 0.125;
-    const r = 0.018;
+    const eb = new GeoBatch(matAnod);
+    eb.box(0.29, 0.085, 0.030, 0, 0, 0);
+    eb.box(0.30, 0.010, 0.036, 0, 0.045, 0);
+    // TWA/RWR ring
+    eb.torus(0.0435, 0.006, 6, 24, -0.045, 0, 0.017);
+    // Threat Warning Prime housing
+    eb.box(0.048, 0.089, 0.020, 0.020, 0, 0.014);
+    // standby ADI ring
+    eb.torus(0.0332, 0.005, 6, 20, 0.090, 0, 0.016);
+    // HUD up-front control block (tucked inside the narrower plate)
+    eb.box(0.085, 0.078, 0.020, -0.100, 0.002, 0.014);
+    for (let i = 0; i < 4; i++) {
+      eb.cyl(0.007, 0.007, 0.012, 10, -0.128 + i * 0.018, -0.010, 0.028, Math.PI / 2, 0, 0);
+    }
+    eb.build(eyebrowR, 'eyebrowRightPlate');
+
+    const rwr = new THREE.Mesh(
+      new THREE.CircleGeometry(0.0405, 24),
+      screenMaterial(canvasTex(128, 128, drawRWR), 0x061009),
+    );
+    rwr.name = 'rwrDisplay';
+    rwr.position.set(-0.045, 0, 0.0155);
+    eyebrowR.add(rwr);
+
+    const stby = new THREE.Mesh(
+      new THREE.CircleGeometry(0.0302, 20),
+      screenMaterial(canvasTex(128, 128, drawStandbyADI), 0x061009),
+    );
+    stby.name = 'standbyAdi';
+    stby.position.set(0.090, 0, 0.0155);
+    eyebrowR.add(stby);
+
+    // lighting-plate face: HUD up-front block + Threat Warning Prime legends
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.284, 0.0838),
+      screenMaterial(canvasTex(720, 170, drawEyebrowRight), 0x121513),
+    );
+    face.name = 'eyebrowRightFace';
+    face.position.set(0, 0, 0.0152);
+    eyebrowR.add(face);
+  }
+
+  // ---- WAR HUD ------------------------------------------------------------
+  // Combiner 0.200 × 0.160 × 0.006 at (0, 1.105, −3.150), rot.x 0.14.
+  const hud = new THREE.Group();
+  hud.name = 'hud';
+  hud.position.set(0, 1.105, -3.150);
+  hud.rotation.x = 0.14;
+  group.add(hud);
+  {
+    const hw = 0.100;
+    const hh = 0.080;
+    const r = 0.014;
     const shape = new THREE.Shape();
     shape.moveTo(-hw + r, -hh);
     shape.lineTo(hw - r, -hh);
@@ -1160,290 +1678,478 @@ export function createCockpit() {
     shape.lineTo(-hw, -hh + r);
     shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
     const glassGeo = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.006, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 2,
+      depth: 0.006, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.002, bevelSegments: 2,
     });
     glassGeo.translate(0, 0, -0.003);
     const glass = new THREE.Mesh(
       glassGeo,
       new THREE.MeshBasicMaterial({
-        color: 0x54ff86, transparent: true, opacity: 0.055,
+        color: 0x38d870, transparent: true, opacity: 0.016,
         side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       }),
     );
     glass.name = 'hudGlass';
-    glass.position.set(0, 0, 0);
-    glass.rotation.x = 0.08;
     hud.add(glass);
-    // frame + twin sculpted struts with chamfered bases and bolt heads
+
+    // twin side struts standing on the glare shield + top/bottom rails. The
+    // struts now run only from the combiner frame down onto the coaming: their
+    // feet bottom out at y_local −0.095 (world ≈ 1.012), so nothing reaches
+    // through the glare shield (y = 1.02) or hangs in front of the MFDs.
     const bStrut = new GeoBatch(matAnod);
     for (const side of [-1, 1]) {
-      const x = side * 0.166;
-      bStrut.box(0.019, 0.30, 0.019, x, 0, 0.016);
-      bStrut.box(0.030, 0.045, 0.034, x, -0.152, 0.016);
-      bStrut.box(0.038, 0.020, 0.050, x, -0.178, 0.010);
-      bStrut.cyl(0.0045, 0.0045, 0.008, 6, x - side * 0.015, -0.160, 0.034, Math.PI / 2, 0, 0);
-      bStrut.cyl(0.0045, 0.0045, 0.008, 6, x + side * 0.015, -0.160, 0.034, Math.PI / 2, 0, 0);
+      bStrut.box(0.012, 0.175, 0.012, side * 0.115, 0.000, -0.005);
+      bStrut.box(0.024, 0.011, 0.030, side * 0.115, -0.0860, -0.005);
+      bStrut.cyl(0.0045, 0.0045, 0.009, 6, side * 0.115, -0.0775, 0.010, Math.PI / 2, 0, 0);
     }
-    bStrut.box(0.335, 0.015, 0.016, 0, 0.136, 0.016);
-    bStrut.box(0.335, 0.015, 0.016, 0, -0.136, 0.016);
+    bStrut.box(0.230, 0.014, 0.014, 0, 0.086, -0.005);
+    bStrut.box(0.230, 0.014, 0.014, 0, -0.086, -0.005);
     bStrut.build(hud, 'hudFrame');
   }
-
-  // recessed optical collimator lens dish in the glare-shield top
+  // collimator base + optical lens dish set into the glare shield
   {
+    bAnod.box(0.16, 0.05, 0.16, 0, 0.992, -3.200);
     const lensMat = new THREE.MeshStandardMaterial({
       color: 0x0b2a18, roughness: 0.25, metalness: 0.2,
       emissive: 0x2f7a4a, emissiveIntensity: 0.75,
     });
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.026, 20), lensMat);
-    lens.position.set(0, 1.033, -3.47);
+    lens.name = 'hudLens';
+    lens.position.set(0, 1.0395, -3.200);
     lens.rotation.x = -Math.PI / 2;
     group.add(lens);
-    bMetal.torus(0.03, 0.004, 4, 14, 0, 1.029, -3.47, -Math.PI / 2, 0, 0);
+    bMetal.torus(0.030, 0.004, 4, 14, 0, 1.0365, -3.200, -Math.PI / 2, 0, 0);
   }
 
-  // ---- center pedestal: EHSI + 7 standby gauges --------------------------
-  const pedestal = new THREE.Group();
-  pedestal.position.set(0, 0.545, -3.10);
-  pedestal.rotation.x = -1.02;
-  group.add(pedestal);
-  const pEDark = new GeoBatch(matDark);
-  const pEMetal = new GeoBatch(matMetal);
-  pEDark.box(0.40, 0.34, 0.075, 0, 0, 0);
-  pEDark.box(0.42, 0.02, 0.085, 0, 0.166, 0.002);
-  pEDark.box(0.06, 0.34, 0.10, -0.21, 0, 0);
-  pEDark.box(0.06, 0.34, 0.10, 0.21, 0, 0);
-
-  const ehsiTex = canvasTex(192, 256, (ctx, w, h) => drawEHSI(ctx, w, h, {
-    roll: 0, pitch: 0, heading: 0, kts: 0, gear: true,
-  }));
-  const ehsi = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.20), screenMaterial(ehsiTex));
-  ehsi.position.set(0, 0.045, 0.041);
-  pedestal.add(ehsi);
-  // EHSI bezel
-  pEDark.box(0.172, 0.222, 0.014, 0, 0.045, 0.033);
-  pEMetal.box(0.18, 0.014, 0.02, 0, 0.162, 0.033);
-  pEMetal.box(0.18, 0.014, 0.02, 0, -0.072, 0.033);
-  for (let i = 0; i < 5; i++) {
-    pEMetal.box(0.012, 0.02, 0.012, -0.066 + i * 0.033, -0.09, 0.036);
+  // ---- side consoles ------------------------------------------------------
+  for (const side of [-1, 1]) {
+    bPanel.box(0.200, 0.160, 1.40, side * 0.450, 0.435, -2.45);
+    // console top Dzus field at y = 0.515
+    bDark.box(0.190, 0.008, 1.36, side * 0.450, 0.519, -2.45);
+    // outboard riser between the console top and the sill
+    bPanel.box(0.055, 0.20, 1.40, side * 0.525, 0.560, -2.45);
+    // forward aux sidewall beside the knee: slim, flush into the tub wall,
+    // standing on the console top (y = 0.515) and tucked under the sill riser
+    bPanel.box(0.040, 0.19, 0.28, side * 0.515, 0.610, -3.02, -0.10, 0, side * 0.14);
   }
 
-  const gaugeDefs = [
-    { label: 'ASI', max: 600, unit: '', x: -0.143, y: 0.100 },
-    { label: 'ALT', max: 50000, unit: '', x: 0.143, y: 0.100 },
-    { label: 'VVI', max: 6000, unit: '', x: -0.143, y: 0.026 },
-    { label: 'RPM', max: 110, unit: '', x: 0.143, y: 0.026 },
-    { label: 'FTIT', max: 1000, unit: '', x: -0.143, y: -0.048 },
-    { label: 'NOZ', max: 100, unit: '', x: 0.143, y: -0.048 },
-    { label: 'FF', max: 10000, unit: '', x: 0, y: -0.126 },
-  ];
-  const gaugeGeo = new THREE.CircleGeometry(0.026, 20);
-  const gauges = [];
-  for (const g of gaugeDefs) {
-    const gt = canvasTex(64, 64, (ctx, w, h) => drawMiniGauge(ctx, w, h, g.label, 0, g.max, g.unit));
-    const mesh = new THREE.Mesh(gaugeGeo, screenMaterial(gt, 0x070a08));
-    mesh.position.set(g.x, g.y, 0.042);
-    pedestal.add(mesh);
-    pEMetal.cyl(0.030, 0.030, 0.014, 16, g.x, g.y, 0.036, Math.PI / 2, 0, 0);
-    gauges.push({ ...g, tex: gt });
+  // ---- inner sidewall / knee-bolster fairing ------------------------------
+  // Continuous dark-grey wall on BOTH sides tying the console top (y = 0.515)
+  // to the canopy sill rail (y = 0.792) and, through an angled cheek, to the
+  // side of the MIP (|x| 0.35). Inboard face at |x| = 0.485: the gear and CMDS
+  // panels bolt flat onto it, so nothing floats in front of daylight any more.
+  const FAIRING_FACE = 0.485;
+  for (const side of [-1, 1]) {
+    bPanel.box(0.045, 0.345, 0.470, side * (FAIRING_FACE + 0.0225), 0.6475, -2.985);
+    // angled transition cheek from the MIP side edge up into the glare shield:
+    // it closes the whole slot between |x| 0.35 and the tub wall, from the
+    // console top (0.475) to the underside of the eyebrow plates (0.930).
+    bPanel.box(0.200, 0.455, 0.130, side * 0.420, 0.7025, -3.155, 0, 0, side * 0.055);
+    // outboard wedge filling the last corner beside the eyebrow plate
+    bPanel.box(0.080, 0.075, 0.130, side * 0.480, 0.960, -3.155, 0, 0, side * 0.03);
   }
-  pEDark.build(pedestal, 'pedestalHousing');
-  pEMetal.build(pedestal, 'pedestalBezels');
 
-  // ---- landing gear handle + emergency jettison panel --------------------
+  // Labelled Dzus sub-panels: one atlas, one draw call, 23 panel faces.
   {
-    const gh = new THREE.Group();
-    gh.position.set(-0.402, 0.572, -3.02);
-    group.add(gh);
+    const uW = 1 / ATLAS_COLS;
+    const vH = 1 / ATLAS_ROWS;
+    let idx = 0;
+    const place = (side, z0, z1) => {
+      if (idx >= CONSOLE_PANELS.length) return;
+      const col = idx % ATLAS_COLS;
+      const row = Math.floor(idx / ATLAS_COLS);
+      const u0 = col * uW + 0.002;
+      const u1 = (col + 1) * uW - 0.002;
+      const v0 = 1 - (row + 1) * vH + 0.002;
+      const v1 = 1 - row * vH - 0.002;
+      const len = Math.max(0.05, z1 - z0);
+      bLabels.add(atlasQuad(0.184, len, u0, v0, u1, v1), side * 0.450, 0.5235, (z0 + z1) / 2, -Math.PI / 2, 0, 0);
+      idx++;
+    };
+    // left console front -> aft (§3)
+    const leftPanels = [
+      [-3.10, -2.96], [-2.96, -2.86], [-2.86, -2.74], [-2.74, -2.68], [-2.68, -2.58],
+      [-2.58, -2.50], [-2.50, -2.42], [-2.42, -2.34], [-2.34, -2.30], [-2.30, -2.20],
+      [-2.20, -2.08], [-2.08, -2.00], [-2.00, -1.94],
+    ];
+    for (const [z0, z1] of leftPanels) place(-1, z0, z1);
+    const rightPanels = [
+      [-3.10, -3.06], [-3.06, -2.99], [-2.99, -2.89], [-2.89, -2.85], [-2.85, -2.79],
+      [-2.79, -2.60], [-2.60, -2.49], [-2.49, -2.45], [-2.45, -2.32], [-2.32, -2.12],
+    ];
+    for (const [z0, z1] of rightPanels) place(1, z0, z1);
+  }
+
+  // ---- console switches: real rows per sub-panel (§8), not a grid ---------
+  // Instance lists are filled first, then baked into three InstancedMeshes.
+  const swToggles = [];
+  const swKnobs = [];
+  const swPush = [];
+  const TOP = 0.526;
+  // Every console control is clamped to the console Dzus field (|x| 0.375 ..
+  // 0.515) so nothing can float inboard of the console edge or past the sill.
+  const clampX = (x) => (x < 0 ? -1 : 1) * Math.min(0.515, Math.max(0.375, Math.abs(x)));
+  const T = (x, z, opts = {}) => {
+    const px = clampX(x);
+    swToggles.push([px, opts.y ?? TOP, z, opts.rx ?? 0, opts.ry ?? 0, opts.rz ?? 0, opts.s ?? 1]);
+    if (opts.guard) {
+      const rx = opts.rx ?? 0;
+      swPush.push([px, (opts.y ?? TOP) + (rx ? 0 : 0.004), z + (rx ? 0.004 : 0), rx, 0, opts.rz ?? 0, 2.4, 0.7, 1.6, 0xb3352a]);
+    }
+  };
+  const K = (x, z, cols = 1) => swKnobs.push([clampX(x), TOP - 0.002, z, 0, 0, 0, cols]);
+  const P = (x, z, hex = 0x2b2f2c) => swPush.push([clampX(x), TOP - 0.003, z, 0, 0, 0, 1, 1, 1, hex]);
+
+  // LEFT console
+  // TEST: two push-buttons over three toggles, FLCS PWR lamp block
+  P(-0.505, -3.075, 0x8a2f24); P(-0.450, -3.075, 0x2c4a5a);
+  T(-0.505, -3.035); T(-0.455, -3.035); T(-0.405, -3.035);
+  P(-0.505, -2.995, 0x224a30); P(-0.455, -2.995, 0x224a30);
+  P(-0.405, -2.995, 0x224a30); P(-0.355, -2.995, 0x224a30);
+  // MISC ARM: single row of guarded toggles, MASTER ARM centre
+  for (let i = 0; i < 6; i++) T(-0.512 + i * 0.030, -2.908, { guard: i === 2 });
+  P(-0.362, -2.908, 0x2c5a38);
+  // FLCS: lever-lock column left, BIT + servo arms right
+  T(-0.505, -2.838, { guard: true }); T(-0.505, -2.808, { guard: true });
+  T(-0.505, -2.778, { guard: true }); T(-0.505, -2.748, { guard: true });
+  T(-0.395, -2.832); T(-0.395, -2.800); T(-0.395, -2.768);
+  P(-0.450, -2.750, 0x224a30);
+  // FUEL: 3 toggles + ENG FEED rotary
+  T(-0.505, -2.712); T(-0.455, -2.712); T(-0.405, -2.712); K(-0.358, -2.712);
+  // AUX COMM: IFF master rotary + code + CNI, second row reply/monitor
+  K(-0.505, -2.655); K(-0.450, -2.655); T(-0.400, -2.655);
+  T(-0.505, -2.605); T(-0.455, -2.605); K(-0.405, -2.605);
+  // EXT LIGHTING: two short rows + pots
+  T(-0.510, -2.555); T(-0.462, -2.555); T(-0.414, -2.555); K(-0.366, -2.555);
+  T(-0.510, -2.512); T(-0.462, -2.512); K(-0.366, -2.512);
+  // EPU / ELEC
+  T(-0.505, -2.460, { guard: true }); T(-0.395, -2.460);
+  P(-0.450, -2.460, 0x224a30); P(-0.450, -2.430, 0xc8a33a);
+  // AUDIO 1 + AUDIO 2 pots
+  for (let i = 0; i < 6; i++) K(-0.505 + (i % 3) * 0.050, -2.390 + Math.floor(i / 3) * 0.038);
+  K(-0.505, -2.322); K(-0.455, -2.322); K(-0.405, -2.322); T(-0.358, -2.322);
+  // MANUAL TRIM: row of four rotaries (one with a safety frame)
+  for (let i = 0; i < 4; i++) K(-0.508 + i * 0.047, -2.252);
+  // UHF: frequency stack left, function + volume right
+  K(-0.505, -2.170); K(-0.505, -2.136); K(-0.505, -2.102);
+  P(-0.445, -2.150, 0x2c4a5a); K(-0.390, -2.170); K(-0.390, -2.130);
+  // ECM: 4 × 2 button matrix with status lamps
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 4; c++) P(-0.505 + c * 0.043, -2.045 + r * 0.033, c === 0 ? 0x8a2f24 : 0x2b2f2c);
+  }
+  // AVTR: toggle + rotary + push
+  T(-0.505, -1.972); K(-0.448, -1.972); P(-0.395, -1.972, 0xc8a33a);
+
+  // RIGHT console
+  // SNSR PWR: four rockers
+  for (let i = 0; i < 4; i++) T(0.505 - i * 0.043, -3.082);
+  // HUD remote control: 2 rows × 4 three-way
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 4; c++) T(0.505 - c * 0.043, -3.045 + r * 0.040);
+  }
+  // AVIONICS POWER: 3 rows, MFD row uppermost
+  for (let i = 0; i < 3; i++) T(0.505 - i * 0.043, -2.975);
+  T(0.365, -2.975); K(0.320, -2.975);
+  for (let i = 0; i < 3; i++) T(0.505 - i * 0.043, -2.940);
+  K(0.320, -2.940);
+  for (let i = 0; i < 4; i++) T(0.505 - i * 0.034, -2.905);
+  // ANTI-ICE: three 3-way selectors
+  for (let i = 0; i < 3; i++) T(0.505 - i * 0.048, -2.870);
+  // AIR COND: temp pot + air-source rotary
+  K(0.505, -2.822); K(0.450, -2.822);
+  // INTERIOR LIGHTING: 3 primary pots then 2 flood pots (outboard of the stick)
+  K(0.522, -2.700); K(0.522, -2.665); K(0.522, -2.630);
+  K(0.522, -2.600); K(0.522, -2.570); T(0.470, -2.570);
+  // DTU: cartridge bin + two status lamps
+  P(0.470, -2.535, 0x2b2f2c); P(0.415, -2.515, 0x224a30); P(0.415, -2.500, 0xc8a33a);
+  // NUCLEAR CONSENT: single guarded 3-way
+  T(0.470, -2.470, { guard: true });
+  // KY-58: MODE / VOLUME / FILL rotaries + two 2-way
+  K(0.505, -2.410); K(0.455, -2.410); K(0.405, -2.410);
+  T(0.505, -2.375); T(0.455, -2.375);
+  K(0.405, -2.375);
+  // ZEROIZE / VOICE INHIBIT: two, vertically
+  T(0.470, -2.285, { guard: true }); T(0.470, -2.245);
+
+  // Forward LEFT aux panels: landing gear + CMDS, bolted flat on the inner
+  // sidewall fairing (face at |x| 0.485). The toggles are listed here so they
+  // bake into the shared console InstancedMesh; stems point inboard (+x), out
+  // of the panel faces.
+  for (let i = 0; i < 5; i++) {
+    T(-0.4836, -2.9484, { y: 0.6454 - i * 0.0203, rz: -Math.PI / 2, s: 0.85 });
+  }
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 3; c++) {
+      T(-0.4836, -2.8795 + c * 0.0345, { y: 0.6642 - r * 0.0307, rz: -Math.PI / 2, s: 0.85 });
+    }
+  }
+
+  {
+    // bat-handle toggle geometry — realistic F-16C hardware (~1.5 cm tall)
+    const tg = new GeoBatch(matSwitch);
+    tg.cyl(0.0045, 0.005, 0.003, 8, 0, 0.0015, 0);
+    tg.cyl(0.0013, 0.0016, 0.011, 6, 0, 0.0085, 0);
+    tg.sphere(0.0022, 0, 0.0145, 0, 6, 4);
+    const toggleGeo = mergeGeoms(tg.parts);
+    tg.parts = [];
+
+    // rotary knob geometry (black anodised with a knurl ridge + pointer)
+    const kg = new GeoBatch(matAnod);
+    kg.cyl(0.0085, 0.0092, 0.011, 12, 0, 0.0055, 0);
+    kg.cyl(0.0092, 0.0092, 0.0025, 12, 0, 0.0123, 0);
+    kg.box(0.0035, 0.0035, 0.006, 0, 0.0135, 0.0065);
+    const knobGeo = mergeGeoms(kg.parts);
+    kg.parts = [];
+
+    // pushbutton / guard-bar geometry
+    const pg = new GeoBatch(matLight);
+    pg.box(0.009, 0.005, 0.009, 0, 0.0025, 0);
+    const pushGeo = mergeGeoms(pg.parts);
+    pg.parts = [];
+
+    const toggles = new THREE.InstancedMesh(toggleGeo, matSwitch, swToggles.length);
+    toggles.name = 'consoleToggles';
+    toggles.frustumCulled = false;
+    group.add(toggles);
+    for (let i = 0; i < swToggles.length; i++) setInstance(toggles, i, ...swToggles[i]);
+    toggles.instanceMatrix.needsUpdate = true;
+
+    const knobs = new THREE.InstancedMesh(knobGeo, matAnod, swKnobs.length);
+    knobs.name = 'consoleKnobs';
+    knobs.frustumCulled = false;
+    group.add(knobs);
+    for (let i = 0; i < swKnobs.length; i++) setInstance(knobs, i, ...swKnobs[i]);
+    knobs.instanceMatrix.needsUpdate = true;
+
+    const pushes = new THREE.InstancedMesh(pushGeo, matLight, swPush.length);
+    pushes.name = 'consoleButtons';
+    pushes.frustumCulled = false;
+    group.add(pushes);
+    const col = new THREE.Color();
+    for (let i = 0; i < swPush.length; i++) {
+      const [x, y, z, rx, ry, rz, sx, sy, sz, hex] = swPush[i];
+      setInstance(pushes, i, x, y, z, rx, ry, rz, sx, sy, sz);
+      col.setHex(hex);
+      pushes.setColorAt(i, col);
+    }
+    pushes.instanceMatrix.needsUpdate = true;
+    if (pushes.instanceColor) pushes.instanceColor.needsUpdate = true;
+  }
+
+  // ---- engine-start panel under the throttle (left console inboard wall) --
+  {
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.076, 0.200),
+      screenMaterial(canvasTex(96, 240, drawEngineStart), 0x121513),
+    );
+    face.name = 'engineStartPanel';
+    face.position.set(-0.3455, 0.470, -2.560);
+    face.rotation.y = Math.PI / 2;
+    group.add(face);
+    bAnod.box(0.014, 0.212, 0.084, -0.3545, 0.470, -2.560);
+    // vertical column of four switches, stems pointing inboard (+x)
+    const bES = new GeoBatch(matSwitch);
+    for (let i = 0; i < 4; i++) {
+      const y = 0.518 - i * 0.038;
+      bES.add(new THREE.CylinderGeometry(0.0045, 0.005, 0.003, 8), -0.3425, y, -2.560, 0, 0, -Math.PI / 2);
+      bES.add(new THREE.CylinderGeometry(0.0013, 0.0016, 0.011, 6), -0.3375, y, -2.560, 0, 0, -Math.PI / 2);
+    }
+    bES.build(group, 'engineStartSwitches');
+  }
+
+  // ---- landing gear handle + gear panel + CMDS on the left aux console ---
+  // The handle lives on the forward console top, ahead of the LG panel, so it
+  // never stands in front of the panel legends. Wheel grip tops out at y ≈ 0.605.
+  const gearHandle = new THREE.Group();
+  gearHandle.name = 'gearHandle';
+  gearHandle.position.set(-0.465, 0.532, -3.05);
+  group.add(gearHandle);
+  {
     const bGH = new GeoBatch(matMetal);
-    bGH.box(0.05, 0.02, 0.07, 0, 0, 0);
-    bGH.cyl(0.009, 0.009, 0.13, 8, 0, 0.065, 0.0, 0, 0, 0);
-    bGH.build(gh, 'gearHandle');
-    bWhite.cyl(0.034, 0.034, 0.018, 12, -0.402, 0.700, -3.02, 0, 0, Math.PI / 2);
-    bWhite.box(0.024, 0.07, 0.012, -0.402, 0.700, -3.02);
-    bWhite.box(0.024, 0.012, 0.062, -0.402, 0.700, -3.02);
+    // stem + mounting bracket, wheel grip at the top (y ≈ 0.605)
+    bGH.box(0.040, 0.018, 0.045, 0, 0, 0);
+    bGH.cyl(0.0065, 0.0065, 0.060, 8, 0, 0.039, 0);
+    bGH.build(gearHandle, 'gearStem');
+    // wheel-shaped grip (0.070 dia) + red in-transit lamp in the handle top
+    bWhite.cyl(0.035, 0.035, 0.016, 14, -0.465, 0.605, -3.05, 0, 0, Math.PI / 2);
+    bWhite.box(0.022, 0.070, 0.010, -0.465, 0.605, -3.05);
+    bWhite.box(0.022, 0.010, 0.060, -0.465, 0.605, -3.05);
+    const red = new THREE.Mesh(
+      new THREE.CircleGeometry(0.009, 12),
+      new THREE.MeshStandardMaterial({ color: 0x3a0d0a, emissive: 0xff3322, emissiveIntensity: 0.15, roughness: 0.4 }),
+    );
+    red.name = 'gearWarningLamp';
+    red.position.set(-0.465, 0.6412, -3.05);
+    red.rotation.x = -Math.PI / 2;
+    group.add(red);
+  }
+  {
+    // LG panel bolted flat onto the inner sidewall fairing: 1.4 mm proud of the
+    // face at |x| 0.485, rotated +π/2 about y so it looks straight inboard —
+    // zero standoff, no daylight behind it.
+    const gearPanel = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.130, 0.130),
+      screenMaterial(canvasTex(256, 256, drawGearPanel), 0x121513),
+    );
+    gearPanel.name = 'gearPanel';
+    gearPanel.position.set(-(FAIRING_FACE - 0.0014), 0.618, -2.990);
+    gearPanel.rotation.y = Math.PI / 2;
+    group.add(gearPanel);
+  }
+  {
+    const cmds = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.130, 0.090),
+      screenMaterial(canvasTex(256, 176, drawCmds), 0x121513),
+    );
+    cmds.name = 'cmdsPanel';
+    cmds.position.set(-(FAIRING_FACE - 0.0014), 0.655, -2.845);
+    cmds.rotation.y = Math.PI / 2;
+    group.add(cmds);
+    // Toggle matrix instances are queued in the console switch list above so
+    // they sit flush on the panel face.
+  }
+  // Emergency jettison button, protected, on the console top
+  {
+    bAnod.torus(0.020, 0.005, 6, 18, -0.400, 0.524, -2.480, -Math.PI / 2, 0, 0);
+    bWhite.cyl(0.014, 0.014, 0.010, 12, -0.400, 0.527, -2.480);
     const jettTex = canvasTex(128, 48, drawJettison);
-    const jett = new THREE.Mesh(new THREE.PlaneGeometry(0.145, 0.06), screenMaterial(jettTex));
-    jett.position.set(-0.40, 0.581, -2.60);
+    const jett = new THREE.Mesh(new THREE.PlaneGeometry(0.070, 0.026), screenMaterial(jettTex));
+    jett.name = 'emergencyJettison';
+    jett.position.set(-0.400, 0.5215, -2.440);
     jett.rotation.x = -Math.PI / 2;
     group.add(jett);
   }
 
-  // ---- side consoles -----------------------------------------------------
-  for (const side of [-1, 1]) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 1.70), matPanel);
-    body.position.set(side * 0.45, 0.48, -2.55);
-    body.rotation.z = side * -0.05;
-    group.add(body);
-  }
-  {
-    // eight bolted sub-panels, all sharing one texture and one draw call
-    const panelBatches = new GeoBatch(matConsole);
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 4; i++) {
-        const z = -3.08 + i * 0.36;
-        panelBatches.add(new THREE.PlaneGeometry(0.22, 0.34), side * 0.452, 0.572, z, -Math.PI / 2, 0, 0);
-        bMetal.box(0.232, 0.008, 0.012, side * 0.452, 0.5745, z - 0.172);
-        bMetal.box(0.232, 0.008, 0.012, side * 0.452, 0.5745, z + 0.172);
-      }
-    }
-    panelBatches.build(group, 'consolePanels');
-  }
-
-  // ---- ~80 console switches / knobs / guarded switches -------------------
-  {
-    const swParts = new GeoBatch(matSwitch);
-    swParts.cyl(0.010, 0.012, 0.012, 6, 0, 0, 0);
-    swParts.cyl(0.0032, 0.0032, 0.026, 5, 0, 0.017, 0);
-    swParts.sphere(0.006, 0, 0.031, 0, 6, 4);
-    const swGeo = mergeGeoms(swParts.parts);
-    swParts.parts = [];
-
-    const spots = [];
-    for (const side of [-1, 1]) {
-      const cols = [0.545, 0.478, 0.408, 0.345];
-      for (let c = 0; c < 4; c++) {
-        for (let r = 0; r < 12; r++) {
-          const x = side * cols[c];
-          const z = -3.24 + r * 0.125;
-          // clear the throttle (left) and sidestick (right) quadrants
-          if (Math.abs(z + 2.85) < 0.134 && Math.abs(x + 0.44) < 0.17) continue;
-          if (Math.abs(z + 2.68) < 0.134 && Math.abs(x - 0.44) < 0.17) continue;
-          spots.push([x, z, side, c, r]);
-        }
-      }
-    }
-    const swMesh = new THREE.InstancedMesh(swGeo, matSwitch, spots.length);
-    swMesh.name = 'consoleSwitches';
-    swMesh.frustumCulled = false;
-    group.add(swMesh);
-    const col = new THREE.Color();
-    for (let i = 0; i < spots.length; i++) {
-      const [x, z, side, c, r] = spots[i];
-      const yaw = side * -0.05 + (r % 3) * 0.12;
-      const tilt = (r % 2 === 0 ? 0.28 : -0.28);
-      const guarded = (i % 9) === 4;
-      setInstance(swMesh, i, x, 0.580, z, tilt, yaw, 0, guarded ? 1.35 : 1, guarded ? 1.2 : 1, guarded ? 1.35 : 1);
-      if (guarded) col.setRGB(0.85, 0.22, 0.16);
-      else if (i % 5 === 0) col.setRGB(0.85, 0.72, 0.32);
-      else if (i % 3 === 0) col.setRGB(0.42, 0.47, 0.43);
-      else col.setRGB(0.72, 0.75, 0.70);
-      swMesh.setColorAt(i, col);
-    }
-    swMesh.instanceMatrix.needsUpdate = true;
-    if (swMesh.instanceColor) swMesh.instanceColor.needsUpdate = true;
-  }
-
-  // ---- rivets / bolt heads ----------------------------------------------
-  {
-    const rivetGeo = new THREE.SphereGeometry(0.0036, 5, 4);
-    const rivets = [];
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 26; i++) {
-        rivets.push([side * 0.585, 0.826, -3.38 + i * 0.092]);
-        rivets.push([side * 0.33, 0.566, -3.32 + i * 0.092]);
-      }
-      for (let i = 0; i < 6; i++) rivets.push([side * 0.16, 0.985, -3.50 + i * 0.055]);
-    }
-    const rivetMesh = new THREE.InstancedMesh(rivetGeo, matMetal, rivets.length);
-    rivetMesh.name = 'cockpitRivets';
-    rivetMesh.frustumCulled = false;
-    group.add(rivetMesh);
-    for (let i = 0; i < rivets.length; i++) {
-      const [x, y, z] = rivets[i];
-      setInstance(rivetMesh, i, x, y, z, 0, 0, 0, 1, 0.6, 1);
-    }
-    rivetMesh.instanceMatrix.needsUpdate = true;
-  }
-
-  // ---- throttle, sidestick, rudder pedals --------------------------------
+  // ---- throttle ------------------------------------------------------------
   const throttle = new THREE.Group();
-  throttle.position.set(-0.44, 0.56, -2.85);
+  throttle.name = 'throttle';
+  throttle.position.set(-0.440, 0.545, -2.720);
+  throttle.rotation.x = 0.55;
   group.add(throttle);
   {
-    const bT = new GeoBatch(matDark);
-    bT.box(0.085, 0.075, 0.22, 0, 0.045, 0);
-    bT.box(0.05, 0.03, 0.06, 0, 0.03, 0.10);
-    bT.build(throttle, 'throttleBase');
-    const bM = new GeoBatch(matHarness);
-    bM.cyl(0.032, 0.042, 0.11, 8, 0, 0.105, -0.012, Math.PI / 2, 0, 0);
+    // static pivot housing (the TQS grip rotates inside it)
+    bDark.box(0.075, 0.045, 0.14, -0.440, 0.566, -2.720);
+    bDark.box(0.045, 0.020, 0.05, -0.440, 0.554, -2.775);
+    // contoured TQS handle — charcoal capsule grip leaning aft (~0.055 × 0.085
+    // × 0.055, not a green cube) with a palm swell and a rounded top.
+    const bM = new GeoBatch(matBlack);
+    bM.add(new THREE.CapsuleGeometry(0.0225, 0.046, 4, 12), 0, 0.070, -0.008, 0.22, 0, 0);
+    bM.box(0.028, 0.038, 0.020, 0, 0.060, 0.016, 0.30, 0, 0);
+    bM.cyl(0.019, 0.021, 0.012, 12, 0, 0.114, -0.018, 0.22, 0, 0);
     bM.build(throttle, 'throttleGrip');
-    const bTM = new GeoBatch(matMetal);
-    bTM.cyl(0.014, 0.014, 0.018, 10, 0.048, 0.105, -0.03, 0, 0, Math.PI / 2);
-    bTM.box(0.018, 0.03, 0.045, -0.040, 0.095, 0.02, 0, 0, 0.3);
+    // thumb hat, cursor hat and pinky switch
+    const bTM = new GeoBatch(matSwitch);
+    bTM.box(0.012, 0.008, 0.014, -0.021, 0.086, -0.010, 0.22, 0, 0.1);
+    bTM.box(0.014, 0.007, 0.017, 0, 0.118, -0.026, 0.22, 0, 0);
+    bTM.box(0.008, 0.012, 0.010, 0.020, 0.040, -0.002, 0.22, 0, 0);
     bTM.build(throttle, 'throttleSwitches');
   }
+  // curved pivot guide (the real TQS pivots — no straight rail)
+  {
+    const bG = new GeoBatch(matMetal);
+    for (let i = 0; i <= 10; i++) {
+      const s = i / 10;
+      const z = -2.860 + s * 0.250;
+      const y = 0.5225 + Math.sin(Math.PI * s) * 0.010;
+      const slope = (Math.cos(Math.PI * s) * Math.PI * 0.010) / 0.250;
+      bG.box(0.014, 0.008, 0.030, -0.440, y, z, Math.atan(slope), 0, 0);
+    }
+    bG.build(group, 'throttleGuide');
+  }
 
+  // ---- side-stick + armrest -------------------------------------------------
   const stick = new THREE.Group();
-  stick.position.set(0.44, 0.56, -2.68);
+  stick.name = 'sidestick';
+  stick.position.set(0.440, 0.545, -2.660);
   group.add(stick);
   {
+    // rubber boot flaring out of the pedestal
     const bS = new GeoBatch(matBlack);
-    bS.cyl(0.075, 0.10, 0.05, 12, 0, 0.005, 0);
-    bS.build(stick, 'stickBase');
-    const bSM = new GeoBatch(matMetal);
-    bSM.cyl(0.02, 0.024, 0.13, 8, 0, 0.09, 0);
+    bS.cyl(0.026, 0.052, 0.048, 14, 0, 0.004, 0);
+    bS.build(stick, 'stickBoot');
+    // slim shaft + the TMS / DMS / CMS trim hats (anodised, one batch)
+    const bSM = new GeoBatch(matSwitch);
+    bSM.cyl(0.014, 0.017, 0.072, 10, 0, 0.058, 0);
+    bSM.box(0.011, 0.007, 0.013, 0, 0.190, -0.010, 0.25, 0, 0);
+    bSM.box(0.009, 0.006, 0.012, -0.015, 0.164, 0.008, 0, 0, 0.4);
+    bSM.box(0.008, 0.006, 0.010, 0.015, 0.148, 0.008, 0, 0, -0.4);
     bSM.build(stick, 'stickShaft');
+    // contoured SSC grip: capsule body with a rounded top head — no stray rod
     const bSG = new GeoBatch(matBlack);
-    bSG.add(new THREE.CapsuleGeometry(0.038, 0.09, 4, 8), 0, 0.155, 0, 0, 0, 0.1);
-    bSG.box(0.05, 0.018, 0.035, 0, 0.20, -0.02);
+    bSG.add(new THREE.CapsuleGeometry(0.0235, 0.040, 4, 12), 0, 0.138, 0, 0.06, 0, 0.03);
+    bSG.sphere(0.0230, 0, 0.180, -0.004, 12, 8);
     bSG.build(stick, 'stickGrip');
     const pickle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.010, 0.010, 0.008, 10),
+      new THREE.CylinderGeometry(0.009, 0.009, 0.008, 10),
       new THREE.MeshStandardMaterial({ color: 0xc0342a, roughness: 0.5, metalness: 0.2 }),
     );
-    pickle.position.set(0, 0.172, -0.045);
+    pickle.name = 'stickPickle';
+    pickle.position.set(0, 0.174, -0.024);
     pickle.rotation.x = Math.PI / 2;
     stick.add(pickle);
-    const bSH = new GeoBatch(matMetal);
-    bSH.box(0.042, 0.008, 0.022, 0, 0.202, 0.028, 0.5);
-    bSH.build(stick, 'stickTrimHat');
   }
+  // padded wrist rest running aft from the stick base
+  bPanel.box(0.090, 0.050, 0.420, 0.455, 0.560, -2.300);
+  bDark.box(0.086, 0.014, 0.400, 0.455, 0.588, -2.300);
 
-  const pedals = [];
-  for (const side of [-1, 1]) {
-    const pedal = new THREE.Group();
-    pedal.position.set(side * 0.16, 0.30, -2.97);
-    const bP = new GeoBatch(matMetal);
-    bP.box(0.115, 0.032, 0.20, 0, 0, 0, -0.5);
-    bP.box(0.10, 0.02, 0.09, 0, -0.03, 0.06);
-    bP.build(pedal, 'rudderPedal');
-    group.add(pedal);
-    pedals.push(pedal);
-  }
-
-  // ---- ACES II ejection seat (anchored to the pilot) ---------------------
-  const seat = new THREE.Group();
-  seat.position.set(0, 0.26, -2.38);
-  group.add(seat);
-  bSeat.box(0.48, 0.11, 0.56, 0, 0, 0.05);
-  bSeat.box(0.46, 0.86, 0.11, 0, 0.40, 0.24, 0.32);
-  bSeat.box(0.24, 0.22, 0.12, 0, 0.84, 0.38, 0.32);
-  for (const side of [-1, 1]) {
-    bSeat.box(0.06, 0.46, 0.15, side * 0.205, 0.30, 0.16, 0.30, 0, side * -0.05);
-  }
-  bSeat.box(0.40, 0.07, 0.36, 0, 0.095, 0.08);
-  bHarness.box(0.055, 0.55, 0.025, -0.13, 0.50, 0.16, 0.30);
-  bHarness.box(0.055, 0.55, 0.025, 0.13, 0.50, 0.16, 0.30);
-  bHarness.box(0.30, 0.045, 0.03, 0, 0.17, -0.06, 0.1);
-  bHarness.box(0.34, 0.06, 0.055, 0, 0.86, 0.29, 0.32);
-  // ejection handle (yellow loop)
+  // ---- rudder pedals --------------------------------------------------------
+  // both pedals ride one pivot group (they deflect together with yaw)
+  const pedals = new THREE.Group();
+  pedals.name = 'rudderPedals';
+  pedals.position.set(0, 0.300, -2.970);
+  group.add(pedals);
   {
-    const ejHandle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.055, 0.012, 6, 12, Math.PI),
-      new THREE.MeshStandardMaterial({ color: 0xd8c24a, roughness: 0.6 }),
-    );
-    ejHandle.rotation.x = Math.PI / 2;
-    ejHandle.position.set(0, 0.16, -0.35);
-    seat.add(ejHandle);
-    const ejBase = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.10, 0.03), matBlack);
-    ejBase.position.set(0, 0.19, 0.02);
-    seat.add(ejBase);
+    const bP = new GeoBatch(matMetal);
+    for (const side of [-1, 1]) {
+      const x = side * 0.160;
+      bP.box(0.115, 0.032, 0.200, x, 0, 0, -0.5);
+      bP.box(0.100, 0.020, 0.090, x, -0.030, 0.060);
+    }
+    bP.build(pedals, 'pedalFaces');
   }
+  bMetal.cyl(0.014, 0.014, 0.34, 8, 0, 0.255, -2.870, 0, 0, Math.PI / 2);
+
+  // ---- ACES II ejection seat (30° recline, anchored to the pilot) ----------
+  const seat = new THREE.Group();
+  seat.name = 'ejectionSeat';
+  seat.position.set(0, 0.280, -2.360);
+  group.add(seat);
+  bSeat.box(0.480, 0.110, 0.560, 0, 0, 0);
+  bSeat.box(0.460, 0.860, 0.110, 0, 0.360, 0.175, 0.524);
+  bSeat.box(0.240, 0.220, 0.120, 0, 0.700, 0.350, 0.524);
+  for (const side of [-1, 1]) {
+    bSeat.box(0.060, 0.460, 0.150, side * 0.205, 0.260, 0.105, 0.524, 0, side * -0.05);
+  }
+  bSeat.box(0.400, 0.070, 0.360, 0, 0.095, 0.030);
+  // cushions
+  bSeat.box(0.420, 0.045, 0.400, 0, 0.070, 0.010);
+  bSeat.box(0.400, 0.620, 0.045, 0, 0.360, 0.230, 0.524);
+  // harness risers over the shoulders
+  bHarness.box(0.055, 0.550, 0.025, -0.130, 0.440, 0.115, 0.524);
+  bHarness.box(0.055, 0.550, 0.025, 0.130, 0.440, 0.115, 0.524);
+  bHarness.box(0.300, 0.045, 0.030, 0, 0.170, -0.100, 0.1);
+  bHarness.box(0.340, 0.060, 0.055, 0, 0.760, 0.290, 0.524);
+  // drogue-chute container on top of the headbox (no canopy breakers)
+  bSeat.box(0.200, 0.090, 0.180, 0, 0.800, 0.425, 0.524);
   bSeat.build(seat, 'seatShell');
   bHarness.build(seat, 'seatHarness');
+  // yellow/black ejection handle loop between the knees
+  {
+    const ejHandle = new THREE.Mesh(
+      new THREE.TorusGeometry(0.055, 0.012, 6, 14, Math.PI),
+      new THREE.MeshStandardMaterial({ color: 0xd8c24a, roughness: 0.6 }),
+    );
+    ejHandle.name = 'ejectionHandle';
+    ejHandle.rotation.x = Math.PI / 2;
+    ejHandle.position.set(0, 0.020, -0.280);
+    seat.add(ejHandle);
+    bDark.box(0.200, 0.100, 0.030, 0, 0.470, -2.340);
+    // yellow/black striping on the loop
+    const stripe = new GeoBatch(matStripe);
+    stripe.add(new THREE.PlaneGeometry(0.030, 0.012), 0, 0.024, -0.245, -Math.PI / 2, 0, 0);
+    stripe.build(seat, 'ejectionHandleStripes');
+  }
 
-  // ---- first-person pilot legs, kneeboard, forearms ----------------------
+  // ---- first-person pilot legs, kneeboard, forearms, gloves ----------------
   const firstPersonBody = new THREE.Group();
   firstPersonBody.name = 'firstPersonBody';
   firstPersonBody.visible = false;
@@ -1451,48 +2157,45 @@ export function createCockpit() {
 
   const bLegs = new GeoBatch(matSuit);
   for (const side of [-1, 1]) {
-    const x = side * 0.16;
-    // thigh (hip -> knee), slightly splayed
-    bLegs.box(0.155, 0.135, 0.42, x, 0.452, -2.45, -0.16, side * -0.03, 0);
+    const x = side * 0.160;
+    // thigh (hip -> knee, knee below the console forward edge)
+    bLegs.box(0.155, 0.135, 0.400, x, 0.430, -2.560, -0.16, side * -0.03, 0);
     // knee + shin down to the rudder pedals
-    bLegs.box(0.145, 0.145, 0.16, x, 0.42, -2.66, -0.3);
-    bLegs.box(0.13, 0.24, 0.15, x, 0.31, -2.76, -0.18);
-    bLegs.box(0.14, 0.09, 0.24, x, 0.255, -2.90, -0.05);
+    bLegs.box(0.145, 0.145, 0.160, x, 0.395, -2.700, -0.3);
+    bLegs.box(0.130, 0.220, 0.150, x, 0.330, -2.800, -0.18);
+    bLegs.box(0.140, 0.090, 0.230, x, 0.285, -2.930, -0.05);
     // G-suit compression bladders + straps
-    bLegs.box(0.165, 0.055, 0.10, x, 0.405, -2.58, -0.2);
-    bLegs.box(0.035, 0.14, 0.30, x + side * 0.085, 0.46, -2.45, -0.16);
-    bLegs.box(0.16, 0.02, 0.045, x, 0.522, -2.36, -0.16);
-    bLegs.box(0.16, 0.02, 0.045, x, 0.512, -2.58, -0.16);
+    bLegs.box(0.165, 0.055, 0.100, x, 0.385, -2.620, -0.2);
+    bLegs.box(0.035, 0.140, 0.300, x + side * 0.085, 0.440, -2.560, -0.16);
+    bLegs.box(0.160, 0.020, 0.045, x, 0.500, -2.450, -0.16);
+    bLegs.box(0.160, 0.020, 0.045, x, 0.490, -2.660, -0.16);
   }
   bLegs.build(firstPersonBody, 'pilotLegs');
 
   const bKB = new GeoBatch(matBlack);
-  bKB.box(0.115, 0.012, 0.155, -0.165, 0.523, -2.42, -0.16, 0, -0.06);
+  bKB.box(0.115, 0.012, 0.155, -0.165, 0.500, -2.520, -0.16, 0, -0.06);
   bKB.build(firstPersonBody, 'kneeboard');
 
   // left forearm reaches the TQS throttle; right forearm reaches the stick
+  // (both arms share one merged mesh)
   const Y_UP = new THREE.Vector3(0, 1, 0);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.335, 0.415, -2.30);
   {
-    const geo = new THREE.CylinderGeometry(0.042, 0.052, 0.60, 8);
-    const m = new THREE.Mesh(geo, matSuit);
-    m.position.set(0, 0.30, 0);
-    leftArm.add(m);
-    leftArm.quaternion.setFromUnitVectors(Y_UP, new THREE.Vector3(-0.105, 0.263, -0.562).normalize());
+    const bArms = new GeoBatch(matSuit);
+    const arms = [
+      [new THREE.Vector3(-0.300, 0.560, -2.330), new THREE.Vector3(-0.440, 0.640, -2.690), 0.048],
+      [new THREE.Vector3(0.300, 0.560, -2.330), new THREE.Vector3(0.440, 0.700, -2.655), 0.046],
+    ];
+    for (const [from, to, radius] of arms) {
+      const dir = new THREE.Vector3().subVectors(to, from);
+      const len = dir.length();
+      const g = new THREE.CylinderGeometry(radius * 0.82, radius, len, 8);
+      const q = new THREE.Quaternion().setFromUnitVectors(Y_UP, dir.clone().normalize());
+      const mid = from.clone().addScaledVector(dir, 0.5);
+      g.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
+      bArms.parts.push(g);
+    }
+    bArms.build(firstPersonBody, 'pilotArms');
   }
-  firstPersonBody.add(leftArm);
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.335, 0.415, -2.30);
-  {
-    const geo = new THREE.CylinderGeometry(0.042, 0.052, 0.50, 8);
-    const m = new THREE.Mesh(geo, matSuit);
-    m.position.set(0, 0.25, 0);
-    rightArm.add(m);
-    rightArm.quaternion.setFromUnitVectors(Y_UP, new THREE.Vector3(0.105, 0.31, -0.38).normalize());
-  }
-  firstPersonBody.add(rightArm);
 
   // Nomex gloved hands: children of the control groups so they ride the
   // throttle and the force-sensing stick exactly.
@@ -1509,14 +2212,14 @@ export function createCockpit() {
     glove.rotation.y = yaw;
     return glove;
   }
-  const leftGlove = makeGlove(0.0, 0.118, -0.012, 0.15);
+  const leftGlove = makeGlove(0.0, 0.112, -0.012, 0.15);
   throttle.add(leftGlove);
-  const rightGlove = makeGlove(0.0, 0.165, 0.008, -0.1);
+  const rightGlove = makeGlove(0.0, 0.170, 0.008, -0.1);
   stick.add(rightGlove);
   leftGlove.visible = false;
   rightGlove.visible = false;
 
-  // ---- canopy rain overlay ---------------------------------------------
+  // ---- canopy rain overlay ------------------------------------------------
   const rainTex = canvasTex(256, 256, drawRainStreaks);
   const rainMat = new THREE.MeshBasicMaterial({
     map: rainTex ? rainTex.tex : null, transparent: true, opacity: 0,
@@ -1535,7 +2238,7 @@ export function createCockpit() {
   canopyRain.renderOrder = 4;
   group.add(canopyRain);
 
-  // ---- interior flood lights --------------------------------------------
+  // ---- interior flood lights ---------------------------------------------
   const light = new THREE.PointLight(0xcfffe0, 2.2, 5.0, 2);
   light.position.set(0, 1.02, -2.55);
   group.add(light);
@@ -1573,6 +2276,7 @@ export function createCockpit() {
   bAnod.build(group, 'cockpitAnodised');
   bBlack.build(group, 'cockpitBlack');
   bWhite.build(group, 'gearHandleGrip');
+  bLabels.build(group, 'consoleSubPanels');
 
   // ---- shadow flags: opaque, lit geometry casts and receives -------------
   group.traverse((o) => {
@@ -1605,12 +2309,17 @@ export function createCockpit() {
   function update(dt, flight, env) {
     acc += dt;
     const f = flight || {};
-    // animate throttle / stick / pedals every frame
-    throttle.rotation.x = -0.45 + (f.throttle || 0) * 0.55;
+    const thr = f.throttle ?? 0.5;
+    const yaw = f.controls?.yaw || 0;
+
+    // animate throttle / stick / pedals / gear handle every frame
+    throttle.rotation.x = 0.55 - thr * 0.60;
     stick.rotation.x = (f.controls?.pitch || 0) * 0.18;
     stick.rotation.z = -(f.controls?.roll || 0) * 0.14;
-    pedals[0].rotation.y = (f.controls?.yaw || 0) * 0.12;
-    pedals[1].rotation.y = (f.controls?.yaw || 0) * 0.12;
+    pedals.rotation.x = yaw * 0.06;
+    pedals.position.z = -2.970 + yaw * 0.015;
+    // lever throws forward/down to extend, up to retract
+    gearHandle.rotation.x = 0.45 * (1 - clamp01(f.gearPos ?? 0));
 
     // ---- live pilot feedback (per frame, never throttled) -----------------
     const e = env || {};
@@ -1696,10 +2405,10 @@ export function createCockpit() {
     }
 
     screenAcc += dt;
-    // The MFDs and standby gauges (655 KB per redraw, plus a mip chain) are
-    // unreadable through the canopy in external views: only redraw them in the
-    // cockpit, and force one redraw on the frame the view switches back so
-    // the screens are never stale. Lamps/stick above stay per-frame.
+    // The MFDs, ADI/HSI and standby gauges are unreadable through the canopy in
+    // external views: only redraw them in the cockpit, and force one redraw on
+    // the frame the view switches back so the screens are never stale.
+    // Lamps/stick above stay per-frame.
     const cockpitView = !!e.cockpitView;
     const enteredCockpit = cockpitView && !cockpit._wasCockpitView;
     cockpit._wasCockpitView = cockpitView;
@@ -1711,33 +2420,37 @@ export function createCockpit() {
     screenAcc = 0;
     if (!env || !flight) return;
 
-    tmpTelemetry.roll = flight.rollDeg;
-    tmpTelemetry.pitch = flight.pitchDeg;
-    tmpTelemetry.kts = flight.speed * 1.94384;
-    tmpTelemetry.altFt = (flight.position.y) * 3.28084;
-    tmpTelemetry.g = flight.gForce;
-    tmpTelemetry.aoa = flight.aoa;
-    tmpTelemetry.vs = flight.verticalSpeed * 196.85;
-    tmpTelemetry.gear = flight.gearPos > 0.5;
-    tmpTelemetry.stall = flight.stall;
-    tmpTelemetry.heading = flight.heading;
+    tmpTelemetry.roll = flight.rollDeg ?? 0;
+    tmpTelemetry.pitch = flight.pitchDeg ?? 0;
+    tmpTelemetry.kts = (flight.speed ?? 0) * 1.94384;
+    tmpTelemetry.altFt = (flight.position?.y ?? 0) * 3.28084;
+    tmpTelemetry.g = flight.gForce ?? 1;
+    tmpTelemetry.aoa = flight.aoa ?? 0;
+    tmpTelemetry.vs = (flight.verticalSpeed ?? 0) * 196.85;
+    tmpTelemetry.gear = (flight.gearPos ?? 0) > 0.5;
+    tmpTelemetry.stall = !!flight.stall;
+    tmpTelemetry.heading = flight.heading ?? 0;
     tmpTelemetry.airport = env.airport ? env.airport : null;
     tmpTelemetry.windDir = env.windDir != null ? env.windDir : ((Math.atan2(-env.windX, env.windZ) * 180) / Math.PI + 360) % 360;
     tmpTelemetry.windKts = env.windKts != null ? env.windKts : Math.hypot(env.windX, env.windZ) * 1.94384;
 
     repaint(mfdL, (ctx) => drawADI(ctx, 256, 256, tmpTelemetry));
     repaint(mfdR, (ctx) => drawHSI(ctx, 256, 256, tmpTelemetry));
-    repaint(ehsiTex, (ctx) => drawEHSI(ctx, 192, 256, tmpTelemetry));
+    repaint(adiTex, (ctx) => drawADI(ctx, 128, 128, tmpTelemetry));
+    repaint(hsiTex, (ctx) => drawHSI(ctx, 128, 128, tmpTelemetry));
+    repaint(aoaTex, (ctx) => drawAoaTape(ctx, 90, 166, (flight.aoa || 0) * 57.2958));
 
-    const thr = flight.throttle ?? 0.5;
+    const thrPct = flight.throttle ?? 0.5;
+    const kts = tmpTelemetry.kts;
+    const altFt = tmpTelemetry.altFt;
+    const vs = tmpTelemetry.vs;
+    // index order matches GAUGE_LAYOUT
     const gaugeVals = [
-      tmpTelemetry.kts, tmpTelemetry.altFt, tmpTelemetry.vs,
-      thr * 100, 420 + thr * 520, thr * 100, thr * 9000,
+      kts, altFt, vs,
+      thrPct * 100, 420 + thrPct * 520, thrPct * 100, thrPct * 9000,
+      35 + thrPct * 25, 2900 + thrPct * 100,
     ];
-    for (let i = 0; i < gauges.length; i++) {
-      const g = gauges[i];
-      repaint(g.tex, (ctx) => drawMiniGauge(ctx, 64, 64, g.label, gaugeVals[i], g.max, g.unit));
-    }
+    repaint(gaugeTex, (ctx) => drawGaugeAtlas(ctx, 192, 192, gaugeVals));
   }
 
   // Returned as one object so update() can remember the previous view mode

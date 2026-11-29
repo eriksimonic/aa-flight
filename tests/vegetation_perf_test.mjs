@@ -21,8 +21,11 @@
 //      the camera, and rotating in place never triggers a rebuild.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { VegetationSystem, VEG_NEAR_R, MAX_CELL_CACHE } from '../src/world/vegetation.js';
+import { VegetationSystem, VEG_NEAR_R, MAX_CELL_CACHE, ROAD_SHOULDER_MARGIN, WATER_BANK_MARGIN, SEA_MAX_TREE_Y } from '../src/world/vegetation.js';
 import { QUALITY } from '../src/config.js';
 
 const failures = [];
@@ -500,6 +503,349 @@ sys.dispose();
   checkEqual(nearLost, 0, 'every tree within the near protection zone must survive a 180° turn');
 
   los.dispose();
+}
+
+// ---------------------------- 11. All-Water-in-Terrain tree exclusion
+//
+// The baked Vipava extract is installed with `setWaterData()`, which must keep
+// every tree out of every lake bed (Vogrscek) and river channel, including the
+// 6 m shoreline margin, without disturbing the deterministic 18,000 baseline.
+{
+  const here = dirname(fileURLToPath(import.meta.url));
+  const raw = JSON.parse(readFileSync(
+    join(here, '..', 'public', 'media', 'vipava_water.json'), 'utf8'));
+
+  const insideRing = (x, z, pts) => {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i][0];
+      const zi = pts[i][1];
+      const xj = pts[j][0];
+      const zj = pts[j][1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  };
+
+  const ringDistance = (x, z, pts) => {
+    let best = Infinity;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const ax = pts[j][0];
+      const az = pts[j][1];
+      const bx = pts[i][0];
+      const bz = pts[i][1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const l2 = dx * dx + dz * dz;
+      const t = l2 > 1e-9 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+      best = Math.min(best, Math.hypot(x - (ax + t * dx), z - (az + t * dz)));
+    }
+    return best;
+  };
+
+  // Locate Vogrscek: the OSM ring whose centroid is nearest (-11645, -2041).
+  let lake = null;
+  let lakeCX = 0;
+  let lakeCZ = 0;
+  let lakeDist = Infinity;
+  for (const ring of raw.lakes) {
+    if (!Array.isArray(ring) || ring.length < 3) continue;
+    let sx = 0;
+    let sz = 0;
+    for (const p of ring) { sx += p[0]; sz += p[1]; }
+    const cx = sx / ring.length;
+    const cz = sz / ring.length;
+    const d = Math.hypot(cx + 11645, cz + 2041);
+    if (d < lakeDist) { lakeDist = d; lake = ring; lakeCX = cx; lakeCZ = cz; }
+  }
+  check(!!lake && lakeDist < 100, `Vogrscek polygon found (dist ${lakeDist.toFixed(1)} m)`);
+
+  const watermark = { rivers: raw.rivers, lakes: raw.lakes };
+  const lakeCam = () => ({ position: new THREE.Vector3(lakeCX, 500, lakeCZ) });
+  const _wm = new THREE.Matrix4();
+  const _wv = new THREE.Vector3();
+
+  /** Count emitted crowns (near + far, both species) passing `predicate`. */
+  function countCrowns(system, predicate) {
+    let n = 0;
+    for (const name of CROWN_POOLS) {
+      const mesh = system[name];
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, _wm);
+        _wv.setFromMatrixPosition(_wm);
+        if (predicate(_wv.x, _wv.z)) n++;
+      }
+    }
+    return n;
+  }
+
+  // Baseline without the mask: trees really do grow on the Vogrscek bed, which
+  // proves the exclusion check below is not vacuous.
+  const dryLake = new VegetationSystem(null, QUALITY.high);
+  dryLake.rebuild(lakeCam());
+  const baselineInLake = countCrowns(dryLake, (x, z) => insideRing(x, z, lake));
+  check(baselineInLake > 0,
+    `baseline must plant trees on the Vogrscek bed (${baselineInLake})`);
+  dryLake.dispose();
+
+  // With the mask installed: zero crowns inside the lake, zero within 6 m of
+  // the shoreline, and the deterministic walk still spends the whole budget.
+  const wetLake = new VegetationSystem(null, QUALITY.high);
+  wetLake.setWaterData(watermark);
+  check(wetLake.isWater(lakeCX, lakeCZ), 'isWater() reports the Vogrscek centre as water');
+  check(!wetLake.isWater(123456, -98765), 'isWater() stays false far outside the extract');
+  check(wetLake._waterStats.lakes === raw.lakes.length,
+    `every lake polygon is indexed (${wetLake._waterStats.lakes}/${raw.lakes.length})`);
+  check(wetLake._waterStats.riverSegments > 0, 'river segments are indexed');
+
+  wetLake.rebuild(lakeCam());
+  const inLake = countCrowns(wetLake, (x, z) => insideRing(x, z, lake));
+  checkEqual(inLake, 0, `no tree may spawn inside the Vogrscek lake bed (${inLake})`);
+  const nearShore = countCrowns(
+    wetLake, (x, z) => ringDistance(x, z, lake) <= 6);
+  checkEqual(nearShore, 0, `no tree may spawn within 6 m of the Vogrscek shoreline (${nearShore})`);
+  const wetTotal = wetLake.leavesNear.count + wetLake.leavesFar.count
+    + wetLake.conifersNear.count + wetLake.conifersFar.count;
+  checkEqual(wetTotal, 18000, 'water exclusion keeps the 18,000 tree budget');
+  check(wetLake._cellCache.size > 0, 'water-aware cells are cached');
+
+  // Determinism: same camera, same mask => bit-identical replay from cache.
+  const wetSnap = snapshotInstances(wetLake);
+  wetLake.rebuild(lakeCam());
+  checkEqual(wetLake._heightSamples, 0, 'water-aware rebuild replays from the cache');
+  const wetDiff = firstDifference(wetSnap, snapshotInstances(wetLake));
+  check(wetDiff === '', `water-aware replay must be bit-identical (${wetDiff})`);
+
+  // Clearing the mask restores the dry walk exactly.
+  wetLake.setWaterData(null);
+  checkEqual(wetLake.isWater(lakeCX, lakeCZ), false, 'setWaterData(null) clears the mask');
+  wetLake.rebuild(lakeCam());
+  checkEqual(
+    countCrowns(wetLake, (x, z) => insideRing(x, z, lake)),
+    baselineInLake,
+    'clearing the mask restores the baseline lake-bed forest',
+  );
+  wetLake.dispose();
+
+  // River channels: a synthetic 20 m wide reach through the forested flats at
+  // (30000, 0) must remove every crown inside halfWidth + 6 m.
+  const riverCam = () => ({ position: new THREE.Vector3(30000, 300, 0) });
+  const inRiverBand = (x, z) => Math.abs(x - 30000) <= 16 && Math.abs(z) <= 3000;
+
+  const dryRiver = new VegetationSystem(null, QUALITY.high);
+  dryRiver.rebuild(riverCam());
+  const baselineInChannel = countCrowns(dryRiver, inRiverBand);
+  check(baselineInChannel > 0,
+    `baseline must plant trees in the river channel (${baselineInChannel})`);
+  dryRiver.dispose();
+
+  const wetRiver = new VegetationSystem(null, QUALITY.high);
+  wetRiver.setWaterData({
+    rivers: [{ w: 20, pts: [[30000, -3000], [30000, 3000]] }],
+    lakes: [],
+  });
+  check(wetRiver.isWater(30000, 0) && wetRiver.isWater(30010, 1200),
+    'river centreline and half-width are water');
+  check(!wetRiver.isWater(30017, 1200), 'outside halfWidth + 6 m is dry land');
+  wetRiver.rebuild(riverCam());
+  checkEqual(countCrowns(wetRiver, inRiverBand), 0,
+    'no tree may spawn in a river channel (halfWidth + 6 m)');
+  const riverTotal = wetRiver.leavesNear.count + wetRiver.leavesFar.count
+    + wetRiver.conifersNear.count + wetRiver.conifersFar.count;
+  checkEqual(riverTotal, 18000, 'river exclusion keeps the 18,000 tree budget');
+  wetRiver.dispose();
+
+  // Empty / malformed payloads are tolerated by the headless mask builder.
+  const empty = new VegetationSystem(null, QUALITY.high);
+  empty.setWaterData({});
+  check(!empty.isWater(0, 0), 'empty water payload leaves a dry mask');
+  empty.setWaterData({ lakes: [null, [[0, 0]], [[0, 0], [1, 1], [NaN, 2]]], rivers: [{}] });
+  check(!empty.isWater(0, 0), 'malformed water payload is ignored safely');
+  empty.dispose();
+}
+
+// ----------------- 12. strict 3D road / river / sea exclusion zones
+//
+// No 3D tree may stand on a road, in a river/lake, or in the sea:
+//   * vector OSM roads -- halfWidth + 4.5 m from the centreline (+ crown radius);
+//   * baked road SDF    -- same rule, sampled from the packed raster;
+//   * baked river SDF   -- bank margin 5 m outside the waterline;
+//   * sea               -- y <= 1.5 m or an active baked sea-mask texel.
+// Every masked walk must still spend the exact 18,000-tree budget.
+{
+  const cam = () => ({ position: new THREE.Vector3(30000, 300, 0) });
+  const _xm = new THREE.Matrix4();
+  const _xv = new THREE.Vector3();
+
+  /** Count emitted crowns (near + far, both species) passing `predicate`. */
+  function crowns(system, predicate) {
+    let n = 0;
+    for (const name of CROWN_POOLS) {
+      const mesh = system[name];
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, _xm);
+        _xv.setFromMatrixPosition(_xm);
+        if (predicate(_xv.x, _xv.z)) n++;
+      }
+    }
+    return n;
+  }
+
+  const total = (system) => system.leavesNear.count + system.leavesFar.count
+    + system.conifersNear.count + system.conifersFar.count;
+
+  /**
+   * Build a packed r=,a= SDF raster over the given world box. `mode` mirrors
+   * the bake: 'unsigned' = clamp(d / sdfRangeM) (legacy roads, 0 == centreline),
+   * 'signedEdge' / 'signed' = clamp((d + sdfRangeM) / (2 * sdfRangeM))
+   * (roads: 0.5 == asphalt edge, rivers: 0.5 == bank).
+   */
+  function sdfRaster({ xMin, xMax, zMin, zMax, sdfRangeM, widthMaxM, res, mode = 'signed', sdfAt, widthAt }) {
+    const data = new Uint8Array(res * res * 2);
+    for (let j = 0; j < res; j++) {
+      const z = zMin + ((j + 0.5) / res) * (zMax - zMin);
+      for (let i = 0; i < res; i++) {
+        const x = xMin + ((i + 0.5) / res) * (xMax - xMin);
+        const k = (j * res + i) * 2;
+        const s = sdfAt(x, z);
+        const r = Math.round((mode === 'unsigned'
+          ? s / sdfRangeM
+          : (s + sdfRangeM) / (2 * sdfRangeM)) * 255);
+        const a = Math.round((widthAt(x, z) / widthMaxM) * 255);
+        data[k] = r < 0 ? 0 : (r > 255 ? 255 : r);
+        data[k + 1] = a < 0 ? 0 : (a > 255 ? 255 : a);
+      }
+    }
+    return {
+      width: res, height: res, xMin, xMax, zMin, zMax,
+      sdfRangeM, widthMaxM,
+      sdfMode: mode === 'unsigned' ? 'unsigned'
+        : (mode === 'signedEdge' ? 'signedEdge' : 'signedCrossTrack'),
+      stride: 2, rOff: 0, aOff: 1, data,
+    };
+  }
+
+  checkEqual(SEA_MAX_TREE_Y, 1.5, 'sea tree datum must be 1.5 m');
+  checkEqual(ROAD_SHOULDER_MARGIN, 4.5, 'road shoulder margin must be 4.5 m');
+  check(WATER_BANK_MARGIN >= 5.0, 'water bank margin must be at least 5.0 m');
+
+  // Baseline: the forested flats at (30000, 300, 0) really do plant trees on
+  // the corridor each exclusion case carves out, so none of the zeros below
+  // can be vacuous.
+  const dry = new VegetationSystem(null, QUALITY.high);
+  dry.rebuild(cam());
+  const baselineRoadBand = crowns(dry, (x, z) => Math.abs(x - 30000) <= 10.5 && Math.abs(z) <= 2400);
+  const baselineBankBand = crowns(dry, (x, z) => Math.abs(x - 30000) <= 13 && Math.abs(z) <= 2400);
+  const baselineSeaBox = crowns(dry, (x, z) => x >= 30090 && x <= 30420 && Math.abs(z) <= 400);
+  check(baselineRoadBand > 0, `baseline must plant trees on the road corridor (${baselineRoadBand})`);
+  check(baselineBankBand > 0, `baseline must plant trees on the river bank band (${baselineBankBand})`);
+  check(baselineSeaBox > 0, `baseline must plant trees in the sea-mask box (${baselineSeaBox})`);
+  dry.dispose();
+
+  // -- 12a. vector OSM road centrelines ------------------------------------
+  {
+    const s = new VegetationSystem(null, QUALITY.high);
+    s.setRoadData({ roads: [{ w: 12, pts: [[30000, -3000], [30000, 3000]] }] });
+    check(!!s._roadStats && s._roadStats.segments > 0, 'road vector extract is indexed');
+    check(s.isRoad(30000, 0), 'isRoad() reports the carriageway centreline');
+    check(s.isRoad(30010, 900), 'isRoad() covers halfWidth + 4.5 m of shoulder');
+    check(!s.isRoad(30017, 900), 'isRoad() is false beyond the shoulder');
+    s.rebuild(cam());
+    checkEqual(crowns(s, (x, z) => Math.abs(x - 30000) <= 10.5 && Math.abs(z) <= 2400), 0,
+      'no tree may spawn within halfWidth + 4.5 m of a road centreline');
+    checkEqual(total(s), 18000, 'vector road exclusion keeps the 18,000 tree budget');
+    const snap = snapshotInstances(s);
+    s.rebuild(cam());
+    checkEqual(s._heightSamples, 0, 'road-excluded rebuild replays from the cache');
+    const diff = firstDifference(snap, snapshotInstances(s));
+    check(diff === '', `road-excluded replay must be bit-identical (${diff})`);
+    // Clearing the extract restores the baseline forest.
+    s.setRoadData(null);
+    check(!s.isRoad(30000, 0), 'setRoadData(null) clears the road mask');
+    s.dispose();
+  }
+
+  // -- 12b. baked road SDF (vipava_roads_sdf_hd.png packing) ----------------
+  // The bake stores the SIGNED distance to the asphalt edge (0.5 == edge), so
+  // the synthetic field is |x - 30000| - halfW (halfW = 5 m of a 10 m way).
+  {
+    const s = new VegetationSystem(null, QUALITY.high);
+    const raster = sdfRaster({
+      xMin: 29500, xMax: 30500, zMin: -500, zMax: 500,
+      sdfRangeM: 60, widthMaxM: 32, res: 256, mode: 'signedEdge',
+      sdfAt: (x) => Math.abs(x - 30000) - 5,
+      widthAt: () => 10,
+    });
+    s.setBakedMasks({ roads: [raster] });
+    check(s.isRoad(30000, 0), 'baked road SDF reports the centreline');
+    check(s.isRoad(30009, 0), 'baked road SDF reports the 4.5 m shoulder');
+    check(!s.isRoad(30010, 0), 'baked road SDF stops at the asphalt edge + 4.5 m');
+    check(!s.isRoad(30017, 0), 'baked road SDF is clear beyond the shoulder');
+    check(!s.isRoad(31000, 0), 'baked road SDF is inert outside its box');
+    s.rebuild(cam());
+    checkEqual(crowns(s, (x, z) => Math.abs(x - 30000) <= 9.5 && Math.abs(z) <= 490), 0,
+      'no tree may spawn on a baked road SDF carriageway');
+    checkEqual(total(s), 18000, 'baked road exclusion keeps the 18,000 tree budget');
+    s.dispose();
+  }
+
+  // -- 12c. baked river/lake SDF (vipava_rivers_sdf_hd.png packing) ---------
+  {
+    const s = new VegetationSystem(null, QUALITY.high);
+    const raster = sdfRaster({
+      xMin: 29500, xMax: 30500, zMin: -500, zMax: 500,
+      sdfRangeM: 120, widthMaxM: 80, res: 256,
+      sdfAt: (x) => Math.abs(x - 30000) - 8, // 16 m channel, negative in water
+      widthAt: () => 16,
+    });
+    s.setBakedMasks({ rivers: [raster] });
+    check(s.isRiver(30000, 0), 'baked river SDF reports the channel');
+    check(s.isRiver(30012, 0), 'baked river SDF honours the 5 m bank margin');
+    check(!s.isRiver(30015, 0), 'baked river SDF is dry beyond the bank margin');
+    s.rebuild(cam());
+    checkEqual(crowns(s, (x, z) => Math.abs(x - 30000) <= 13 && Math.abs(z) <= 490), 0,
+      'no tree may spawn in a baked river channel or its bank margin');
+    checkEqual(total(s), 18000, 'river SDF exclusion keeps the 18,000 tree budget');
+    s.dispose();
+  }
+
+  // -- 12d. sea mask --------------------------------------------------------
+  {
+    const s = new VegetationSystem(null, QUALITY.high);
+    const res = 64;
+    const data = new Uint8Array(res * res);
+    for (let j = 0; j < res; j++) {
+      for (let i = 0; i < res; i++) {
+        const x = 29500 + ((i + 0.5) / res) * 1000;
+        data[j * res + i] = x >= 30080 ? 255 : 0;
+      }
+    }
+    s.setBakedMasks({
+      sea: {
+        width: res, height: res, xMin: 29500, xMax: 30500, zMin: -500, zMax: 500,
+        stride: 1, rOff: 0, aOff: 0, data,
+      },
+    });
+    check(s.isSea(30300, 0), 'sea mask reports open water');
+    check(!s.isSea(30000, 0), 'sea mask stays dry on land');
+    s.rebuild(cam());
+    checkEqual(crowns(s, (x, z) => x >= 30090 && x <= 30420 && Math.abs(z) <= 400), 0,
+      'no tree may spawn under an active sea-mask texel');
+    checkEqual(total(s), 18000, 'sea-mask exclusion keeps the 18,000 tree budget');
+    s.dispose();
+  }
+
+  // Malformed rasters / road payloads are tolerated by the headless builders.
+  const empty = new VegetationSystem(null, QUALITY.high);
+  empty.setRoadData({});
+  empty.setRoadData({ roads: [null, { pts: [[0, 0]] }, { pts: [[0, 0], [NaN, 2]] }] });
+  empty.setBakedMasks({ roads: [null, { width: 0 }], rivers: 'nope', sea: {} });
+  check(!empty.isRoad(0, 0), 'malformed road payload leaves a dry road mask');
+  check(!empty.isRiver(0, 0), 'malformed SDF payload leaves a dry river mask');
+  check(!empty.isSea(0, 0), 'malformed sea payload leaves a dry sea mask');
+  empty.dispose();
 }
 
 // ------------------------------------------------------------------ result

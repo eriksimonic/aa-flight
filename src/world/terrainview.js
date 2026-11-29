@@ -68,7 +68,7 @@ const TERRAIN_DETAILS = {
     strataPeriod: 9.5,
     strataContrast: 0.75,
     rockColors: [0xb6ae9c, 0x8f887b, 0x6c665c, 0x9d9484],
-    fieldColors: [0x7f9450, 0xa58d60, 0xb8c57c, 0x5c783d],
+    fieldColors: [0x7f9450, 0xa58d60, 0xaeb96f, 0x5c783d],
   },
   desert: {
     detailAlbedo: 0.68,
@@ -91,7 +91,8 @@ const TERRAIN_DETAILS = {
     strataContrast: 0.72,
     rockColors: [0xd8d2c1, 0xb6afa0, 0x867f73, 0xc3bbb0],
     // sunlit vineyards, warm soil, golden meadow, Mediterranean olive groves
-    fieldColors: [0x758554, 0xaa9a7c, 0x9fa678, 0x5c6e46],
+    // (deepened from pale straw: cleared parcels must stay rich olive/earth)
+    fieldColors: [0x758554, 0x9c8a68, 0x8f9a68, 0x5c6e46],
   },
 };
 
@@ -140,6 +141,56 @@ uniform sampler2D uEditColorTex;
 uniform vec4 uEditBounds;   // xMin, zMin, 1/spanX, 1/spanZ
 uniform float uEditEnabled;
 varying vec3 vTerrWorld;
+
+// Single-surface water: the EMODnet Adriatic bathymetry map and the two baked
+// river SDF tiers. All three are linear (NoColorSpace) RGBA data textures.
+uniform sampler2D uSeaMap;
+uniform sampler2D uRiverSdfHd;
+uniform sampler2D uRiverSdfReg;
+uniform vec4 uSeaBounds;      // xMin, zMin, 1/spanX, 1/spanZ
+uniform vec4 uRiverHdBounds;
+uniform vec4 uRiverRegBounds;
+uniform float uHasSeaMap;
+uniform float uHasRiverMap;
+uniform float uTime;          // animated waves / foam / river flow (seconds)
+
+// Baked roads + city/night maps (scripts/bake_road_sdf.py). All of them are
+// linear (NoColorSpace) RGBA data textures:
+//   roads:  R SIGNED distance to the asphalt EDGE / uRoadSdfRangeM, biased so
+//           0.5 == the edge, < 0.5 inside the carriageway, > 0.5 outside --
+//           the same convention as the river SDF, so one decode
+//           (r - 0.5) * 2 * range gives metres and the boundary is a single
+//           value the shader can put a screen-space derivative on. GB unit
+//           tangent, A width / uRoadMaxWidthM. The field is the unsigned
+//           centreline distance minus the (constant per way) half width, so it
+//           never flips sign across a bend: bilinear filtering cannot weld two
+//           sides of a curve together. A is texel-floored by the bake so a
+//           sub-texel residential street still carries its true geometry.
+//   city:   R building-height bump (/30 m), G urban/roof mask, B night lights
+//           (dual-scale: 1-2 m bright core + 5..12 % ambient halo), A road mask.
+// Bounds share the water convention: vec4( xMin, zMin, 1/spanX, 1/spanZ ).
+uniform sampler2D uRoadSdfHd;
+uniform sampler2D uRoadSdfReg;
+uniform sampler2D uCityNight;
+uniform sampler2D uCityNightHd;
+uniform vec4 uRoadHdBounds;
+uniform vec4 uRoadRegBounds;
+uniform vec4 uCityBounds;
+uniform vec4 uCityHdBounds;
+uniform vec4 uCityPx;         // reg pxX, reg pxZ, hd pxX, hd pxZ (metres/texel)
+uniform float uHasRoadMap;
+uniform float uHasCityNight;
+uniform float uHasCityHd;
+uniform float uRoadSdfRangeM; // metres encoded across the R channel (60)
+uniform float uRoadMaxWidthM; // A-channel denominator, metres of asphalt (32)
+
+// Baked OSM land-use map (scripts/bake_landuse.py). One linear RGBA data
+// texture chosen from the HD tier (falling back to the regional bake):
+//   R cultivation (0.25 meadow, 0.50 farmland, 0.75 orchard, 1.0 vineyard)
+//   G forest / wood, B bare rock / scree / cliff / quarry, A urban fabric.
+uniform sampler2D uLanduse;
+uniform vec4 uLanduseBounds;   // xMin, zMin, 1/spanX, 1/spanZ
+uniform float uHasLanduse;
 
 // Cheap stable hash (Dave Hoskins style); world coords up to ~5e4.
 float thHash( vec2 p ) {
@@ -255,17 +306,470 @@ vec4 thCrown( vec2 p, float seed ) {
   return vec4( h, grad.x, grad.y, bestSpecies );
 }
 
-// Horizontal sedimentary/Karst strata: crisp members, dark seams, warped so
-// the layers undulate instead of reading as a ruler.
-float thStrata( float y, float warp, float period, float contrast ) {
-  float t = ( y + warp ) / period;
-  float s1 = abs( fract( t ) * 2.0 - 1.0 );
-  float s2 = abs( fract( t * 0.271 + 0.37 ) * 2.0 - 1.0 );
-  float band = smoothstep( 0.28, 0.62, s1 );
-  float member = smoothstep( 0.35, 0.65, s2 );
-  float seam = 1.0 - smoothstep( 0.0, 0.09, s1 );
-  return clamp( ( band * 0.72 + member * 0.28 ) * ( 1.0 - seam * 0.28 * contrast ) + 0.12, 0.0, 1.0 );
+// One rotated, drifting 2D wave layer: the exact construction WaterSurface
+// uses, rebuilding the zero-stripe Adriatic surface directly on the terrain so
+// there is no second water plane to overlap. Returns the noise value plus the
+// world-space height gradient (metres per metre of ground).
+vec3 twLayer( vec2 p, vec2 cs, float freq, float seed, vec2 drift, float t ) {
+  vec2 pw = p - drift * t;
+  vec2 q = vec2( cs.x * pw.x - cs.y * pw.y, cs.y * pw.x + cs.x * pw.y ) * freq;
+  vec3 v = thNoise( q, seed );
+  return vec3( v.x, vec2( cs.x * v.y + cs.y * v.z, -cs.y * v.y + cs.x * v.z ) * freq );
 }
+
+// Screen-space Nyquist rolloff: dissolve an octave just before it aliases.
+float twNyquist( float L, float px ) {
+  return 1.0 - smoothstep( L * 0.10, L * 0.45, px );
+}
+
+// One ridged-rock octave. 1 - |2n-1| folds the value noise into sharp ridge
+// crests separated by wide saddles, which is exactly how fractured limestone
+// reads: crisp crag rims falling away into broken ground. thNoise carries the
+// analytic slope through the fold (d/dp of |2n-1| is +-2*dn/dp), so the normal
+// pass never has to finite-difference a cliff pixel.
+//   p     sample point in metres
+//   freq  cycles per metre across the face
+//   fY    extra vertical compression: ledges are wider than they are tall
+// returns ( ridge 0..1, dH/du, dH/dy ) as unitless value + m/m slope.
+vec3 twRidgeOct( vec2 p, float seed, float freq, float fY ) {
+  vec3 n = thNoise( p * vec2( freq, freq * fY ), seed );
+  float r = 1.0 - abs( 2.0 * n.x - 1.0 );
+  float dr = ( 2.0 * n.x > 1.0 ) ? -2.0 : 2.0;
+  return vec3( r, dr * n.y * freq, dr * n.z * freq * fY );
+}
+
+// One triplanar projection of the fractured Karst limestone stack that makes
+// Nanos, the Kras escarpment and the Julian Alps walls read as organic crags
+// instead of vertically smeared satellite ortho.
+//   u  horizontal contour coordinate (m) running ACROSS the cliff face
+//   y  world elevation (m): every octave frequency is metres of true vertical
+//      rise, so a near-vertical wall keeps metre-true relief - never stretched
+//   px metres per pixel on the face (max of the XZ and Y pixel footprints)
+// stk = ( bedding ledges 0..1, fracture darkness 0..1, grain 0..1 )
+// grd = ( dH/du, dH/dy ) relief slope of the stack, in m/m
+//
+// There is deliberately NO periodic sin() anywhere in here: a fixed-wavelength
+// sin() set on a contour coordinate draws a diamond / chain-link fence across
+// Nanos. Every scale is domain-warped ridged fBM instead, so the rock has no
+// lattice, no repetition and no straight line - just interlocking fractures.
+// Derivative-free (no fwidth/dFdx/dFdy), so the caller may gate it on a plain
+// mask comparison; every octave is Nyquist-limited through twNyquist().
+void twKarstCliff( float u, float y, float px, out vec3 stk, out vec2 grd ) {
+  // 1) Domain warp shared by every octave: two incommensurate noise fields
+  // (26 m + 9 m of wander on ~140 m and ~45 m support) sweep the sample point
+  // sideways, so ridges, ledges and blocks bend around each other instead of
+  // marching. The fine octaves take only ~55% of the warp so their grain stays
+  // crisp rather than smearing into the same soft flow.
+  vec3 wrA = thNoise( vec2( u * 0.0071, y * 0.0107 ), 613.0 );
+  vec3 wrB = thNoise( vec2( u * 0.021 + 3.7, y * 0.031 ), 617.0 );
+  vec2 warp = vec2( wrA.x - 0.5, wrA.y - 0.5 ) * 26.0
+            + vec2( wrB.x - 0.5, wrB.y - 0.5 ) * 9.0;
+  vec2 pCoarse = vec2( u, y ) + warp;
+  vec2 pFine   = vec2( u, y ) + warp * 0.55;
+
+  // 2) Nyquist budget, one per rock scale: ~35 m macro crags, ~12 m limestone
+  // ledges compressed vertically (u 0.04 / y 0.14 -> 25 m wide, 7 m tall beds),
+  // ~4 m fractured blocks and ~1.2 m stone grain. Each octave fades to its
+  // neutral mean as it approaches the pixel footprint, never to a shimmer.
+  float fMacro = twNyquist( 35.0, px );
+  float fLedge = twNyquist( 8.0, px );
+  float fBlock = twNyquist( 4.0, px );
+  float fGrain = twNyquist( 1.2, px );
+
+  vec3 rc = vec3( 0.5, 0.0, 0.0 );
+  vec3 rl = vec3( 0.5, 0.0, 0.0 );
+  vec3 rb = vec3( 0.5, 0.0, 0.0 );
+  vec3 rg = vec3( 0.5, 0.0, 0.0 );
+  if ( fMacro > 0.004 ) rc = twRidgeOct( pCoarse, 641.0, 1.0 / 35.0, 1.0 );
+  if ( fLedge > 0.004 ) rl = twRidgeOct( pCoarse, 653.0, 0.04, 3.5 );
+  if ( fBlock > 0.004 ) rb = twRidgeOct( pFine, 661.0, 1.0 / 4.0, 1.25 );
+  if ( fGrain > 0.004 ) rg = twRidgeOct( pFine, 811.0, 1.0 / 1.2, 1.0 );
+
+  // 3) Ledges: the vertically compressed 12 m ridged octave stacks broad beds,
+  // the macro crags break them into buttresses. Faded toward the neutral 0.55
+  // mean so distance dissolves the bands into quiet mid limestone.
+  float ledgeVal = 0.58 * smoothstep( 0.34, 0.84, rl.x )
+                 + 0.42 * smoothstep( 0.22, 0.80, rc.x );
+  float bedF = mix( 0.55, ledgeVal, clamp( max( fLedge, fMacro ), 0.0, 1.0 ) );
+
+  // 4) Fracture darkness: the crests of ridged noise (where the underlying
+  // value crosses its median) are razor-thin curves, i.e. real joint lines.
+  // The narrow ramp keeps them sparse lines rather than a dark wash; three
+  // widths - major macro joints, bed-parallel partings, block joints - are
+  // unioned by product complement, so they cross and terminate organically.
+  float crackM = smoothstep( 0.86, 0.990, rc.x ) * fMacro;
+  float crackL = smoothstep( 0.88, 0.995, rl.x ) * fLedge;
+  float crackB = smoothstep( 0.84, 0.990, rb.x ) * fBlock;
+  float joint = 1.0 - ( 1.0 - crackM * 0.80 )
+                    * ( 1.0 - crackL * 0.45 )
+                    * ( 1.0 - crackB * 0.55 );
+
+  // 5) Fine stone grain / scree / lichen mottling on the crisp 1.2 m octave.
+  float grain = mix( 0.5, rg.x, fGrain );
+
+  // 6) Relief slope of the stack: macro crags carry the big form, ledges and
+  // blocks cut inward, grain roughs the surface. Sum of the octave amplitudes
+  // times their analytic folds, kept in m/m so the normal pass saturates it.
+  const float AMP_MACRO = 3.0;
+  const float AMP_LEDGE = 1.5;
+  const float AMP_BLOCK = 0.6;
+  const float AMP_GRAIN = 0.18;
+  grd = vec2(
+    AMP_MACRO * rc.y + AMP_LEDGE * rl.y + AMP_BLOCK * rb.y + AMP_GRAIN * rg.y,
+    AMP_MACRO * rc.z + AMP_LEDGE * rl.z + AMP_BLOCK * rb.z + AMP_GRAIN * rg.z
+  );
+  stk = vec3( clamp( bedF, 0.0, 1.0 ), clamp( joint, 0.0, 1.0 ), grain );
+}
+
+// Multi-octave limestone fracture + dipping bedding for the general rock /
+// scree mask (the planar ground pass, not the vertical triplanar cliff pass).
+// Every band lives on a TILTED bedding plane that is domain-warped by two
+// independent noise fields, so nothing here follows an elevation contour:
+// there are no horizontal contour rings, no periodic sin() lattice, just
+// interlocking angular crags, parted limestone members and dark joints.
+//   p   world XZ (m)
+//   y   world elevation (m)
+//   px  metres per pixel on the face (Nyquist budget)
+// returns ( member light 0..1, joint darkness 0..1, grain 0..1 )
+// grd = ( dH/dx, dH/dz ) of the crag relief in m/m.
+vec3 thRockFracture( vec2 p, float y, float px, float seed, out vec2 grd ) {
+  // Shared domain warp: 34 m + 11 m of lateral wander shears every octave so
+  // bed edges, buttresses and joints bend around each other.
+  vec3 wrA = thNoise( p * 0.019 + vec2( seed, y * 0.021 ), 941.0 + seed );
+  vec3 wrB = thNoise( p * 0.061 + vec2( 7.7, y * 0.054 ), 947.0 + seed );
+  vec2 warp = vec2( wrA.x - 0.5, wrA.y - 0.5 ) * 17.0
+            + vec2( wrB.x - 0.5, wrB.y - 0.5 ) * 5.5;
+  vec2 pw = p + warp;
+
+  // Bedding plane dipping ~11 deg toward -X: the contour coordinate follows the
+  // rock member, not the horizon, so a ridge flank shows tilted beds instead of
+  // topographic rings.
+  float bedC = y + 0.19 * pw.x - 0.10 * pw.y + ( wrA.x - 0.5 ) * 3.2;
+  vec3 bed = thNoise( vec2( bedC * 0.33, pw.x * 0.031 ), 953.0 + seed );
+  float member = 1.0 - abs( 2.0 * bed.x - 1.0 );          // ridged bedding
+  // Beds fade out over 40-90 m so no single seam runs the length of a slope.
+  float bedBreak = smoothstep( 0.18, 0.78, thNoise( p * 0.012, 967.0 + seed ).x );
+  member = mix( 0.62, member, bedBreak );
+
+  // Three angular fracture scales: ~19 m buttresses, ~5.5 m blocks, ~1.8 m
+  // stone facets. thNoise carries analytic slopes, so the folded ridges stay
+  // razor-sharp at any sun elevation without a normal finite-difference.
+  float fM = twNyquist( 19.0, px );
+  float fB = twNyquist( 5.5, px );
+  float fG = twNyquist( 1.8, px );
+  vec3 rc = vec3( 0.5, 0.0, 0.0 );
+  vec3 rb = vec3( 0.5, 0.0, 0.0 );
+  vec3 rg = vec3( 0.5, 0.0, 0.0 );
+  if ( fM > 0.004 ) rc = twRidgeOct( pw, 971.0 + seed, 1.0 / 19.0, 1.0 );
+  if ( fB > 0.004 ) rb = twRidgeOct( pw, 977.0 + seed, 1.0 / 5.5, 1.15 );
+  if ( fG > 0.004 ) rg = twRidgeOct( pw, 983.0 + seed, 1.0 / 1.8, 1.0 );
+
+  // Angular crests read as joint lines: sparse dark partings that cross and
+  // terminate organically instead of a uniform wash.
+  float joint = 1.0 - ( 1.0 - smoothstep( 0.84, 0.99, rc.x ) * fM * 0.72 )
+                    * ( 1.0 - smoothstep( 0.86, 0.99, rb.x ) * fB * 0.55 )
+                    * ( 1.0 - smoothstep( 0.88, 0.99, rg.x ) * fG * 0.30 );
+
+  // Member light: bedding bands plus fractured block faces and stone grain.
+  float light = clamp( 0.30
+                     + 0.42 * smoothstep( 0.22, 0.86, member )
+                     + 0.18 * smoothstep( 0.30, 0.88, rc.x ) * fM
+                     + 0.10 * ( rg.x - 0.5 ) * fG, 0.05, 1.0 );
+  float grain = mix( 0.5, rg.x * 0.55 + rb.x * 0.45, max( fG, fB ) );
+
+  grd = 2.6 * rc.yz * fM + 1.1 * rb.yz * fB + 0.34 * rg.yz * fG;
+  return vec3( light, clamp( joint, 0.0, 1.0 ), grain );
+}
+`;
+
+// Single-surface water pass. Injected at the very end of the albedo chunk so
+// the sea and the baked river SDFs override every land tint (ortho drape, field
+// patches, forest, shoreline stones). The terrain mesh itself is the water
+// surface: sea vertices are pinned exactly at SEA_LEVEL, so no overlapping
+// plane exists to Z-fight or tear along Grado or any other coastline.
+//
+// State is declared at main() scope so DETAIL_NORMAL can flatten the lighting
+// normal and DETAIL_SHEEN can add Fresnel/sun glitter to the same sheet.
+const DETAIL_WATER = /* glsl */`
+  vec2 swP = vTerrWorld.xz;
+  float swPx = max( max( fwidth( swP.x ), fwidth( swP.y ) ), 0.05 );
+  float swDayLum = mix( 0.14, 1.0, smoothstep( -0.08, 0.35, uTerrSunDir.y ) );
+  vec3 swView = normalize( cameraPosition - vTerrWorld );
+
+  // -- EMODnet sea: 100 km box, RGBA linear (depth, shoreDist, sediment, mask)
+  vec2 swSeaUvBox = ( swP - uSeaBounds.xy ) * uSeaBounds.zw;
+  // Subtle two-octave world-space warp of the lookup so the baked 97 m texels
+  // read as an organic, crisp coastline up close; fades out before it can
+  // shimmer from cruise altitude.
+  float swCoastW = 1.0 - smoothstep( 12.0, 70.0, swPx );
+  vec2 swCoastOff = vec2( 0.0 );
+  if ( swCoastW > 0.001 ) {
+    swCoastOff = vec2(
+      thNoise( swP * ( 1.0 / 110.0 ), 307.0 ).x - 0.5,
+      thNoise( swP * ( 1.0 / 110.0 ) + 7.3, 311.0 ).x - 0.5
+    ) * ( 0.0011 * swCoastW );
+  }
+  vec2 swSeaUv = swSeaUvBox + swCoastOff;
+  vec4 swSeaTex = texture2D( uSeaMap, clamp( swSeaUv, 0.0, 1.0 ) );
+  float swInSea = step( 0.0, swSeaUvBox.x ) * step( swSeaUvBox.x, 1.0 )
+                * step( 0.0, swSeaUvBox.y ) * step( swSeaUvBox.y, 1.0 );
+  float swSeaEdge = smoothstep( 0.0, 0.012, min(
+    min( swSeaUvBox.x, 1.0 - swSeaUvBox.x ),
+    min( swSeaUvBox.y, 1.0 - swSeaUvBox.y ) ) );
+
+  // Outside the map (or before it loads): a smooth height-field fallback so
+  // every theater still has one continuous single-surface sea.
+  float swDepth = 24.0;
+  float swShoreDist = 250.0;
+  float swSediment = 0.08;
+  float swSeaMask = 1.0 - smoothstep( -0.15, 0.25, vTerrWorld.y );
+  swSeaMask *= 1.0 - smoothstep( 0.05, 0.35, vTerrWorld.y );
+  if ( uHasSeaMap > 0.5 && swInSea > 0.5 ) {
+    swSeaMask = mix( swSeaMask, swSeaTex.a, swSeaEdge );
+    swDepth = mix( swDepth, swSeaTex.r * 35.0, swSeaEdge );
+    swShoreDist = mix( swShoreDist, swSeaTex.g * 250.0, swSeaEdge );
+    swSediment = mix( swSediment, swSeaTex.b, swSeaEdge );
+  }
+
+  float swSeaBlend = smoothstep( 0.18, 0.72, swSeaMask );
+  // Hard elevation gate: the EMODnet mask is baked over a 100 km box, so any
+  // land pixel that happens to fall inside it (or gets warped into it) must
+  // never read as sea. Above ~2.5 m the coast is over; peaks such as the
+  // Dolomites at 2000 m can not turn into moving water.
+  swSeaBlend *= ( 1.0 - smoothstep( 0.8, 2.5, vTerrWorld.y ) );
+
+  // -- Wet sand / damp coastal shingle on the dry side of the waterline -----
+  float swWetNear = max( smoothstep( 0.02, 0.22, swSeaMask ),
+                         1.0 - smoothstep( 0.30, 0.65, vTerrWorld.y ) );
+  float swWetSand = ( 1.0 - smoothstep( 0.55, 0.95, swSeaBlend ) )
+                  * ( 1.0 - smoothstep( 0.65, 1.20, vTerrWorld.y ) )
+                  * swWetNear;
+  swWetSand = clamp( swWetSand, 0.0, 1.0 );
+  terrAlb *= 1.0 - 0.28 * swWetSand;
+
+  // -- Adriatic body: 4-octave waves + EMODnet Beer-Lambert depth + foam ----
+  vec3 swWaveN = vec3( 0.0, 1.0, 0.0 );
+  vec3 swSeaCol = terrAlb;
+  float swSeaFoam = 0.0;
+  if ( swSeaBlend > 0.001 ) {
+    // The 8 octave fetches are only resolvable close in; beyond ~90 m/px every
+    // layer is Nyquist-faded anyway, so skip them and keep a flat normal there.
+    vec2 swTilt = vec2( 0.0 );
+    float swCrest = 0.5;
+    if ( swPx < 90.0 ) {
+      vec3 swL8a   = twLayer( swP, vec2( 0.80, 0.60 ),  1.0 / 8.0,   11.0, vec2( 0.30, -0.42 ),  uTime );
+      vec3 swL8b   = twLayer( swP, vec2( 0.28, -0.96),  1.0 / 8.7,   17.0, vec2( -0.36, -0.31 ), uTime );
+      vec3 swL22a  = twLayer( swP, vec2( -0.42, 0.91),  1.0 / 22.0,  23.0, vec2( -0.46, 0.33 ),  uTime );
+      vec3 swL22b  = twLayer( swP, vec2( 0.94, 0.34),   1.0 / 24.5,  29.0, vec2( 0.38, 0.52 ),   uTime );
+      vec3 swL65a  = twLayer( swP, vec2( 0.62, -0.78),  1.0 / 65.0,  37.0, vec2( 0.30, 0.44 ),   uTime );
+      vec3 swL65b  = twLayer( swP, vec2( -0.87, -0.49), 1.0 / 71.0,  43.0, vec2( -0.40, 0.36 ),  uTime );
+      vec3 swL180a = twLayer( swP, vec2( -0.19, 0.98),  1.0 / 180.0, 53.0, vec2( 0.42, -0.30 ),  uTime );
+      vec3 swL180b = twLayer( swP, vec2( 0.76, 0.65),   1.0 / 195.0, 59.0, vec2( -0.35, -0.46 ), uTime );
+
+      float swF8   = twNyquist( 8.0,   swPx );
+      float swF22  = twNyquist( 22.0,  swPx );
+      float swF65  = twNyquist( 65.0,  swPx );
+      float swF180 = twNyquist( 180.0, swPx );
+
+      swTilt = ( swL8a.yz   + swL8b.yz )   * ( 0.5 * 0.26 ) * swF8
+             + ( swL22a.yz  + swL22b.yz )  * ( 0.5 * 0.70 ) * swF22
+             + ( swL65a.yz  + swL65b.yz )  * ( 0.5 * 1.86 ) * swF65
+             + ( swL180a.yz + swL180b.yz ) * ( 0.5 * 4.02 ) * swF180;
+      swCrest = mix( 0.5, swL22a.x, swF22 ) * 0.42
+              + mix( 0.5, swL65a.x, swF65 ) * 0.33
+              + mix( 0.5, swL180a.x, swF180 ) * 0.25;
+    }
+    swTilt *= min( 1.0, 0.085 / max( length( swTilt ), 1e-5 ) );
+    swWaveN = normalize( vec3( -swTilt.x, 1.0, -swTilt.y ) );
+
+    // EMODnet depth absorption: coastal sediment absorbs red first (luminous
+    // Grado/Monfalcone emerald), clear Istria absorbs blue slowest (deep
+    // Adriatic sapphire).
+    float swSed = clamp( swSediment, 0.0, 1.0 );
+    vec3 swAbsorb = mix( vec3( 0.24, 0.09, 0.04 ), vec3( 0.14, 0.10, 0.16 ), swSed );
+    vec3 swTrans = exp( -swDepth * swAbsorb );
+    vec3 swShallowTint = mix( vec3( 0.10, 0.26, 0.23 ), vec3( 0.18, 0.30, 0.22 ),
+                              1.0 - smoothstep( 0.0, 2.5, swDepth ) );
+    vec3 swBody = vec3( 0.022, 0.075, 0.145 ) * ( 1.0 - swTrans.g * 0.55 )
+                + swShallowTint * swTrans * 1.15;
+    swBody *= swDayLum * ( 0.93 + 0.14 * swCrest );
+
+    // Schlick Fresnel sky reflection (muted like the Gulf of Trieste).
+    vec3 swRefl = reflect( -swView, swWaveN );
+    float swCosV = clamp( dot( swWaveN, swView ), 0.0, 1.0 );
+    float swFres = 0.02 + 0.98 * pow( 1.0 - swCosV, 5.0 );
+    float swSkyGrad = smoothstep( 0.0, 0.55, max( swRefl.y, 0.0 ) );
+    vec3 swSkyRefl = uTerrSkyColor * vec3( 0.92, 0.99, 1.02 );
+    float swSkyLum = dot( swSkyRefl, vec3( 0.2126, 0.7152, 0.0722 ) );
+    swSkyRefl = mix( vec3( swSkyLum ), swSkyRefl, 0.20 + 0.35 * swSkyGrad );
+    swSeaCol = mix( swBody, swSkyRefl * swDayLum, clamp( swFres * 0.78, 0.0, 0.68 ) );
+
+    // Animated beach foam: breaking wave lines rolling up the shore band plus
+    // fine lacy wash at the waterline, Nyquist-faded by pixel footprint.
+    float swFoamN = thNoise( swP * ( 1.0 / 26.0 ), 401.0 ).x * 0.60
+                  + thNoise( swP * ( 1.0 / 7.5 ), 409.0 ).x * 0.40;
+    float swFoamWave = sin( swShoreDist * 0.65 - uTime * 1.45 + swFoamN * 4.5 );
+    float swBreak = smoothstep( 0.25, 0.92, swFoamWave )
+                  * ( 1.0 - smoothstep( 5.0, 28.0, swShoreDist ) );
+    float swLace = ( 1.0 - smoothstep( 0.0, 4.5, swShoreDist ) )
+                 * smoothstep( 0.30, 0.72, thNoise( swP * ( 1.0 / 3.0 ), 419.0 ).x );
+    float swFoamFade = ( 1.0 - smoothstep( 1.2, 9.0, swPx ) )
+                     * smoothstep( 0.15, 0.45, swSeaBlend );
+    swSeaFoam = clamp( swBreak * 0.85 + swLace, 0.0, 1.0 ) * swFoamFade;
+    swSeaCol = mix( swSeaCol, vec3( 0.80, 0.85, 0.84 ) * swDayLum, swSeaFoam * 0.85 );
+  }
+
+  // -- Baked river / stream SDF (HD inset, smooth blend into the regional) --
+  vec2 swRivUvReg = ( swP - uRiverRegBounds.xy ) * uRiverRegBounds.zw;
+  vec2 swRivUvHd = ( swP - uRiverHdBounds.xy ) * uRiverHdBounds.zw;
+  float swInRivReg = step( 0.0, swRivUvReg.x ) * step( swRivUvReg.x, 1.0 )
+                   * step( 0.0, swRivUvReg.y ) * step( swRivUvReg.y, 1.0 );
+  vec4 swRivTex = vec4( 0.5, 0.5, 0.5, 0.0 );
+  float swRivGate = 0.0;
+  if ( uHasRiverMap > 0.5 && swInRivReg > 0.5 ) {
+    vec4 swRivReg = texture2D( uRiverSdfReg, clamp( swRivUvReg, 0.0, 1.0 ) );
+    vec4 swRivHd = texture2D( uRiverSdfHd, clamp( swRivUvHd, 0.0, 1.0 ) );
+    float swHdEdge = min( min( swRivUvHd.x, 1.0 - swRivUvHd.x ),
+                          min( swRivUvHd.y, 1.0 - swRivUvHd.y ) );
+    swRivTex = mix( swRivReg, swRivHd, smoothstep( 0.0, 0.045, swHdEdge ) );
+    float swRegEdge = min( min( swRivUvReg.x, 1.0 - swRivUvReg.x ),
+                           min( swRivUvReg.y, 1.0 - swRivUvReg.y ) );
+    swRivGate = smoothstep( 0.0, 0.02, swRegEdge );
+  }
+
+  // Decode: r 0.5 = bank, negative inside the channel; gb = flow direction;
+  // a = width / 80 m. The SDF is warped by +/-1.5 m of world noise so the
+  // banks meander organically instead of following the baked polygon.
+  float swSdf = ( swRivTex.r - 0.5 ) * 240.0;
+  vec2 swFlow = swRivTex.gb * 2.0 - 1.0;
+  float swFlowLen = length( swFlow );
+  swFlow = swFlowLen > 0.05 ? swFlow / swFlowLen : vec2( 0.0, 0.0 );
+  float swRiverWidth = swRivTex.a * 80.0;
+  float swWarpFade = 1.0 - smoothstep( 2.5, 22.0, swPx );
+  float swSdfWarp = 0.0;
+  if ( swWarpFade > 0.001 ) {
+    swSdfWarp = ( thNoise( swP * ( 1.0 / 36.0 ), 503.0 ).x - 0.5 ) * 2.0 * swWarpFade
+              + ( thNoise( swP * ( 1.0 / 12.0 ), 509.0 ).x - 0.5 ) * 1.0 * swWarpFade;
+  }
+  float swSdfW = swSdf + swSdfWarp;
+
+  float swWidthGate = smoothstep( 1.0, 2.0, swRiverWidth ) * swRivGate * ( 1.0 - swSeaBlend );
+  float swRiverMask = ( 1.0 - smoothstep( -1.5, 1.2, swSdfW ) ) * swWidthGate;
+  float swBank = smoothstep( 0.0, 0.55, swSdfW )
+               * ( 1.0 - smoothstep( 1.8, 6.5, swSdfW ) )
+               * swWidthGate;
+
+  // Still water vs. moving water. The baked SDF carries one flow vector per
+  // texel; lakes and reservoirs (Vogršček, the Vipava impoundments) bake the
+  // neutral (0.5, 0.5) which decodes to a zero-length current, while every real
+  // river arrives with a unit flow direction. swHasFlow therefore reads < 0.5
+  // for a calm mirror lake and >= 0.5 for a flowing channel.
+  float swHasFlow = smoothstep( 0.08, 0.30, swFlowLen * swRivGate );
+
+  vec3 swRiverN = vec3( 0.0, 1.0, 0.0 );
+  vec3 swRiverCol = terrAlb;
+
+  if ( swBank > 0.001 ) {
+    // Damp limestone shingle / river cobbles, blending into the terrain.
+    float swPeb = thNoise( swP * ( 1.0 / 2.6 ), 521.0 ).x * 0.60
+                + thNoise( swP * ( 1.0 / 9.0 ), 523.0 ).x * 0.40;
+    vec3 swGravel = mix( vec3( 0.16, 0.16, 0.145 ), vec3( 0.36, 0.35, 0.30 ), swPeb );
+    swGravel *= 0.82 + 0.30 * thNoise( swP * ( 1.0 / 1.7 ), 527.0 ).x;
+    terrAlb = mix( terrAlb, swGravel * swDayLum, swBank * 0.62 );
+  }
+
+  if ( swRiverMask > 0.001 ) {
+    // Two surface models blended by the baked flow, so a reservoir that feeds a
+    // spillway can never tear between still glass and flowing current.
+    float swLakeW = 1.0 - swHasFlow;
+    vec3 swLakeN = vec3( 0.0, 1.0, 0.0 );
+    vec3 swLakeCol = terrAlb;
+    vec3 swRunN = vec3( 0.0, 1.0, 0.0 );
+    vec3 swRunCol = terrAlb;
+
+    // -- L a k e s : calm, flatish mirror -----------------------------------
+    // Only gentle ISOTROPIC capillary wind ripple touches the sheet (~0.012 of
+    // normal tilt, no direction of travel, no stretch), so Vogršček reads as
+    // still water catching the sky - never a bumpy tree-top canopy.
+    if ( swLakeW > 0.001 ) {
+      vec2 swCapDrift = vec2( 0.31, -0.19 ) * uTime;
+      vec3 swCapA = thNoise( swP * ( 1.0 / 6.5 ) - swCapDrift * 0.10, 617.0 );
+      vec3 swCapB = thNoise( swP * ( 1.0 / 2.4 ) - swCapDrift * 0.22 + swCapA.x * 1.3, 619.0 );
+      vec2 swCapG = swCapA.yz * ( 0.55 / 6.5 ) + swCapB.yz * ( 0.45 / 2.4 );
+      swCapG *= min( 1.0, 0.012 / max( length( swCapG ), 1e-5 ) );
+      swLakeN = normalize( vec3( -swCapG.x, 1.0, -swCapG.y ) );
+
+      // Smooth emerald-teal body: bright shallow shelf at the bank, deeper
+      // green-blue in the basin. No current lines, no whitewater.
+      float swLakeDeep = smoothstep( 1.5, 18.0, -swSdfW );
+      vec3 swLakeBody = mix( vec3( 0.052, 0.165, 0.145 ),
+                             vec3( 0.018, 0.072, 0.085 ), swLakeDeep );
+      swLakeBody *= 0.94 + 0.12 * swCapA.x;
+      swLakeBody *= swDayLum;
+
+      // Crisp, strong Fresnel sky mirror: the whole point of a calm lake is the
+      // high-contrast sheet reflection at grazing view angles.
+      vec3 swLakeRefl = reflect( -swView, swLakeN );
+      float swLCosV = clamp( dot( swLakeN, swView ), 0.0, 1.0 );
+      float swLFres = 0.02 + 0.98 * pow( 1.0 - swLCosV, 5.0 );
+      vec3 swLSky = uTerrSkyColor * vec3( 0.93, 1.00, 1.01 );
+      float swLLum = dot( swLSky, vec3( 0.2126, 0.7152, 0.0722 ) );
+      swLSky = mix( vec3( swLLum ), swLSky,
+                    0.24 + 0.30 * smoothstep( 0.0, 0.60, max( swLakeRefl.y, 0.0 ) ) );
+      swLakeCol = mix( swLakeBody, swLSky * swDayLum, clamp( swLFres * 0.92, 0.0, 0.80 ) );
+    }
+
+    // -- R i v e r s : flowing, elongated downstream ------------------------
+    if ( swHasFlow > 0.001 ) {
+      // Flow-mapped ripples scroll downstream along the baked flow direction and
+      // are stretched ALONG it, so the surface reads as a current, not chop.
+      // The baked vector also carries the DEM grade as its length (0.25 on the
+      // flat valley floor .. 1.0 in a gorge), so a steep reach visibly races
+      // while a drifting valley reach barely creeps.
+      float swFlowSpeed = clamp( swFlowLen, 0.25, 1.0 );
+      vec2 swFlowScroll = swFlow * ( uTime * 2.2 * swFlowSpeed );
+      vec3 swRipA = thNoise( swP * ( 1.0 / 7.0 ) - swFlowScroll * 0.16, 601.0 );
+      vec3 swRipB = thNoise( swP * ( 1.0 / 2.3 ) - swFlowScroll * 0.34 + swRipA.x * 1.4, 607.0 );
+      vec2 swRipG = ( swRipA.yz + swRipB.yz * 0.6 ) * 0.16;
+      // Elongation: the component along the flow is halved, the cross-flow
+      // component kept, so every ripple streak lies downstream.
+      float swRipAlong = dot( swRipG, swFlow );
+      swRipG = swRipG - swFlow * swRipAlong * 0.5;
+      swRipG *= min( 1.0, 0.10 / max( length( swRipG ), 1e-5 ) );
+      swRunN = normalize( vec3( -swRipG.x, 1.0, -swRipG.y ) );
+
+      // Soča / Vipava emerald-teal: deeper blue-green in wide channels, brighter
+      // turquoise over shallow riffles.
+      float swWide = smoothstep( 8.0, 26.0, swRiverWidth );
+      vec3 swRiverBody = mix( vec3( 0.11, 0.30, 0.27 ), vec3( 0.028, 0.115, 0.105 ), swWide );
+      float swRiffleN = thNoise( swP * ( 1.0 / 4.5 ) - swFlowScroll * 0.5, 613.0 ).x;
+      swRiverBody *= 0.90 + 0.20 * swRipA.x;
+      float swRiffle = smoothstep( 0.60, 0.86, swRiffleN * 0.65 + swRipB.x * 0.55 )
+                     * ( 1.0 - smoothstep( 5.0, 18.0, swRiverWidth ) );
+      swRiverBody = mix( swRiverBody, vec3( 0.11, 0.30, 0.27 ) * 1.35, swRiffle * 0.55 );
+      swRiverBody *= swDayLum;
+
+      // Fresnel sky reflection, muted like the inland water system.
+      vec3 swRiverRefl = reflect( -swView, swRunN );
+      float swRCosV = clamp( dot( swRunN, swView ), 0.0, 1.0 );
+      float swRFres = 0.02 + 0.98 * pow( 1.0 - swRCosV, 5.0 );
+      vec3 swRSky = uTerrSkyColor * vec3( 0.90, 0.99, 0.96 );
+      float swRLum = dot( swRSky, vec3( 0.2126, 0.7152, 0.0722 ) );
+      swRSky = mix( vec3( swRLum ), swRSky, 0.30 );
+      swRunCol = mix( swRiverBody, swRSky * swDayLum, clamp( swRFres * 0.52, 0.0, 0.42 ) );
+      // Whitewater riffles breaking over shallow gravel ledges.
+      swRunCol = mix( swRunCol, vec3( 0.72, 0.79, 0.77 ) * swDayLum, swRiffle * 0.30 );
+    }
+
+    swRiverN = normalize( mix( swLakeN, swRunN, swHasFlow ) );
+    swRiverCol = mix( swLakeCol, swRunCol, swHasFlow );
+  }
+
+  terrAlb = mix( terrAlb, swSeaCol, swSeaBlend );
+  terrAlb = mix( terrAlb, swRiverCol, swRiverMask );
+
+  // Combined water weight for the lighting normal + specular passes.
+  float swWaterMask = clamp( swSeaBlend + swRiverMask, 0.0, 1.0 );
 `;
 
 // Albedo / micro-roughness pass, injected right after <color_fragment>.
@@ -327,13 +831,29 @@ const DETAIL_ALBEDO = /* glsl */`
   vec3 terrN = normalize( ( vec4( normalize( vNormal ), 0.0 ) * viewMatrix ).xyz );
   float terrSlope = length( terrN.xz ) / max( abs( terrN.y ), 0.08 );
 
+  // Baked OSM land-use lookup. Sampled once here (main scope) so the rock,
+  // cultivation and urban passes all share the same tap, and so the values are
+  // visible to DETAIL_NORMAL. luGate feathers the HD box border to zero.
+  // Declared before rockMask, which reads the B channel.
+  vec4 luTex = vec4( 0.0 );
+  float luGate = 0.0;
+  if ( uHasLanduse > 0.5 ) {
+    vec2 luUv = ( terrP - uLanduseBounds.xy ) * uLanduseBounds.zw;
+    float luIn = step( 0.0, luUv.x ) * step( luUv.x, 1.0 )
+               * step( 0.0, luUv.y ) * step( luUv.y, 1.0 );
+    luTex = texture2D( uLanduse, clamp( luUv, 0.0, 1.0 ) );
+    float luEdge = min( min( luUv.x, 1.0 - luUv.x ), min( luUv.y, 1.0 - luUv.y ) );
+    luGate = luIn * smoothstep( 0.0, 0.02, luEdge );
+  }
+
   // Rock and strata shading terms stay outside the albedo branch because
-  // DETAIL_NORMAL and DETAIL_SHEEN read them.
-  float rockMask = smoothstep( 0.38, 0.84, terrSlope ) * uTerrShape.z;
-  float strataFw = fwidth( vTerrWorld.y );
-  float strataAA = 1.0 - smoothstep( 0.35, 1.35,
-    strataFw / max( uTerrStrata.x, 1.0 ) );
-  float warp = ( d140 * 0.9 + d28 * 0.15 ) * uTerrStrata.x;
+  // DETAIL_NORMAL and DETAIL_SHEEN read them. Bare rock comes from the DEM
+  // slope AND from the OSM land-use B channel (bare_rock / scree / cliff /
+  // quarry), so mapped karst crags and quarries read as rock even where the
+  // baked normal is gentle.
+  float rockLu = luGate * smoothstep( 0.10, 0.45, luTex.b );
+  float rockMask = max( smoothstep( 0.38, 0.84, terrSlope ) * uTerrShape.z,
+                        rockLu * 0.92 );
 
   // Field parcel lattice, hoisted for the same reason: rowFade needs
   // fwidth( cf.x ), and no derivative may sit inside per-pixel control flow.
@@ -374,6 +894,12 @@ const DETAIL_ALBEDO = /* glsl */`
   // the skip decision: submerged pixels still need the procedural albedo.
   float submerge = 1.0 - smoothstep( -2.2, -0.10, vTerrWorld.y );
 
+  // Rock shading state, hoisted so DETAIL_NORMAL can rake sunlight across the
+  // fractured crags. twRockW is the finalized rock weight, twRockGrad the
+  // world-XZ relief slope of the fracture/bedding stack.
+  float twRockW = 0.0;
+  vec2 twRockGrad = vec2( 0.0 );
+
   vec3 terrAlb = diffuseColor.rgb;
 
   // Under a fully opaque satellite drape on dry ground the procedural albedo is
@@ -393,19 +919,33 @@ const DETAIL_ALBEDO = /* glsl */`
     vec3 warmTint = mix( vec3( 0.95, 0.98, 1.03 ), vec3( 1.05, 1.01, 0.94 ), warmth );
     terrAlb *= mix( vec3( 1.0 ), warmTint, 0.24 * detailA * ( 1.0 - snowMask ) );
 
-    // 2) Geological cliffs: crisp strata bands, scree, crevice darkening.
-    float band = thStrata( vTerrWorld.y, warp, uTerrStrata.x, uTerrStrata.y );
-    band = mix( 0.52, band, strataAA );
-    float scree = smoothstep( 0.42, 0.80, n28.x ) * smoothstep( 0.30, 0.60, terrSlope );
-    float crev = smoothstep( 0.03, 0.34, abs( d6 ) * 2.0 );
-    crev = mix( 1.0, crev, f6 );
+    // 2) Geological rock: multi-octave fracture + dipping bedding instead of
+    // elevation contour bands. Sharp angular limestone crags, dark joints,
+    // cool-grey to warm-limestone variation and scree aprons on gentle ground.
+    float scree = smoothstep( 0.42, 0.80, n28.x )
+                * smoothstep( 0.20, 0.55, terrSlope );
+    twRockW = clamp( rockMask * ( 1.0 - snowMask * 0.85 ), 0.0, 1.0 );
+    vec3 rockD = vec3( 0.55, 0.0, 0.5 );
+    vec2 rockG = vec2( 0.0 );
+    if ( twRockW > 0.003 ) {
+      rockD = thRockFracture( terrP, vTerrWorld.y, max( pxM, 0.05 ), 3.0, rockG );
+    }
+    float rockAA = 1.0 - smoothstep( 0.55, 2.4, pxM );
 
-    vec3 rockCol = mix( uTerrRockDark, uTerrRockLight, band * 0.72 + 0.14 );
-    rockCol = mix( rockCol, uTerrRockMid, 0.22 * ( 0.5 + d28 ) );
-    rockCol = mix( rockCol, uTerrScree, scree * 0.45 );
-    rockCol *= mix( 1.0, crev, 0.35 * ( 1.0 - snowMask ) );
-    rockCol *= 1.0 + d6 * 0.16 * f6 + d28 * 0.12 * f28;
-    terrAlb = mix( terrAlb, rockCol, rockMask * ( 1.0 - snowMask * 0.85 ) );
+    vec3 rockCol = mix( uTerrRockDark, uTerrRockLight, rockD.x );
+    rockCol = mix( rockCol, uTerrRockMid, 0.26 * ( 0.5 + d28 ) );
+    rockCol = mix( rockCol, uTerrScree, scree * 0.42 );
+    // Joint / fracture seams cut deep shadow, antialiased away at range.
+    rockCol *= mix( 1.0, 1.0 - rockD.y * 0.62, rockAA );
+    // Angular stone grain and cool/warm limestone mottling.
+    rockCol *= 1.0 + ( rockD.z - 0.5 ) * 0.26;
+    vec3 rockWarm = rockCol * vec3( 1.07, 1.00, 0.89 );
+    vec3 rockCool = rockCol * vec3( 0.93, 0.99, 1.09 );
+    rockCol = mix( rockCool, rockWarm,
+                   clamp( 0.5 + d140 * 1.5 + d28 * 0.6 + ( rockD.x - 0.5 ) * 0.7,
+                          0.0, 1.0 ) );
+    twRockGrad = rockG;
+    terrAlb = mix( terrAlb, rockCol, twRockW );
 
     // 3) Valley agricultural patchwork: rotated parcels on flat 20..320 m land.
     float fieldHeight = smoothstep( 20.0, 34.0, vTerrWorld.y )
@@ -421,7 +961,9 @@ const DETAIL_ALBEDO = /* glsl */`
     vec3 fieldCol = mix( uTerrFieldB, uTerrFieldC, smoothstep( 0.16, 0.30, ch ) );
     fieldCol = mix( fieldCol, uTerrFieldA, smoothstep( 0.46, 0.60, ch ) );
     fieldCol = mix( fieldCol, uTerrFieldD, smoothstep( 0.74, 0.86, ch ) );
-    fieldCol *= 0.86 + 0.30 * fract( ch * 7.31 );          // mown vs lush parcels
+    // Mown vs lush parcels: bounded below 1.0 so no cell can brighten the
+    // field palette into a sun-bleached white patch.
+    fieldCol *= 0.82 + 0.24 * fract( ch * 7.31 );
     fieldCol = mix( terrBase, fieldCol, 0.72 );            // stay in palette
 
     // Vineyard rows / plough furrows, faded before they alias.
@@ -429,7 +971,7 @@ const DETAIL_ALBEDO = /* glsl */`
     float rowFade = ( 1.0 - smoothstep( 0.7, 2.0, cfFw * 56.6 ) )
                   * ( 1.0 - smoothstep( 2400.0, 4200.0, terrDist ) );
     float rows = 0.5 + 0.5 * sin( cf.x * 56.6 + ch * 12.0 );
-    fieldCol *= mix( 1.0, mix( 0.78, 1.10, rows ), vine * rowFade );
+    fieldCol *= mix( 1.0, mix( 0.78, 1.03, rows ), vine * rowFade );
 
     // Field tracks / hedgerows between parcels.
     float edge = min( min( cf.x, 1.0 - cf.x ), min( cf.y, 1.0 - cf.y ) );
@@ -537,17 +1079,21 @@ const DETAIL_ALBEDO = /* glsl */`
                  * ( 1.0 - 0.45 * smoothstep( 0.55, 1.15, terrSlope ) );
     float stoneSpeck = clamp( 0.5 + d2 * 1.45 + d6 * 0.95 + ( n6.x - 0.5 ) * 0.60,
                               0.0, 1.0 );
-    float stoneGrit = smoothstep( 0.46, 0.74, stoneSpeck );          // crisp shingle
+    // Wide, soft shingle ramp: the old 0.46..0.74 window snapped whole 2 m
+    // texels between black and white. A broad ramp keeps every cobble in the
+    // warm grey-taupe family so the strip reads as wet Adriatic shingle.
+    float stoneGrit = smoothstep( 0.30, 0.84, stoneSpeck );
     float stonePatch = smoothstep( 0.32, 0.68, n6.x * 0.62 + n28.x * 0.38 );
-    vec3 stoneCol = mix( vec3( 0.14, 0.14, 0.13 ),                   // wet boulder
-                         vec3( 0.36, 0.34, 0.29 ),                   // pale karst
-                         smoothstep( 0.24, 0.80, stoneSpeck ) );
-    // Gritty gravel between the cobbles plus darkened troughs and crevices, so
-    // the stones read as real 3D rubble instead of a flat painted tint.
-    stoneCol = mix( stoneCol, vec3( 0.29, 0.27, 0.22 ), 0.34 * stoneGrit );
-    stoneCol *= 0.80 + 0.34 * ( 0.5 + d6 * 1.2 + d28 * 0.5 );
+    vec3 stoneCol = mix( vec3( 0.32, 0.31, 0.28 ),                   // damp crevice
+                         vec3( 0.58, 0.56, 0.50 ),                   // warm limestone
+                         smoothstep( 0.12, 0.92, stoneSpeck ) );
+    // Gritty gravel between the cobbles, at roughly half the old tonal swing,
+    // and crevice troughs only faintly darker, so the stones still read as 3D
+    // rubble without the harsh salt-and-pepper stipple.
+    stoneCol = mix( stoneCol, vec3( 0.50, 0.48, 0.42 ), 0.22 * stoneGrit );
+    stoneCol *= 0.92 + 0.16 * ( 0.5 + d6 * 1.2 + d28 * 0.5 );
     terrAlb = mix( terrAlb, stoneCol,
-                   stoneW * ( 0.26 + 0.46 * stonePatch + 0.18 * stoneGrit ) );
+                   stoneW * ( 0.22 + 0.34 * stonePatch + 0.10 * stoneGrit ) );
 
     // Broken pale surf wash / pebble specks straddling -0.26 .. +0.18 m so the
     // depth intersection is dissolved into irregular wash rather than a stroke.
@@ -555,8 +1101,8 @@ const DETAIL_ALBEDO = /* glsl */`
                    * ( 1.0 - smoothstep( 0.06, 0.18, shoreH ) );
     float surfBreak = smoothstep( 0.18, 0.70,
                                  n2.x * 0.30 + n6.x * 0.45 + n28.x * 0.25 );
-    terrAlb = mix( terrAlb, vec3( 0.36, 0.37, 0.34 ),
-                   surfBand * surfBreak * shoreFade * 0.50 );
+    terrAlb = mix( terrAlb, vec3( 0.46, 0.46, 0.42 ),
+                   surfBand * surfBreak * shoreFade * 0.38 );
 
     // Damp sand -> dry pale shingle, only on gentle shores: the steep Duino
     // limestone cliffs keep their rock while Grado's flats get real beach.
@@ -566,9 +1112,9 @@ const DETAIL_ALBEDO = /* glsl */`
                     * ( 1.0 - smoothstep( 0.62, 1.15, shoreH ) )
                     * ( 1.0 - smoothstep( 0.35, 0.85, terrSlope ) )
                     * ( 1.0 - smoothstep( 22000.0, 38000.0, terrDist ) );
-    vec3 beachCol = mix( vec3( 0.22, 0.20, 0.15 ), vec3( 0.34, 0.31, 0.23 ),
+    vec3 beachCol = mix( vec3( 0.36, 0.34, 0.28 ), vec3( 0.58, 0.56, 0.50 ),
                          smoothstep( 0.25, 1.55, shoreH ) );
-    terrAlb = mix( terrAlb, beachCol, beachMask * 0.28 );
+    terrAlb = mix( terrAlb, beachCol, beachMask * 0.32 );
   }
 
   // 3d) Forest canopy mask. Hoisted OUT of every if block because DETAIL_NORMAL
@@ -739,6 +1285,598 @@ const DETAIL_ALBEDO = /* glsl */`
     }
   }
 
+  // Single-surface sea + baked SDF rivers override every land tint here.
+${DETAIL_WATER}
+
+  // 3h) Baked OSM road network: asphalt surface, gravel verge and painted
+  // markings. The bake (scripts/bake_road_sdf.py) stores the SIGNED distance to
+  // the asphalt EDGE in R (0.5 == edge, < 0.5 on the carriageway, > 0.5 on the
+  // shoulder), the unit tangent in GB and the carriageway width / 32 m in A.
+  // This is the river SDF convention, and it keeps the previous field's one
+  // crucial property: it is the unsigned centreline distance minus a constant
+  // per way, so it is continuous and monotone everywhere -- no sign flip across
+  // a bend or junction for bilinear filtering to weld together. On top of that,
+  // one boundary value (0.5) means the edge can be antialiased with its own
+  // screen-space derivative, which is what makes a 10 km-distant carriageway a
+  // smooth ribbon instead of a dotted chain of texel beads.
+  // Declared at main() scope because DETAIL_NORMAL flattens every land
+  // micro-bump over asphalt and the open-land splat below must invert its own
+  // mask on the carriageway.
+  float roadMask = 0.0;
+  float roadDistM = 60.0;     // metres from the road centreline
+  float roadEdgeM = 60.0;     // metres from the asphalt edge (< 0 on asphalt)
+  float roadWidthM = 0.0;
+  vec2 roadDirXZ = vec2( 0.0, 1.0 );
+  {
+    // Baked roads never paint over the Adriatic or a baked river sheet.
+    float rwDry = ( 1.0 - smoothstep( 0.004, 0.05, swSeaBlend ) )
+                * ( 1.0 - smoothstep( 0.004, 0.05, swRiverMask ) );
+    if ( uHasRoadMap > 0.5 && rwDry > 0.01 ) {
+      vec2 rwP = vTerrWorld.xz;
+      vec2 rwUvReg = ( rwP - uRoadRegBounds.xy ) * uRoadRegBounds.zw;
+      float rwInReg = step( 0.0, rwUvReg.x ) * step( rwUvReg.x, 1.0 )
+                    * step( 0.0, rwUvReg.y ) * step( rwUvReg.y, 1.0 );
+      if ( rwInReg > 0.5 ) {
+        vec4 rwTex = texture2D( uRoadSdfReg, clamp( rwUvReg, 0.0, 1.0 ) );
+        // HD inset (~20 m texels) hands over to the ~98 m regional bake across a
+        // 0.02 uv band, so the seam never shows as a doubled road edge.
+        vec2 rwUvHd = ( rwP - uRoadHdBounds.xy ) * uRoadHdBounds.zw;
+        float rwHdEdge = min( min( rwUvHd.x, 1.0 - rwUvHd.x ),
+                              min( rwUvHd.y, 1.0 - rwUvHd.y ) );
+        if ( rwHdEdge > -0.02 ) {
+          vec4 rwHdTex = texture2D( uRoadSdfHd, clamp( rwUvHd, 0.0, 1.0 ) );
+          rwTex = mix( rwTex, rwHdTex, smoothstep( 0.0, 0.02, rwHdEdge ) );
+        }
+        // Fade the whole feature out on the regional box border so the 100 km
+        // bake never ends in a hard raster-edge line.
+        float rwRegEdge = min( min( rwUvReg.x, 1.0 - rwUvReg.x ),
+                               min( rwUvReg.y, 1.0 - rwUvReg.y ) );
+        float rwGate = smoothstep( 0.0, 0.012, rwRegEdge ) * rwDry;
+        // R is the signed distance to the asphalt edge (0.5 == edge, negative
+        // inside the asphalt). A is the full carriageway width /
+        // uRoadMaxWidthM.
+        roadEdgeM = ( rwTex.r - 0.5 ) * 2.0 * uRoadSdfRangeM;
+        vec2 rwDirRaw = ( rwTex.gb - 0.5 ) * 2.0;
+        float rwDirLen = length( rwDirRaw );
+        roadDirXZ = rwDirLen > 0.05 ? rwDirRaw / rwDirLen : vec2( 0.0, 1.0 );
+        roadWidthM = rwTex.a * uRoadMaxWidthM * rwGate;
+        float rwHalfW = roadWidthM * 0.5;
+        // Metres from the centreline, for the dashes and lane bands: 0 on the
+        // centreline, rwHalfW at the edge. Uses the ungated width so the
+        // coordinate does not slide while the feature fades out.
+        roadDistM = max( 0.0, roadEdgeM + rwTex.a * uRoadMaxWidthM * 0.5 );
+
+        // Screen-space derivative of the edge field. Taken here, before the
+        // per-pixel gates below, so the neighbouring lanes of the quad agree on
+        // it. The field's true slope is ~1 m/m, so the result is ~one pixel
+        // footprint; the clamp only rejects a mixed-lane quad (a sea shore or
+        // the regional border) whose skipped lanes would otherwise report a
+        // huge slope and widen the edge into a band.
+        float rwFw = clamp( fwidth( roadEdgeM ), 0.0,
+                            2.0 * max( pxM, 0.05 ) + 0.75 );
+
+        // Only genuine carriageways (wider than a footpath) and only near the
+        // asphalt: the SDF runs 60 m out from every centreline.
+        if ( roadWidthM > 1.5 && roadEdgeM < 6.0 ) {
+          float rwWidthGate = smoothstep( 1.5, 2.6, roadWidthM );
+          // -- Screen-space anti-aliasing + sub-pixel coverage fade.
+          // aa is the smoothstep half-width around the edge (a floor of 0.25 m
+          // keeps a close-up edge from going cotton-soft). cov fades the ribbon
+          // out once the carriageway is thinner than a pixel: the bilinear
+          // field then only ever samples a fraction of the asphalt and the road
+          // would otherwise break up into dotted beads at 10+ km.
+          float fw = rwFw;
+          float aa = max( fw * 0.85, clamp( pxM * 0.25, 0.25, 0.90 ) );
+          float cov = clamp( rwHalfW / max( fw * 0.75, 0.001 ), 0.18, 1.0 );
+
+          // -- Gravel / dusty verge, 0..2.5 m outside the asphalt edge.
+          float rwShoulder = smoothstep( 0.0, 0.35, roadEdgeM )
+                           * ( 1.0 - smoothstep( 1.9, 2.75, roadEdgeM ) )
+                           * rwWidthGate;
+          if ( rwShoulder > 0.001 ) {
+            float rwPebFade = twNyquist( 5.0, pxM );
+            float rwPeb = 0.5;
+            if ( rwPebFade > 0.004 ) {
+              rwPeb = thNoise( rwP * ( 1.0 / 1.4 ), 731.0 ).x * 0.6
+                    + thNoise( rwP * ( 1.0 / 5.0 ), 733.0 ).x * 0.4;
+              rwPeb = mix( 0.5, rwPeb, rwPebFade );
+            }
+            vec3 rwGravel = mix( vec3( 0.30, 0.28, 0.24 ),
+                                 vec3( 0.50, 0.47, 0.40 ), rwPeb );
+            terrAlb = mix( terrAlb, rwGravel, rwShoulder * 0.55 );
+          }
+
+          // -- Weathered charcoal asphalt with Nyquist-filtered aggregate.
+          // A texel with no baked width is land: the mask is hard-gated on A so
+          // an un-baked stretch can never grow a phantom ribbon.
+          roadMask = ( rwTex.a > 0.02 )
+                   ? ( 1.0 - smoothstep( -aa, aa, roadEdgeM ) ) * cov * rwWidthGate
+                   : 0.0;
+          if ( roadMask > 0.001 ) {
+            float rwAggFade = twNyquist( 0.45, pxM );
+            float rwAgg = 0.0;
+            if ( rwAggFade > 0.004 ) {
+              rwAgg = ( thNoise( rwP * ( 1.0 / 0.45 ), 743.0 ).x - 0.5 ) * rwAggFade;
+            }
+            // Deep weathered charcoal-asphalt: a dark linear base (never the
+            // old light grey), mottled by the shared 28 m octave for resurfacing
+            // patches and dust film, then flecked by the sub-metre aggregate.
+            vec3 rwAsphalt = vec3( 0.030, 0.031, 0.034 );
+            rwAsphalt *= 0.88 + 0.24 * n28.x;
+            rwAsphalt *= 1.0 + rwAgg * 0.70;
+            // Subtle darker polished wheel tracks either side of the crown.
+            float rwTrackLat = abs( roadDistM - roadWidthM * 0.245 );
+            float rwTrack = 1.0 - smoothstep( 0.30, 0.80, rwTrackLat );
+            rwAsphalt *= 1.0 - rwTrack * 0.16;
+            // Dry, slightly lighter crown between the tracks.
+            rwAsphalt *= 1.0 + 0.05 * ( 1.0 - smoothstep( 0.0, max( roadWidthM * 0.10, 0.4 ), roadDistM ) );
+            // Crumbly, darker asphalt edge just inside the shoulder line.
+            float rwEdgeDark = 1.0 - smoothstep( 0.0, 0.55, abs( roadDistM - ( rwHalfW - 0.26 ) ) );
+            rwAsphalt *= 1.0 - rwEdgeDark * 0.22;
+            terrAlb = mix( terrAlb, rwAsphalt, roadMask );
+
+            // -- Dashed white centreline + thin painted edge lines. Only for
+            // real lanes (>= 7 m) and only while a pixel still resolves them
+            // (Nyquist-visible < 1.8 m/px), so markings never shimmer at range.
+            float rwMarkFade = ( 1.0 - smoothstep( 0.9, 1.8, pxM ) )
+                             * smoothstep( 6.2, 7.2, roadWidthM )
+                             * roadMask;
+            if ( rwMarkFade > 0.002 ) {
+              // Dashes advance along the baked tangent: 9 m period, ~55% paint.
+              float rwAlong = dot( rwP, roadDirXZ );
+              float rwDash = step( fract( rwAlong * ( 1.0 / 9.0 ) ), 0.55 );
+              // Dead-straight centre of the road: the edge field is minus halfW
+              // there by construction, so roadDistM clamps to exactly 0 and the
+              // dashes sit on the interpolation straight line, not on a wobble.
+              float rwCentreLine = ( 1.0 - smoothstep( 0.12, 0.35, roadDistM ) ) * rwDash;
+              // Perfectly parallel white edge stripes, 0.45 m inside each
+              // asphalt edge (roadDistM == halfW at the edge).
+              float rwEdgeLine = 1.0 - smoothstep( 0.12, 0.22, abs( roadDistM - ( rwHalfW - 0.45 ) ) );
+              float rwPaint = clamp( rwCentreLine * 0.85 + rwEdgeLine * 0.70, 0.0, 1.0 );
+              // Worn paint fades where the aggregate has already dissolved.
+              rwPaint *= 1.0 - smoothstep( 0.35, 0.9, rwAggFade );
+              terrAlb = mix( terrAlb, vec3( 0.82, 0.81, 0.76 ), rwPaint * rwMarkFade * 0.85 );
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 3h-bis) Strict foliage / land-texture gate. The tree-crown fur, leaf
+  // flecks, canopy velvet and every open-land texture key off forestMask,
+  // which was derived from the pre-water albedo. Reassigning it here - once the
+  // baked water and road masks exist - guarantees ZERO tree bump or foliage
+  // tint can bleed through under the Soča, the Vipava, a lake, the sea or any
+  // baked carriageway. DETAIL_NORMAL and DETAIL_SHEEN read this masked value.
+  float terrWaterW = clamp( max( swSeaBlend, swRiverMask ), 0.0, 1.0 );
+  float terrLandDry = ( 1.0 - terrWaterW ) * ( 1.0 - roadMask );
+  forestMask *= terrLandDry;
+
+  // 3i) Open-land micro-detail splatting: farmland parcels, vineyard/orchard
+  // rows and karst meadow grain. This runs LAST and multiplies the finalized
+  // albedo (satellite ortho included), so every field inherits the real
+  // imagery colour while gaining crisp structure - never a flat repaint.
+  //
+  // Masked strictly to dry, non-forested, gentle-slope land: the water SDFs
+  // win, forest keeps its crown fur, cliffs keep their strata. Every row and
+  // grain frequency is band-limited by twNyquist(), so the detail is razor
+  // sharp at low AGL and fades to neutral mean (multiplier 1.0) with range -
+  // zero moire, zero shimmer.
+  //
+  // State is declared at main() scope (initialized neutral) because
+  // DETAIL_NORMAL reads it to rake sunlight across the rows.
+  float twOpenW = 0.0;              // dry open-land weight
+  float twRowAmp = 0.0;             // row / furrow relief amplitude (m)
+  vec2 twFieldGrad = vec2( 0.0 );   // d(row pattern)/d(world xz)
+  vec2 twGrainGrad = vec2( 0.0 );   // d(grass/soil grain)/d(world xz)
+  float twHedge = 0.0;
+  float twLandW = 0.0;              // OSM land-use cultivation weight
+  vec2 twLandGrad = vec2( 0.0 );    // d(cultivation rows)/d(world xz)
+
+  float twFieldGate = mix( 0.75, 1.0, clamp( uTerrShape.w, 0.0, 1.0 ) );
+  float twOpenMask = ( 1.0 - smoothstep( 0.004, 0.05, swSeaBlend ) )
+                   * ( 1.0 - smoothstep( 0.004, 0.05, swRiverMask ) )
+                   * ( 1.0 - roadMask )
+                   * smoothstep( 0.60, 1.10, vTerrWorld.y )
+                   * ( 1.0 - smoothstep( 650.0, 900.0, vTerrWorld.y ) )
+                   * ( 1.0 - smoothstep( 0.30, 0.42, terrSlope ) )
+                   * ( 1.0 - forestMask );
+  twOpenW = twOpenMask * twFieldGate;
+
+  // Nyquist fades for the dedicated near-field octaves. Computed
+  // unconditionally (they only read pxM), so the fetches below can be gated.
+  float twFgA = twNyquist( 0.85, pxM );   // sub-metre grass / soil grain
+  float twFgT = twNyquist( 1.50, pxM );   // 1.5 m grass tuft / herb clump
+  float twFgB = twNyquist( 5.00, pxM );   // 5 m clump octave
+  float twFgC = twNyquist( 16.0, pxM );   // 16 m pasture mottling
+
+  if ( twOpenW > 0.002 ) {
+    // Four extra analytic-gradient noise octaves, only fetched where open
+    // ground can actually show them. thNoise() is derivative-free, so gating
+    // these reads on plain float comparisons stays branch-safe.
+    mat2 rGA = mat2( 0.34, -0.94, 0.94, 0.34 );
+    mat2 rGT = mat2( -0.71, 0.70, -0.70, -0.71 );
+    mat2 rGB = mat2( -0.62, -0.79, 0.79, -0.62 );
+    mat2 rGC = mat2( 0.86, 0.51, -0.51, 0.86 );
+    vec3 twGrA = vec3( 0.5, 0.0, 0.0 );
+    vec3 twGrT = vec3( 0.5, 0.0, 0.0 );
+    vec3 twGrB = vec3( 0.5, 0.0, 0.0 );
+    vec3 twGrC = vec3( 0.5, 0.0, 0.0 );
+    if ( twFgA > 0.004 ) twGrA = thNoise( ( rGA * terrP ) * ( 1.0 / 0.85 ), 911.0 );
+    if ( twFgT > 0.004 ) twGrT = thNoise( ( rGT * terrP ) * ( 1.0 / 1.50 ), 913.0 );
+    if ( twFgB > 0.004 ) twGrB = thNoise( ( rGB * terrP ) * ( 1.0 / 5.00 ), 917.0 );
+    if ( twFgC > 0.004 ) twGrC = thNoise( ( rGC * terrP ) * ( 1.0 / 16.0 ), 923.0 );
+
+    // ~110 m cellular field parcels: one cell hash, zero loops. The macro
+    // octaves already in hand warp the lattice so parcel edges never line up
+    // with a world grid or read as straight seams.
+    vec2 twWarp = vec2( d140 * 24.0 + d28 * 9.0 + d6 * 3.0,
+                        d140 * 11.0 - d28 * 6.0 + d6 * 2.0 );
+    vec2 twCellSize = vec2( 112.0, 94.0 );
+    vec2 twG = ( terrP + twWarp ) / twCellSize;
+    vec2 twCell = floor( twG );
+    vec2 twF = twG - twCell;
+    float twE0 = thHash( twCell + 4.7 );
+    float twE1 = thHash( twCell + 22.9 );
+    float twE2 = thHash( twCell + 47.3 );
+    float twE3 = thHash( twCell + 83.1 );
+
+    // Per-parcel row direction. 0..0.38 vineyard / orchard rows,
+    // 0.38..0.72 ploughed farmland or mown meadow stripes, else dry pasture.
+    float twTheta = ( twE2 - 0.5 ) * 1.75;
+    float twCs = cos( twTheta );
+    float twSn = sin( twTheta );
+    vec2 twRowP = vec2( terrP.x * twCs - terrP.y * twSn,
+                        terrP.x * twSn + terrP.y * twCs );
+
+    float twVine = step( twE0, 0.38 );
+    float twSpacing = 0.0;
+    float twAmpLocal = 0.0;
+    if ( twE0 < 0.38 ) {
+      twSpacing = 2.8 + 1.2 * twE1;          // vineyard / orchard trellis
+      twAmpLocal = 0.075;
+    } else if ( twE0 < 0.72 ) {
+      twSpacing = 4.5 + 2.5 * twE1;          // plough / mown stripes
+      twAmpLocal = 0.028;
+    }
+
+    // Organic wobble: furrows follow the ground instead of a ruler. Reuses the
+    // 6 m / 28 m / 140 m octaves already sampled above (zero extra fetches).
+    float twWob = d6 * 0.9 + d28 * 1.5 + d140 * 2.2;
+    vec2 twWobG = ( n6.yz * r6 ) * ( 0.9 * f6 / 6.0 )
+                + ( n28.yz * r28 ) * ( 1.5 * f28 / 28.0 )
+                + ( n140.yz * r140 ) * ( 2.2 * f140 / 140.0 );
+    vec2 twRowDir = vec2( twSn, twCs ) + twWobG;
+
+    vec3 twTint = vec3( 1.0 );
+    float twShade = 1.0;
+
+    if ( twSpacing > 0.0 ) {
+      float twK = 6.2831853 / twSpacing;
+      float twRowFade = twNyquist( twSpacing, pxM );
+      float twPhase = ( twRowP.y + twWob ) * twK + twE3 * 6.2831853;
+      float twSin = sin( twPhase );
+      float twCos = cos( twPhase );
+      if ( twVine > 0.5 ) {
+        // Crisp dark vine-canopy strips against warm Vipava soil/straw tracks.
+        float cw = smoothstep( -0.35, 0.35, twSin );
+        twShade *= mix( 1.0, mix( 1.15, 0.865, cw ), twRowFade );
+        twTint = mix( twTint, mix( vec3( 1.07, 1.01, 0.90 ),
+                                   vec3( 0.90, 0.99, 0.89 ), cw ), twRowFade );
+      } else {
+        // Subtle light/dark plough stripes with furrow micro-relief.
+        float bw = 0.5 + 0.5 * twSin;
+        twShade *= mix( 1.0, 0.935 + 0.125 * bw, twRowFade );
+        twTint = mix( twTint, mix( vec3( 0.975, 0.99, 1.01 ),
+                                   vec3( 1.045, 1.01, 0.955 ), bw ), twRowFade * 0.8 );
+      }
+      twRowAmp = twAmpLocal * twRowFade;
+      twFieldGrad = ( twCos * twK ) * twRowDir * twRowFade;
+    }
+
+    // Dry meadow / karst pasture: organic tuft & wild-herb mottling at
+    // 1.5 m + 5 m + 16 m octaves. Also the sub-metre tactile grain shared by
+    // every open parcel (0.8-3 m band) so low AGL never smears into pixels.
+    float twMeadow = 1.0 - twVine;
+    float twTufts = ( twGrA.x - 0.5 ) * 0.34 * twFgA
+                  + ( twGrT.x - 0.5 ) * 0.44 * twFgT
+                  + ( twGrB.x - 0.5 ) * 0.40 * twFgB
+                  + ( n2.x - 0.5 ) * 0.30 * f2
+                  + ( twGrC.x - 0.5 ) * 0.55 * twFgC;
+    twShade *= 1.0 + twTufts * mix( 0.16, 0.30, twMeadow );
+    twGrainGrad = ( twGrA.yz * rGA ) * ( 0.34 * twFgA / 0.85 )
+                + ( twGrT.yz * rGT ) * ( 0.44 * twFgT / 1.50 )
+                + ( twGrB.yz * rGB ) * ( 0.40 * twFgB / 5.00 )
+                + ( n2.yz * r2 )     * ( 0.30 * f2 / 2.2 )
+                + ( twGrC.yz * rGC ) * ( 0.55 * twFgC / 16.0 );
+    // Herb-green in the tuft shadows, warm Karst earth on the dry crowns.
+    vec3 twHerbTint = mix( vec3( 0.95, 1.01, 0.94 ), vec3( 1.06, 1.00, 0.92 ),
+                           clamp( 0.5 + d28 * 1.6 + d6 * 0.6, 0.0, 1.0 ) );
+    twTint = mix( twTint, twHerbTint, 0.35 * twMeadow * max( twFgB, twFgC ) );
+
+    // Darker hedgerow / dry-stone wall hugging the parcel boundary. It is a
+    // ~2.2 m line, so it dissolves well before the parcel lattice does.
+    float twEdgeM = min( min( twF.x, 1.0 - twF.x ) * twCellSize.x,
+                         min( twF.y, 1.0 - twF.y ) * twCellSize.y );
+    twHedge = ( 1.0 - smoothstep( 0.7, 2.4, twEdgeM ) ) * twNyquist( 4.8, pxM );
+
+    // Multiplicative / overlay blend over the satellite ortho: +/-14..22%
+    // around neutral, clamped so no parcel can blow out or crush the imagery.
+    vec3 twMod = clamp( twTint * clamp( twShade, 0.80, 1.20 ),
+                        vec3( 0.80 ), vec3( 1.22 ) );
+    terrAlb *= mix( vec3( 1.0 ), twMod, twOpenW );
+    terrAlb *= mix( vec3( 1.0 ), vec3( 0.86, 0.88, 0.80 ), twHedge * twOpenW );
+  }
+
+  // 3i-bis) OSM land-use cultivation micro-textures. The baked land-use R
+  // channel is a class ramp (0.25 meadow, 0.50 farmland, 0.75 orchard,
+  // 1.0 vineyard), so each field class gets its own crisp, band-limited
+  // structure and every class cross-fades over a narrow value band:
+  //   vineyard  fine parallel vine rows + green canopy / warm soil contrast
+  //   orchard   regular dotted tree-row grid on mown grass
+  //   farmland  parcel-scale ploughed bands with a fine furrow grain
+  //   meadow    soft natural grass micro-variation only
+  // Strictly masked off water, asphalt, forest, bare rock and urban fabric, so
+  // no cultivation texture can bleed under the Soča, a lake or a carriageway.
+  {
+    float luLand = luGate
+      * ( 1.0 - smoothstep( 0.004, 0.05, swSeaBlend ) )
+      * ( 1.0 - smoothstep( 0.004, 0.05, swRiverMask ) )
+      * ( 1.0 - roadMask )
+      * ( 1.0 - forestMask )
+      * ( 1.0 - smoothstep( 0.16, 0.52, luTex.b ) )
+      * ( 1.0 - smoothstep( 0.18, 0.62, luTex.a ) )
+      * ( 1.0 - smoothstep( 0.30, 0.62, terrSlope ) )
+      * ( 1.0 - smoothstep( 520.0, 820.0, vTerrWorld.y ) )
+      * ( 1.0 - smoothstep( 18000.0, 34000.0, terrDist ) );
+
+    float cult = luTex.r;
+    float wVine = smoothstep( 0.82, 0.90, cult );
+    float wOrch = smoothstep( 0.56, 0.64, cult ) * ( 1.0 - smoothstep( 0.82, 0.90, cult ) );
+    float wFarm = smoothstep( 0.33, 0.40, cult ) * ( 1.0 - smoothstep( 0.56, 0.64, cult ) );
+    float wMead = smoothstep( 0.08, 0.15, cult ) * ( 1.0 - smoothstep( 0.33, 0.40, cult ) );
+    float wSum = max( wVine + wOrch + wFarm + wMead, 1e-4 );
+    twLandW = clamp( luLand * clamp( wVine + wOrch + wFarm + wMead, 0.0, 1.0 ), 0.0, 1.0 );
+
+    if ( twLandW > 0.002 ) {
+      // Per-parcel row orientation: one 210 m hash cell, so neighbouring
+      // vineyards and orchards run at genuinely different bearings.
+      vec2 luCell = floor( terrP * ( 1.0 / 210.0 ) );
+      float luH = thHash( luCell + 7.3 );
+      float luTh = ( luH - 0.5 ) * 2.4;
+      float luC = cos( luTh );
+      float luS = sin( luTh );
+      vec2 luP = vec2( terrP.x * luC - terrP.y * luS,
+                       terrP.x * luS + terrP.y * luC );
+      vec2 luRowDir = vec2( luS, luC );
+
+      // Vineyard: 2.1-3.0 m trellis rows, dark vine canopy against warm
+      // Vipava soil/straw tracks. The sunlit track is capped well under 1.0 and
+      // tinted toward olive, so a bleached parcel can never bloom into a pale
+      // whitish field against the dark pine forest.
+      float vSpacing = 2.1 + 0.9 * fract( luH * 7.13 );
+      float vFade = twNyquist( vSpacing, pxM );
+      float vK = 6.2831853 / vSpacing;
+      float vPhase = luP.y * vK + luH * 6.2831853;
+      float vSin = sin( vPhase );
+      float vRow = smoothstep( -0.30, 0.30, vSin );
+      float vShade = mix( 1.0, mix( 1.05, 0.78, vRow ), vFade );
+      vec3 vTint = mix( vec3( 0.98, 0.94, 0.85 ), vec3( 0.82, 0.94, 0.78 ), vRow );
+
+      // Orchard: regular 7.5 x 9 m tree lattice, individual crowns on mown
+      // grass rather than continuous rows.
+      vec2 oGrid = luP / vec2( 7.5, 9.0 );
+      vec2 oF = fract( oGrid ) - 0.5;
+      float oDist = length( oF * vec2( 7.5, 9.0 ) );
+      float oFade = twNyquist( 5.0, pxM );
+      float oTree = 1.0 - smoothstep( 1.1, 2.7, oDist );
+      float oShade = mix( 1.0, 0.74, oTree * oFade );
+      vec3 oTint = mix( vec3( 0.97, 0.99, 0.92 ), vec3( 0.82, 0.96, 0.79 ), oTree * oFade );
+
+      // Farmland: 7-12 m ploughed bands plus a sub-metre furrow grain. Tilled
+      // earth stays in the warm brown family: no band is allowed to brighten
+      // past 1.0, which is what turned harvested parcels into white patches.
+      float fSpacing = 7.0 + 5.0 * fract( luH * 3.71 + 0.31 );
+      float fFade = twNyquist( fSpacing, pxM );
+      float fK = 6.2831853 / fSpacing;
+      float fPhase = luP.y * fK + luH * 9.0;
+      float fBand = 0.5 + 0.5 * sin( fPhase );
+      float fFineFade = twNyquist( 0.9, pxM );
+      float fFine = 0.5 + 0.5 * sin( luP.y * ( 6.2831853 / 0.9 ) + luH * 3.0 );
+      float fShade = mix( 1.0, 0.91 + 0.11 * fBand, fFade );
+      fShade *= mix( 1.0, 0.955 + 0.07 * fFine, fFineFade * fFade );
+      vec3 fTint = mix( vec3( 0.93, 0.96, 1.00 ), vec3( 0.99, 0.95, 0.87 ), fBand );
+
+      // Meadow: no lattice, just soft natural grass mottling from the shared
+      // 6 m / 28 m octaves already sampled above (zero extra fetches).
+      float mShade = 1.0 + ( d6 * 0.10 * f6 + d28 * 0.08 * f28 );
+      vec3 mTint = mix( vec3( 0.93, 0.99, 0.91 ), vec3( 0.99, 0.96, 0.87 ),
+                        clamp( 0.5 + d28 * 1.4, 0.0, 1.0 ) );
+
+      float shade = ( vShade * wVine + oShade * wOrch
+                    + fShade * wFarm + mShade * wMead ) / wSum;
+      vec3 tint = ( vTint * wVine + oTint * wOrch
+                  + fTint * wFarm + mTint * wMead ) / wSum;
+      vec3 luMod = clamp( tint * clamp( shade, 0.74, 1.08 ),
+                          vec3( 0.74 ), vec3( 1.08 ) );
+      terrAlb *= mix( vec3( 1.0 ), luMod, twLandW );
+
+      // Sun-bleached parcels (mown straw, pale limestone tillage, harvested
+      // vine rows) still read as washed-out white against the deep green
+      // forest once the multipliers above are in. Where a cultivated pixel is
+      // ALSO bright, pull it back into a rich olive-green / warm-earth family:
+      // darken the highlight and restore chroma instead of whitening. luBleach
+      // is 0 on already-saturated mid-tones and in forest shadow, so nothing
+      // outside the cultivation mask shifts hue.
+      float luLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
+      float luBleach = smoothstep( 0.26, 0.60, luLum );
+      vec3 luCrop = ( vec3( 0.80, 0.90, 0.66 ) * wVine
+                    + vec3( 0.83, 0.92, 0.68 ) * wOrch
+                    + vec3( 0.92, 0.84, 0.64 ) * wFarm
+                    + vec3( 0.90, 0.94, 0.72 ) * wMead ) / wSum;
+      terrAlb *= mix( vec3( 1.0 ), luCrop, twLandW * luBleach * 0.85 );
+
+      // Row relief gradient (m/m) for the micro-bump pass.
+      float vGrad = cos( vPhase ) * vK * vFade;
+      float fGrad = cos( fPhase ) * fK * fFade;
+      twLandGrad = luRowDir
+                 * ( ( 0.050 * vGrad * wVine + 0.022 * fGrad * wFarm ) / wSum );
+    }
+  }
+
+  // 3j) Triplanar / elevation-stratified Karst limestone cliffs. Nanos, the Kras
+  // escarpment (Duino, Contovello) and the Julian Alps walls are near vertical,
+  // so a plan-projected detail pass smears every octave into long vertical
+  // streaks and the satellite ortho underneath reads as blurry grey pixels.
+  // This pass samples the ledge / fracture / grain stack in WORLD ELEVATION,
+  // projected along the two face diagonals (x+z) and (x-z) and blended by the
+  // surface normal's XZ facing: the diagonal that runs ALONG the wall gets no
+  // weight (its contour coordinate is constant there), so a vertical cliff
+  // keeps metre-true strata at any camera angle. Every octave is Nyquist-
+  // limited by the per-face pixel footprint, so nothing aliases at altitude.
+  // State is declared at main() scope (initialized neutral) because
+  // DETAIL_NORMAL reads it to carve crisp ledges into the lighting normal.
+  float twCliffW = 0.0;                 // steep dry rock weight (0..1)
+  vec3 twCliffGrad = vec3( 0.0 );       // dH/dx, dH/dy, dH/dz of the crag relief
+  {
+    float cliffMask = smoothstep( 0.32, 0.58, terrSlope )
+                    * ( 1.0 - swSeaBlend ) * ( 1.0 - swRiverMask );
+    // Karst stone never bleaches a forested tree line: the canopy keeps its own
+    // crowns, and only the bare rock fraction of a steep slope goes limestone.
+    cliffMask *= ( 1.0 - forestMask * 0.92 );
+    // Metres per pixel measured ON THE FACE: the plan footprint is meaningless
+    // on a wall, so take the larger of the XZ and the true vertical footprint.
+    float pxC = max( pxM, max( fwidth( vTerrWorld.y ), 0.05 ) );
+
+    // Below the blend floor, or once a pixel averages away the finest ~3 m bed
+    // (pxC > 220 m/px is ~40 km out), the pass cannot change the pixel: skip
+    // the twelve noise fetches entirely.
+    if ( cliffMask > 0.02 && pxC < 220.0 ) {
+      float hA = ( vTerrWorld.x + vTerrWorld.z ) * 0.70710678;
+      float hB = ( vTerrWorld.x - vTerrWorld.z ) * 0.70710678;
+
+      // How fast each diagonal contour actually moves across the face. A wall
+      // whose normal lies along (1,0,1) leaves hA constant (stretched) and vice
+      // versa, so weight each projection by the other one's tangent rate.
+      vec2 nXZ = terrN.xz;
+      float nL = max( length( nXZ ), 1e-4 );
+      float nxn = nXZ.x / nL;
+      float nzn = nXZ.y / nL;
+      float wA = abs( nxn - nzn );
+      float wB = abs( nxn + nzn );
+      float wS = 1.0 / ( wA + wB + 1e-3 );
+
+      vec3 stkA, stkB;
+      vec2 gA, gB;
+      twKarstCliff( hA, vTerrWorld.y, pxC, stkA, gA );
+      twKarstCliff( hB, vTerrWorld.y, pxC, stkB, gB );
+
+      vec3 kMix = ( stkA * wA + stkB * wB ) * wS;
+      // A 50/50 axis-aligned wall averages two independent joint sets, which
+      // would halve their contrast. max(w)/(wA+wB) is the effective coverage of
+      // the dominant projection, so divide it back out around each neutral mean.
+      float kGain = ( wA + wB ) / max( max( wA, wB ), 1e-3 );
+      vec3 kstk = vec3(
+        clamp( 0.55 + ( kMix.x - 0.55 ) * kGain, 0.0, 1.0 ),
+        clamp( kMix.y * kGain, 0.0, 1.0 ),
+        clamp( 0.5 + ( kMix.z - 0.5 ) * ( 1.0 + ( kGain - 1.0 ) * 0.5 ), 0.0, 1.0 )
+      );
+      // Chain the blended dH/du back into world space. hA and hB share the +x
+      // gradient and oppose each other in z, hence the sum / difference.
+      twCliffGrad = vec3( 0.70710678 * ( gA.x * wA + gB.x * wB ) * wS,
+                          ( gA.y * wA + gB.y * wB ) * wS,
+                          0.70710678 * ( gA.x * wA - gB.x * wB ) * wS ) * kGain;
+
+      // Karst palette, elevation-stratified. At valley / Nanos altitudes the
+      // limestone is warm, weathered yellow-ochre and brownish tan; as the
+      // Julian Alps rise it turns pale silver-white alpine rock. Nanos therefore
+      // sits warm against the green forest while the high peaks read as crisp
+      // pale limestone under the same sky.
+      float elevWhite = smoothstep( 750.0, 1850.0, vTerrWorld.y );
+      vec3 paleKarst = mix( vec3( 0.56, 0.50, 0.40 ), vec3( 0.70, 0.68, 0.63 ), elevWhite );
+      vec3 greyKarst = mix( vec3( 0.42, 0.37, 0.30 ), vec3( 0.48, 0.47, 0.44 ), elevWhite );
+      vec3 deepKarst = mix( vec3( 0.20, 0.18, 0.15 ), vec3( 0.22, 0.23, 0.24 ), elevWhite );
+
+      float ledgeHi = smoothstep( 0.52, 0.94, kstk.x );
+      vec3 karstCol = mix( greyKarst, paleKarst, ledgeHi * 0.88 );
+      // Undercut shadow right below each ledge, warmer than the crevices.
+      karstCol = mix( karstCol, greyKarst * 0.94,
+                      ( 1.0 - smoothstep( 0.06, 0.52, kstk.x ) ) * 0.55 );
+      karstCol = mix( karstCol, deepKarst, kstk.y * 0.82 );
+      // Fine grain / scree mottle, amplitude cut ~40% (0.24 -> 0.144) so the
+      // faces read as clean stratified limestone slabs instead of speckle.
+      karstCol *= 1.0 + ( kstk.z - 0.5 ) * 0.144;
+
+      // Tint by the drape already computed: sunlit ridges read pale limestone,
+      // shaded walls stay deep and rich instead of flattening to one grey.
+      float orthoLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
+      karstCol *= clamp( 0.62 + 1.30 * orthoLum, 0.58, 1.32 );
+      vec3 orthoChroma = terrAlb / max( orthoLum, 0.02 );
+      karstCol *= mix( vec3( 1.0 ), clamp( orthoChroma, vec3( 0.70 ), vec3( 1.45 ) ), 0.16 );
+
+      // Forest exclusion already lives in cliffMask (1 - 0.92 * forestMask), so
+      // only the distance fade remains here. Genuine rock faces go fully
+      // limestone; tree lines stay canopy.
+      float cliffW = cliffMask
+                   * ( 1.0 - 0.35 * smoothstep( 16000.0, 48000.0, terrDist ) );
+      terrAlb = mix( terrAlb, karstCol, clamp( cliffW, 0.0, 1.0 ) * 0.94 );
+      twCliffW = clamp( cliffW, 0.0, 1.0 );
+    }
+  }
+
+  // 3k) Long-distance city fabric: the 3D BuildingSystem sheds/houses fade out
+  // by ~2.5 km, so the baked 48.9 m city map carries every town from there on.
+  // R is the building-height bump (30 m), G the urban/roof mask and B the night
+  // lights. Sampled LAST so the warm terracotta / slate roof tint lands on the
+  // finished albedo (ortho + fields + karst) instead of being repainted by it.
+  // Both values are declared at main() scope for DETAIL_NORMAL and DETAIL_SHEEN.
+  float cityBump = 0.0;
+  float cityUrban = 0.0;
+  float cityGlow = 0.0;
+  if ( uHasCityNight > 0.5 ) {
+    vec2 cnP = vTerrWorld.xz;
+    vec2 cnUv = ( cnP - uCityBounds.xy ) * uCityBounds.zw;
+    float cnIn = step( 0.0, cnUv.x ) * step( cnUv.x, 1.0 )
+               * step( 0.0, cnUv.y ) * step( cnUv.y, 1.0 );
+    if ( cnIn > 0.5 ) {
+      vec4 cnTex = texture2D( uCityNight, clamp( cnUv, 0.0, 1.0 ) );
+      // HD inset over the valley: 4096 texels (~9.8 x 7.3 m) instead of the
+      // 48.9 m regional grid, so a village roof keeps real architectural relief
+      // and the night cores stay 1-2 m wide instead of one 49 m blob.
+      if ( uHasCityHd > 0.5 ) {
+        vec2 cnUvHd = ( cnP - uCityHdBounds.xy ) * uCityHdBounds.zw;
+        float cnHdEdge = min( min( cnUvHd.x, 1.0 - cnUvHd.x ),
+                              min( cnUvHd.y, 1.0 - cnUvHd.y ) );
+        if ( cnHdEdge > -0.02 ) {
+          vec4 cnHdTex = texture2D( uCityNightHd, clamp( cnUvHd, 0.0, 1.0 ) );
+          cnTex = mix( cnTex, cnHdTex, smoothstep( 0.0, 0.02, cnHdEdge ) );
+        }
+      }
+      // Soft border so the map never ends in a hard urban-mask rectangle.
+      float cnEdge = min( min( cnUv.x, 1.0 - cnUv.x ), min( cnUv.y, 1.0 - cnUv.y ) );
+      float cnGate = smoothstep( 0.0, 0.008, cnEdge );
+      cityBump = cnTex.r;
+      cityUrban = cnTex.g * cnGate;
+      cityGlow = cnTex.b * cnGate;
+
+      // Roof tint only where the 3D houses are already gone, never on water,
+      // never over baked asphalt (the urban mask shares its roads).
+      float cnFar = smoothstep( 2000.0, 7500.0, terrDist );
+      float cnDry = ( 1.0 - smoothstep( 0.004, 0.05, swSeaBlend ) )
+                  * ( 1.0 - smoothstep( 0.004, 0.05, swRiverMask ) );
+      float cnRoofW = cityUrban * cnFar * 0.45 * cnDry * ( 1.0 - roadMask );
+      if ( cnRoofW > 0.001 ) {
+        // Per-city-block hash: old terracotta against slate and grey tile.
+        float cnHash = thHash( floor( cnP * ( 1.0 / 90.0 ) ) );
+        vec3 cnRoof = mix( vec3( 0.42, 0.28, 0.22 ), vec3( 0.32, 0.33, 0.34 ), cnHash );
+        // A taller baked footprint reads as a crisper, slightly brighter roof.
+        cnRoof *= 0.92 + 0.16 * cityBump;
+        terrAlb = mix( terrAlb, cnRoof, cnRoofW );
+      }
+    }
+  }
+
   diffuseColor.rgb = terrAlb;
 `;
 
@@ -781,6 +1919,18 @@ const DETAIL_NORMAL = /* glsl */`
   // Tactile boulder relief: boost the bump amplitude on the stony shoreline so
   // wet limestone cobbles physically catch the sun with crisp 3D relief.
   bumpAmt += shoreStoneMask * 0.65 * bumpFade;
+
+  // 4a-ter) Open-field micro-relief. The albedo pass already laid down the
+  // Nyquist-faded vineyard-row / plough-furrow / grass-clod gradients; rotate
+  // them into world XZ here so directional sun rakes across the rows and
+  // tufts. Saturated with its own hyperbola (identical falloff to detailG) so
+  // a trellis ridge can never fold the normal into a grazing-angle speck.
+  vec2 openG = twFieldGrad * twRowAmp * 1.20 + twGrainGrad * 0.14
+             + twLandGrad * twLandW * 0.55;
+  float openLen = length( openG );
+  openG *= 0.34 / ( 0.34 + openLen );
+  vec2 openBump = openG * twOpenW * bumpFade * mix( 0.45, 1.0, sunBump );
+
   // Smooth hyperbolic saturation instead of a hard clamp: C-infinity smooth and
   // mathematically bounded below 0.44 everywhere, so micro-relief stays crisp
   // and readable while it becomes impossible for a peak to fold the normal over
@@ -814,16 +1964,107 @@ const DETAIL_NORMAL = /* glsl */`
   canopyG *= 0.64 / ( 0.64 + cLen );
   float furBump = forestMask * furDistW * mix( 0.55, 1.0, sunBump ) * 1.15;
 
-  float bandUp = thStrata( vTerrWorld.y + 0.5, warp, uTerrStrata.x, uTerrStrata.y );
-  float bandDown = thStrata( vTerrWorld.y - 0.5, warp, uTerrStrata.x, uTerrStrata.y );
-  float strataTilt = ( bandUp - bandDown ) * rockMask * strataAA * bumpFade * 0.12;
+  // Fractured-rock relief slope from the multi-octave bedding/crag stack that
+  // the albedo pass assembled. Saturated with the shared hyperbolic falloff so
+  // no joint rim can fold the normal; zeroed under water and asphalt by
+  // landBump below.
+  vec2 rockGradN = twRockGrad * ( twRockW * bumpFade * mix( 0.55, 1.0, sunBump ) );
+  float rLen = length( rockGradN );
+  rockGradN *= 0.72 / ( 0.72 + rLen );
+
+  // 4a-quater) Karst cliff ledges and crag joints. The albedo pass already
+  // assembled the Nyquist-faded world-space relief slope of the sedimentary
+  // ledges (dH/dy from true elevation), the vertical fractures (dH/du) and the
+  // limestone grain; saturate it with the same hyperbolic falloff as detailG so
+  // a ledge rim can never fold the normal, then let grazing sunlight carve
+  // crisp 3D beds and block faces across Nanos and the Julian Alps. The .y term
+  // tilts the wall normal into the ledge so each bed catches the sun on its
+  // upper face and falls dark into the undercut.
+  vec3 cliffG = twCliffGrad * ( twCliffW * bumpFade * mix( 0.55, 1.0, sunBump ) );
+  float clLen = length( cliffG );
+  cliffG *= 0.56 / ( 0.56 + clLen );
+
+  // 4a-quinquies) Water is a sheet, not a forest floor. Every land micro-bump
+  // assembled above (tree-crown domes and leaf ruffle, open-land furrows and
+  // grain, coastal/karst stone, sedimentary cliff ledges) is multiplied out over
+  // baked lakes and rivers: a lake has no trees over it, so zeroing the bumps
+  // here keeps the baked water from shading like a bumpy canopy. The surfaces'
+  // own wave / ripple normals are used by the specular pass instead.
+  // Baked asphalt is a sheet too: the road SDF already carries the real road
+  // edge, so every land micro-bump is flattened over the carriageway and the
+  // highway shades as smooth, flat, painted asphalt.
+  float waterFlatMask = clamp( max( swSeaBlend, swRiverMask ), 0.0, 1.0 );
+  float landBump = 1.0 - clamp( max( waterFlatMask, roadMask ), 0.0, 1.0 );
+
+  // 4a-sexies) Distant city roof relief. Past ~2.5 km the 3D houses are gone
+  // and the baked city map carries the town: two one-texel world-offset taps
+  // either side of the pixel give the gradient of its 30 m height bump, so
+  // sunlit Gorizia, Trieste and Udine roofs catch real micro-relief instead of
+  // reading as flat painted blocks. Two-sided differences (no dFdx/dFdy) keep
+  // this derivative-free, so the taps can sit inside the range gate.
+  vec2 cityGrad = vec2( 0.0 );
+  float cityReliefW = smoothstep( 1200.0, 4200.0, terrDist ) * ( 1.0 - roadMask );
+  if ( cityReliefW > 0.002 && uHasCityNight > 0.5 ) {
+    vec2 cnN = ( terrP - uCityBounds.xy ) * uCityBounds.zw;
+    vec2 cnOff = uCityPx.xy * uCityBounds.zw;       // one regional texel
+    float cnX0 = texture2D( uCityNight, clamp( cnN - vec2( cnOff.x, 0.0 ), 0.0, 1.0 ) ).r;
+    float cnX1 = texture2D( uCityNight, clamp( cnN + vec2( cnOff.x, 0.0 ), 0.0, 1.0 ) ).r;
+    float cnZ0 = texture2D( uCityNight, clamp( cnN - vec2( 0.0, cnOff.y ), 0.0, 1.0 ) ).r;
+    float cnZ1 = texture2D( uCityNight, clamp( cnN + vec2( 0.0, cnOff.y ), 0.0, 1.0 ) ).r;
+    vec2 cnGrad = vec2( cnX1 - cnX0, cnZ1 - cnZ0 )
+                * ( 30.0 / ( 2.0 * uCityPx.xy ) ) * 0.85;
+    // Inside the HD inset the same 30 m bump is resolved by 9.8 m texels, so
+    // its one-texel difference is a genuine roof edge instead of an average of
+    // a whole 49 m block: swap to the HD taps there for real village relief.
+    if ( uHasCityHd > 0.5 ) {
+      vec2 cnNHd = ( terrP - uCityHdBounds.xy ) * uCityHdBounds.zw;
+      float cnHdEdge = min( min( cnNHd.x, 1.0 - cnNHd.x ),
+                            min( cnNHd.y, 1.0 - cnNHd.y ) );
+      if ( cnHdEdge > -0.02 ) {
+        vec2 cnOffHd = uCityPx.zw * uCityHdBounds.zw;
+        float hX0 = texture2D( uCityNightHd, clamp( cnNHd - vec2( cnOffHd.x, 0.0 ), 0.0, 1.0 ) ).r;
+        float hX1 = texture2D( uCityNightHd, clamp( cnNHd + vec2( cnOffHd.x, 0.0 ), 0.0, 1.0 ) ).r;
+        float hZ0 = texture2D( uCityNightHd, clamp( cnNHd - vec2( 0.0, cnOffHd.y ), 0.0, 1.0 ) ).r;
+        float hZ1 = texture2D( uCityNightHd, clamp( cnNHd + vec2( 0.0, cnOffHd.y ), 0.0, 1.0 ) ).r;
+        vec2 cnGradHd = vec2( hX1 - hX0, hZ1 - hZ0 )
+                      * ( 30.0 / ( 2.0 * uCityPx.zw ) ) * 0.85;
+        cnGrad = mix( cnGrad, cnGradHd, smoothstep( 0.0, 0.02, cnHdEdge ) );
+      }
+    }
+    cityGrad = cnGrad;
+    // Roof-facet micro-normal: every ~26 m baked block gets its own shallow hip
+    // roof plane, so distant villages (Selo, Branik, Dornberk) show crisp
+    // architectural relief even where the baked height bump is nearly flat.
+    // The pyramid slope is continuous inside a block (zero sparkle) and only
+    // engages once blocks are small on screen.
+    if ( cityUrban > 0.02 ) {
+      vec2 bf = fract( terrP * ( 1.0 / 26.0 ) ) - 0.5;
+      cityGrad += bf * ( 2.4 * cityUrban
+                       * smoothstep( 0.7, 2.6, pxM ) );
+    }
+    // Bound the combined roof slope: no grazing-angle black specks.
+    float cgLen = length( cityGrad );
+    cityGrad *= 0.85 / ( 0.85 + cgLen );
+  }
 
   vec3 terrNp = normalize( vec3(
-    terrN.x - bumpG.x * bumpAmt - canopyG.x * furBump,
-    terrN.y - strataTilt,
-    terrN.z - bumpG.y * bumpAmt - canopyG.y * furBump
+    terrN.x - ( bumpG.x * bumpAmt + canopyG.x * furBump + openBump.x
+             + cliffG.x + rockGradN.x ) * landBump
+             - cityGrad.x * cityReliefW * bumpFade,
+    terrN.y - ( cliffG.y ) * landBump,
+    terrN.z - ( bumpG.y * bumpAmt + canopyG.y * furBump + openBump.y
+             + cliffG.z + rockGradN.y ) * landBump
+             - cityGrad.y * cityReliefW * bumpFade
   ) );
   normal = normalize( mat3( viewMatrix ) * terrNp );
+
+  // Water is a flat sheet: the DEM micro-relief must not tilt its lighting
+  // normal, so sea/river pixels shade as a level surface (the wave normal is
+  // used by the specular pass, independently).
+  if ( swWaterMask > 0.001 ) {
+    vec3 swFlatN = mat3( viewMatrix ) * vec3( 0.0, 1.0, 0.0 );
+    normal = normalize( mix( normal, swFlatN, clamp( swWaterMask, 0.0, 1.0 ) * 0.92 ) );
+  }
 `;
 
 // Micro-roughness sheen, injected where the outgoing radiance is summed.
@@ -857,6 +2098,160 @@ const DETAIL_SHEEN = /* glsl */`
   reflectedLight.directDiffuse *= cloudShadow;
   outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse
     + totalEmissiveRadiance + terrSheenTerm;
+
+  // 2b) Single-surface water: soft sun glitter on the animated Adriatic wave
+  // normal and on each river's flow-ripple normal. Added after the cloud-shadow
+  // rebuild so it survives, and before the aerial-perspective mix so distant
+  // water sparkles fade into haze exactly like the sea plane used to.
+  float swSunVis = smoothstep( -0.02, 0.12, uTerrSunDir.y );
+  float swFarGlit = mix( 1.0, 0.45, smoothstep( 7000.0, 30000.0, terrDist ) );
+  if ( swSeaBlend > 0.001 ) {
+    float swNdH = max( dot( swWaveN, terrH ), 0.0 );
+    float swGlint = pow( swNdH, 220.0 ) * 1.10 + pow( swNdH, 24.0 ) * 0.045;
+    outgoingLight += uTerrSunColor * ( swGlint * swSeaBlend * swSunVis * swFarGlit );
+  }
+  if ( swRiverMask > 0.001 ) {
+    float swRNdH = max( dot( swRiverN, terrH ), 0.0 );
+    float swRGlint = pow( swRNdH, 160.0 ) * 0.90 + pow( swRNdH, 22.0 ) * 0.05;
+    outgoingLight += uTerrSunColor * ( swRGlint * swRiverMask * swSunVis * swFarGlit );
+  }
+  // Damp sand / shingle sheen just above the waterline.
+  outgoingLight += uTerrSunColor * pow( max( dot( terrNp, terrH ), 0.0 ), 48.0 )
+    * 0.10 * swWetSand * swSunVis;
+
+  // 2c) Emissive baked night lights: a sharp, three-layer city & highway model.
+  // The 48.9 m city/night map bakes town fabric (G) and a blurred light field
+  // (B); the road bake carries every class of street as a linear signed
+  // cross-track SDF. Layer 1 is a whisper-soft domed urban haze (2-5%) that
+  // dies in dark courtyard / park pockets; layer 2 is razor-sharp sodium
+  // pinpoints pinned to the real asphalt edge of the baked street network;
+  // layer 3 is two-way moving traffic (warm-white heads, ruby tails) read
+  // straight off the baked lane sign. Countryside between towns stays pitch
+  // dark: no haze without built-up fabric, and only car headlights ride the
+  // rural expressway. nightFactor inverts sun elevation (0 by day, 1 once the
+  // sun is ~3.4 deg below the horizon). Added to outgoingLight before
+  // fog/tonemapping/colorspace so it sits in the same linear HDR buffer.
+  float nightFactor = smoothstep( 0.06, -0.06, uTerrSunDir.y );
+  if ( nightFactor > 0.01 ) {
+    vec3 nightEmis = vec3( 0.0 );
+    float pxL = max( pxM, 0.02 );
+    float nightUrban = clamp( cityUrban, 0.0, 1.0 );   // baked built-up fabric
+    float nightGlow  = clamp( cityGlow, 0.0, 1.0 );    // baked light energy
+
+    // A) Whisper-soft domed haze. Peak 3.2-5.5% (rising only toward the far
+    // horizon so distant towns stack into a faint dome), and multiplied by a
+    // block-scale dark-pocket mask: parks, yards and unlit blocks stay black
+    // ground while lit roofs and 3D windows read clearly brighter than it.
+    if ( uHasCityNight > 0.5 && nightUrban > 0.02 && nightGlow > 0.01 ) {
+      float hazeAmp = mix( 0.040, 0.062,
+                           smoothstep( 4000.0, 18000.0, terrDist ) );
+      float darkPocket = smoothstep( 0.30, 0.72,
+                                     thNoise( vTerrWorld.xz * 0.012, 193.0 ).x );
+      float coreGlow = clamp( nightUrban * nightGlow, 0.0, 1.0 );
+      nightEmis += vec3( 1.0, 0.48, 0.12 )
+                 * ( pow( coreGlow, 1.10 ) * hazeAmp * darkPocket
+                     * ( 1.0 + cityBump * 0.45 ) * ( 1.0 - terrWaterW ) );
+
+      // B) Sparse, very sharp 1-2 m plaza / courtyard / window pinpoints inside
+      // dense town cores only. A 30 m jittered lattice with per-cell occupancy
+      // skips most cells; the dot radius stays 1.2-2.1 m up close and expands
+      // by footprint area (energy conserving) only as the pixel outgrows it.
+      // This is the strong sodium CORE sitting inside the ~5% wide haze glow.
+      float plazaGate = smoothstep( 0.14, 0.34, nightUrban )
+                      * smoothstep( 0.10, 0.26, nightGlow )
+                      * ( 1.0 - smoothstep( 0.0, 0.55, roadMask ) )
+                      * twNyquist( 30.0, pxL );
+      if ( plazaGate > 0.002 ) {
+        vec2 plCell = floor( vTerrWorld.xz * ( 1.0 / 30.0 ) );
+        vec2 plJit = thHash2( plCell, 311.0 );
+        float plOn = step( 0.34, fract( plJit.x * 7.31 + plJit.y * 3.17 ) );
+        vec2 plPos = ( plCell + 0.20 + 0.60 * plJit ) * 30.0;
+        float plR0 = 1.2 + 0.9 * plJit.y;             // 1.2-2.1 m up close
+        float plR = clamp( pxL * 1.10, plR0, 5.0 );
+        float plAmp = ( plR0 * plR0 ) / ( plR * plR );
+        float plDot = 1.0 - smoothstep( 0.30 * plR, plR,
+                                        length( vTerrWorld.xz - plPos ) );
+        nightEmis += vec3( 1.0, 0.62, 0.26 )
+                   * ( plDot * plOn * plAmp * plazaGate * 0.85 );
+      }
+    }
+
+    // C) Razor-sharp sodium streetlamps strictly on the baked street network.
+    // One jittered lamp per 36 m of tangent on each asphalt edge (|sdf| < 1.4
+    // m), only where built-up fabric exists (cityUrban > 0.06). The dot is a
+    // true world-metre pool with a tight core, so it never smears into a 100 m
+    // band; footprint growth widens it by area and 36 m Nyquist fades it.
+    if ( uHasRoadMap > 0.5 && roadWidthM > 1.5 && roadEdgeM < 2.2
+         && nightUrban > 0.06 ) {
+      float lampAlong = dot( vTerrWorld.xz, roadDirXZ );
+      float slCell = floor( lampAlong * ( 1.0 / 36.0 ) );
+      float slJit = thHash2( vec2( slCell, 5.0 ), 419.0 ).x;
+      // Metres along the tangent to the jittered lamp centre in this cell.
+      float slDist = ( lampAlong * ( 1.0 / 36.0 ) - slCell
+                       - ( 0.18 + 0.64 * slJit ) ) * 36.0;
+      float slLat = abs( roadEdgeM );                 // metres from the edge
+      float slR = clamp( pxL * 1.15, 1.35, 5.0 );
+      float slAmp = ( 1.35 * 1.35 ) / ( slR * slR );
+      float slDot = 1.0 - smoothstep( 0.25 * slR, slR,
+                                      length( vec2( slDist, slLat ) ) );
+      float slBright = 0.72 + 0.28 * fract( slJit * 17.3 );
+      float slGate = smoothstep( 0.06, 0.16, nightUrban )
+                   * twNyquist( 36.0, pxL );
+      nightEmis += vec3( 1.0, 0.56, 0.18 )
+                 * ( slDot * slBright * slAmp * slGate * 0.80 );
+    }
+
+    // D) Two-way moving traffic on real carriageways (>= 6.5 m, asphalt only).
+    // With the edge field decoded back to a centreline distance the two
+    // lanes are the symmetric bands around |roadDistM - 0.24 * width|; there is
+    // no lateral sign, so heads and tails both use that band and are separated
+    // by their own hash phases instead of a left/right lane side. Presence is
+    // hash-gated per 90 m cell with a jittered in-cell offset, so cars arrive
+    // at natural 75-140 m intervals instead of a rigid marching grid.
+    // Area-conserving dots plus a 90 m Nyquist fade leave only delicate moving
+    // white/red dashes from Nanos.
+    if ( uHasRoadMap > 0.5 && roadMask > 0.25 && roadWidthM >= 6.5 ) {
+      float carAlong = dot( vTerrWorld.xz, roadDirXZ );
+      float carFade = twNyquist( 90.0, pxL )
+                    * ( 1.0 - smoothstep( 12000.0, 26000.0, terrDist ) );
+      if ( carFade > 0.002 ) {
+        float carR = clamp( pxL * 1.35, 2.0, 6.0 );
+        float carAmp = ( 2.0 * 2.0 ) / ( carR * carR );
+        float carLaneLat = roadWidthM * 0.24;
+        float carLaneBand = max( 0.30, roadWidthM * 0.02 );
+
+        float hCoord = carAlong - uTime * 22.0;
+        float hCell = floor( hCoord * ( 1.0 / 90.0 ) );
+        vec2 hRnd = thHash2( vec2( hCell, 29.0 ), 431.0 );
+        float hGap = abs( hCoord - ( hCell + 0.10 + 0.80 * hRnd.y ) * 90.0 );
+        float hLat = abs( roadDistM - carLaneLat );
+        float hOn = step( 0.22, hRnd.x )
+                  * step( carLaneLat - carLaneBand, roadDistM )
+                  * ( 1.0 - step( carLaneLat + carLaneBand, roadDistM ) );
+        float hDot = 1.0 - smoothstep( 0.22 * carR, carR,
+                                       length( vec2( hGap, hLat ) ) );
+        nightEmis += vec3( 1.0, 0.93, 0.78 )
+                   * ( hDot * hOn * carAmp * carFade * 0.95 );
+
+        float tCoord = carAlong + uTime * 22.0;
+        float tCell = floor( tCoord * ( 1.0 / 90.0 ) );
+        vec2 tRnd = thHash2( vec2( tCell, 53.0 ), 449.0 );
+        float tGap = abs( tCoord - ( tCell + 0.10 + 0.80 * tRnd.y ) * 90.0 );
+        float tLat = abs( roadDistM - carLaneLat );
+        float tOn = step( 0.24, tRnd.x )
+                  * step( carLaneLat - carLaneBand, roadDistM )
+                  * ( 1.0 - step( carLaneLat + carLaneBand, roadDistM ) );
+        float tDot = 1.0 - smoothstep( 0.22 * carR, carR,
+                                       length( vec2( tGap, tLat ) ) );
+        nightEmis += vec3( 1.0, 0.14, 0.06 )
+                   * ( tDot * tOn * carAmp * carFade * 0.78 );
+      }
+    }
+
+    // Haze, lamps and traffic all share the night ramp. Pinpoint peaks stay
+    // near 1.0 but cover only a couple of metres, so bloom sees small embers.
+    outgoingLight += nightEmis * nightFactor;
+  }
 
   // 3) Aerial perspective (VI PER-ATMOS): distant ridges drift toward a
   // height-aware bluish Rayleigh haze, and the air between the camera and a
@@ -914,6 +2309,45 @@ const ORTHO_TIERS = {
 };
 const ORTHO_META_URL = './media/vipava_ortho_meta.json';
 
+// Baked single-surface water tiers (scripts/bake_adriatic_sea.py and
+// scripts/bake_river_sdf.py). Defaults mirror vipava_water_meta.json and are
+// used until that metadata arrives. All three are linear RGBA data maps.
+const WATER_META_URL = './media/vipava_water_meta.json';
+const WATER_TIERS = {
+  sea: { f: 'vipava_sea.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
+  riversHd: { f: 'vipava_rivers_sdf_hd.png', xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000 },
+  riversReg: { f: 'vipava_rivers_sdf.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
+};
+
+// Baked road SDFs + the city bump / night-light map (scripts/bake_road_sdf.py).
+// Defaults mirror vipava_landscape_meta.json and are used until that metadata
+// arrives. All three are linear RGBA data maps (NoColorSpace).
+const LAND_META_URL = './media/vipava_landscape_meta.json';
+const LAND_TIERS = {
+  roadsHd: { f: 'vipava_roads_sdf_hd.png', xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000 },
+  roadsReg: { f: 'vipava_roads_sdf.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
+  cityNight: { f: 'vipava_city_night.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
+  cityNightHd: { f: 'vipava_city_night_hd.png', xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000 },
+};
+
+// Baked OSM land-use / cultivation map (scripts/bake_landuse.py). One sampler
+// binds the HD tier (19.5 x 14.6 m texels) when it arrives, otherwise the
+// regional bake; channels are R cultivation, G forest, B bare rock, A urban.
+const LANDUSE_META_URL = './media/vipava_landuse_meta.json';
+const LANDUSE_TIERS = {
+  hd: { f: 'vipava_landuse_hd.png', xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000 },
+  reg: { f: 'vipava_landuse.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
+};
+
+function waterBoundsVec4(tier) {
+  return new THREE.Vector4(
+    tier.xMin,
+    tier.zMin,
+    1 / (tier.xMax - tier.xMin),
+    1 / (tier.zMax - tier.zMin),
+  );
+}
+
 // 1x1 neutral DataTexture: a legal sampler binding with zero DOM/Image
 // dependency, so the terrain shader compiles and runs in headless Node.
 function neutralOrthoTexture() {
@@ -941,6 +2375,109 @@ function neutralEditColorTexture() {
   );
   tex.colorSpace = THREE.NoColorSpace;
   tex.flipY = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 1x1 neutral sea map: alpha 0 (no sea), so the shader stays on its smooth
+// height-field fallback until the baked EMODnet texture arrives.
+function neutralSeaTexture() {
+  const tex = new THREE.DataTexture(
+    new Uint8Array([0, 0, 0, 0]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 1x1 neutral river SDF: sdfNorm 0.5 (bank), no flow, width 0 (no feature).
+function neutralRiverTexture() {
+  const tex = new THREE.DataTexture(
+    new Uint8Array([128, 128, 128, 0]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 1x1 neutral road SDF: sdfNorm 0.5 (asphalt edge), no tangent, width 0, so the
+// road pass and its bump flattening stay completely inactive.
+function neutralRoadTexture() {
+  const tex = new THREE.DataTexture(
+    new Uint8Array([128, 128, 128, 0]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 1x1 neutral city/night map: no building bump, no urban mask, no night glow.
+function neutralCityTexture() {
+  const tex = new THREE.DataTexture(
+    new Uint8Array([0, 0, 0, 0]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 1x1 neutral land-use map: R=G=B=A=0, i.e. no cultivation, forest, rock or
+// urban class anywhere, so every land-use-driven pass stays completely off.
+function neutralLanduseTexture() {
+  const tex = new THREE.DataTexture(
+    new Uint8Array([0, 0, 0, 0]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
 }
@@ -995,17 +2532,228 @@ function vertexColor(h, slope, x, z, out, pal = PALETTES.temperate) {
   return out;
 }
 
-// Coastal mesh jitter: breaks the DEM's straight/smooth waterline into organic
-// coves, pebble spits and jutting rocky teeth. Two octaves only - a ~55 m
-// cove/headland warp plus ~18 m teeth - and both are pure functions of the
-// WORLD coordinate, so neighbouring tiles sample the identical field at their
-// shared border and stitch with zero cracks. Range is bounded to
-// [-0.38, +0.38] m, which is deliberately far below the C1 land/sea ramp: it
-// re-shapes the coastline without punching ledges into dry ground.
-function coastJitter(wx, wz) {
-  const cove = fbm01(wx / 55, wz / 55, 2, 4177) * 2 - 1;
-  const teeth = fbm01(wx / 18 + 31.7, wz / 18 - 12.3, 2, 8231) * 2 - 1;
-  return cove * 0.22 + teeth * 0.16;
+// Coastal mesh jitter removed: sea vertices now sit exactly on SEA_LEVEL and
+// the shoreline shape comes from the baked EMODnet mask + shader-side noise, so
+// there are no jitter-driven ledges or horizontal tearing bands any more.
+
+// ---------------------------------------------------------------------------
+// Distant urban night-light sprites
+// ---------------------------------------------------------------------------
+
+// Deterministic 32-bit PRNG: the same OSM extract always yields the same
+// light scatter, on every machine and every reload.
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function next() {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Build one additive THREE.Points cloud from the baked OSM urban zones
+// ([[x, z, radius, density], ...]) plus, optionally, the OSM building records
+// ([x, z, w, d, h, rot, ...]) so active towns get scattered facade/window
+// pinpoints instead of a uniform glow disc. Every point is a pinpoint sprite
+// (hot core + wide dispersal halo) and the whole layer is a single draw call.
+// The hard point budget bounds the cost at ~2000 sprites with no measurable
+// frame cost. Returns null when there is nothing to draw (headless / no OSM).
+export function buildUrbanNightLights(zones, maxLights = 2000, buildings = null) {
+  if (!Array.isArray(zones) || !zones.length) return null;
+  const rnd = mulberry32(0x51ee7);
+  const pos = [];
+  const col = [];
+  const siz = [];
+  const warm = [
+    [1.0, 0.62, 0.28],
+    [1.0, 0.72, 0.42],
+    [1.0, 0.55, 0.20],
+    [1.0, 0.82, 0.55],
+  ];
+  const total = Math.max(1, maxLights | 0);
+  const list = Array.isArray(buildings) && buildings.length ? buildings : null;
+  // Active-building facade lights get at most 55% of the budget (hard-capped
+  // at 1200) so the town-core glow scatter always keeps its share.
+  const facadeCap = list ? Math.min(1200, Math.floor(total * 0.55)) : 0;
+  let budget = total - facadeCap;
+  for (let zi = 0; zi < zones.length && budget > 0; zi++) {
+    const z = zones[zi];
+    if (!Array.isArray(z) || z.length < 2) continue;
+    const zx = Number(z[0]);
+    const zz = Number(z[1]);
+    const radius = Math.max(40, Number(z[2]) || 120);
+    if (!Number.isFinite(zx) || !Number.isFinite(zz)) continue;
+    const n = Math.min(budget, Math.max(2, Math.min(18, Math.round(radius / 24))));
+    for (let i = 0; i < n; i++) {
+      const ang = rnd() * Math.PI * 2;
+      // Slightly centre-weighted disc: village cores are denser than the rim.
+      const rr = Math.pow(rnd(), 0.65) * radius * 0.92;
+      const x = zx + Math.cos(ang) * rr;
+      const zc = zz + Math.sin(ang) * rr;
+      const h = terrainHeight(x, zc);
+      // Never float a light over the Adriatic or a lake basin.
+      if (!Number.isFinite(h) || h <= SEA_LEVEL + 1.2) continue;
+      // Reject near-vertical cliff faces (a glow must sit on a roof, not a wall).
+      if (Math.abs(terrainHeight(x + 12, zc) - h) > 7
+          || Math.abs(terrainHeight(x, zc + 12) - h) > 7) continue;
+      pos.push(x, h + 4.0 + rnd() * 3.0, zc);
+      const c = warm[Math.floor(rnd() * warm.length)];
+      const cool = rnd() < 0.07;
+      if (cool) {
+        col.push(0.80, 0.90, 1.0);
+      } else {
+        const j = 0.82 + rnd() * 0.32;
+        col.push(c[0] * j, c[1] * j, c[2] * j);
+      }
+      // 2.2x the old quad: the dispersal halo now dies at r = 0.5 (half the
+      // quad), so the sprite needs the extra room to keep its world size.
+      siz.push(24.0 + rnd() * 26.0);
+      budget--;
+    }
+  }
+
+  // Active-building window/facade pinpoints: one or two lights per sampled
+  // building, deterministically strided across the whole extract so every town
+  // gets its share. Offsetting the point onto a real facade wall (not the roof
+  // centre) is what makes a distant town read as scattered street lighting.
+  if (list && facadeCap > 0) {
+    // Any zone budget the water/cliff rejections left unspent spills over to
+    // the facade pinpoints: the hard cap never moves, but a coastal extract
+    // still fills its inland towns with window lights.
+    const facadeLeft = facadeCap + budget;
+    const stride = Math.max(1, Math.floor(list.length / facadeLeft));
+    let placed = 0;
+    for (let i = 0; i < list.length && placed < facadeLeft; i += stride) {
+      const b = list[i];
+      if (!Array.isArray(b) || b.length < 6) continue;
+      const bx = Number(b[0]);
+      const bz = Number(b[1]);
+      const bw = Number(b[2]);
+      const bd = Number(b[3]);
+      const bh = Number(b[4]);
+      const brot = Number(b[5]);
+      if (!Number.isFinite(bx) || !Number.isFinite(bz) || !Number.isFinite(brot)) continue;
+      if (!(bw > 0) || !(bd > 0)) continue;
+      const gh = terrainHeight(bx, bz);
+      if (!Number.isFinite(gh) || gh <= SEA_LEVEL + 1.2) continue;
+      const cr = Math.cos(brot);
+      const sr = Math.sin(brot);
+      const hw = Math.max(bw, 2) * 0.5;
+      const hd = Math.max(bd, 2) * 0.5;
+      const hh = Number.isFinite(bh) && bh > 0 ? bh : 6;
+      const nWin = rnd() < 0.55 ? 2 : 1;
+      for (let k = 0; k < nWin && placed < facadeLeft; k++) {
+        // Walk one random point along a random facade, pushed 0.35 m outside
+        // the wall. Local (su, sv) -> world uses the same Euler(0, rot, 0)
+        // transform as the building meshes (see BuildingsSystem._ground).
+        const side = Math.floor(rnd() * 4);
+        const t = rnd() * 2 - 1;
+        let su;
+        let sv;
+        if (side === 0) { su = t * hw; sv = hd + 0.35; }
+        else if (side === 1) { su = hw + 0.35; sv = t * hd; }
+        else if (side === 2) { su = t * hw; sv = -hd - 0.35; }
+        else { su = -hw - 0.35; sv = t * hd; }
+        const x = bx + su * cr + sv * sr;
+        const z = bz - su * sr + sv * cr;
+        const h = terrainHeight(x, z);
+        if (!Number.isFinite(h) || h <= SEA_LEVEL + 1.2) continue;
+        // A wall hanging off a cliff would strand the light in mid-air.
+        if (Math.abs(h - gh) > 12) continue;
+        // Upper-storey windows on towers, ground-floor shopfronts on houses:
+        // always inside the building envelope, never in mid-air.
+        const y = gh + Math.max(2.2, Math.min(hh * 0.85, hh - 0.8)) + 0.6;
+        pos.push(x, y, z);
+        const c = warm[Math.floor(rnd() * warm.length)];
+        const cool = rnd() < 0.10;
+        if (cool) {
+          col.push(0.80, 0.90, 1.0);
+        } else {
+          const j = 0.78 + rnd() * 0.30;
+          col.push(c[0] * j, c[1] * j, c[2] * j);
+        }
+        // Window pinpoints: a touch tighter than the town-core glow.
+        siz.push(14.0 + rnd() * 13.0);
+        placed++;
+      }
+    }
+  }
+  if (!pos.length) return null;
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('aSize', new THREE.Float32BufferAttribute(siz, 1));
+  geo.computeBoundingSphere();
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uNight: { value: 0 },
+      uSizeScale: { value: 900 },
+    },
+    vertexShader: /* glsl */`
+      uniform float uSizeScale;
+      attribute float aSize;
+      attribute vec3 aColor;
+      varying vec3 vCol;
+      varying float vA;
+      #include <fog_pars_vertex>
+      void main() {
+        vec4 mv = modelViewMatrix * vec4( position, 1.0 );
+        float d = max( length( mv.xyz ), 1.0 );
+        // Fade in exactly where the 3D houses recede (~800 m) and fade out at
+        // the far horizon so the world edge never shows a light wall.
+        float nearFade = smoothstep( 800.0, 2200.0, d );
+        float farFade = 1.0 - smoothstep( 70000.0, 120000.0, d );
+        gl_PointSize = clamp( aSize * uSizeScale / d, 1.5, 96.0 );
+        gl_Position = projectionMatrix * mv;
+        vCol = aColor;
+        vA = nearFade * farFade;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      varying vec3 vCol;
+      varying float vA;
+      uniform float uNight;
+      #include <common>
+      #include <fog_pars_fragment>
+      void main() {
+        vec2 pc = gl_PointCoord * 2.0 - 1.0;
+        float r2 = dot( pc, pc );
+        if ( r2 > 1.0 ) discard;
+        float r = sqrt( r2 );
+        // Pinpoint dot core: exp(-110 r^2) is a sharp ~10% radius hot centre
+        // (50% of peak at r = 0.079), so every light reads as a tiny lamp.
+        float core = exp( -r2 * 110.0 );
+        // Wide dispersal halo: inverse-quadratic shoulder times a steep
+        // quadratic window. The window hits EXACTLY 0.0 at r = 0.5 — half way
+        // to the quad edge (r = 1.0) — so the glow fades to nothing inside the
+        // sprite and there is no clipped-circle rim at any range.
+        float halo = 0.28 / ( 1.0 + 42.0 * r2 )
+                   * pow( max( 0.0, 1.0 - r * 2.0 ), 2.5 );
+        float lum = vA * uNight * ( core * 1.35 + halo * 1.75 );
+        if ( lum <= 0.001 ) discard;
+        gl_FragColor = vec4( vCol * lum, 1.0 );
+        #include <fog_fragment>
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.name = 'urban-night-lights';
+  points.frustumCulled = false;
+  points.renderOrder = 4;
+  points.visible = false;
+  points.userData.lightCount = pos.length / 3;
+  return points;
 }
 
 export class TerrainView {
@@ -1020,9 +2768,24 @@ export class TerrainView {
     // so retuning a theater only rewrites values, never recompiles the program.
     this._neutralOrtho = neutralOrthoTexture();
     this._neutralEditColor = neutralEditColorTexture();
+    this._neutralSea = neutralSeaTexture();
+    this._neutralRiver = neutralRiverTexture();
+    this._neutralRoad = neutralRoadTexture();
+    this._neutralCity = neutralCityTexture();
+    this._neutralLanduse = neutralLanduseTexture();
     this._orthoState = 'idle';   // idle | loading | ready | failed
     this._orthoMetaUrl = ORTHO_META_URL;
     this._orthoBind = null;      // last bound { hd, regional, macro, meta }
+    this._waterState = 'idle';   // idle | loading | ready | failed
+    this._waterMetaUrl = WATER_META_URL;
+    this._waterBind = null;      // last bound { sea, hd, reg, meta }
+    this._landState = 'idle';    // idle | loading | ready | failed
+    this._landMetaUrl = LAND_META_URL;
+    this._landBind = null;       // last bound { roadsHd, roadsReg, cityNight, meta }
+    this._landuseState = 'idle'; // idle | loading | ready | failed
+    this._landuseMetaUrl = LANDUSE_META_URL;
+    this._landuseBind = null;    // last bound { hd, reg, meta }
+    this._nightLights = null;    // single THREE.Points urban glow cloud
     this.detailUniforms = {
       uTerrRockLight: { value: new THREE.Color(0xffffff) },
       uTerrRockMid: { value: new THREE.Color(0xffffff) },
@@ -1058,6 +2821,37 @@ export class TerrainView {
       uEditColorTex: { value: this._neutralEditColor },
       uEditBounds: { value: new THREE.Vector4(-50000, -50000, 1 / 100000, 1 / 100000) },
       uEditEnabled: { value: 0 },
+      // Single-surface sea + baked river SDFs: neutral 1x1 linear fallbacks.
+      uSeaMap: { value: this._neutralSea },
+      uRiverSdfHd: { value: this._neutralRiver },
+      uRiverSdfReg: { value: this._neutralRiver },
+      uSeaBounds: { value: waterBoundsVec4(WATER_TIERS.sea) },
+      uRiverHdBounds: { value: waterBoundsVec4(WATER_TIERS.riversHd) },
+      uRiverRegBounds: { value: waterBoundsVec4(WATER_TIERS.riversReg) },
+      uHasSeaMap: { value: 0 },
+      uHasRiverMap: { value: 0 },
+      // Baked road SDFs + city/night map: neutral 1x1 linear fallbacks.
+      uRoadSdfHd: { value: this._neutralRoad },
+      uRoadSdfReg: { value: this._neutralRoad },
+      uCityNight: { value: this._neutralCity },
+      uCityNightHd: { value: this._neutralCity },
+      uRoadHdBounds: { value: waterBoundsVec4(LAND_TIERS.roadsHd) },
+      uRoadRegBounds: { value: waterBoundsVec4(LAND_TIERS.roadsReg) },
+      uCityBounds: { value: waterBoundsVec4(LAND_TIERS.cityNight) },
+      uCityHdBounds: { value: waterBoundsVec4(LAND_TIERS.cityNightHd) },
+      // Metres per texel for the two city tiers (regional XZ, HD XZ). The
+      // shader uses them for the one-texel roof-relief gradient taps.
+      uCityPx: { value: new THREE.Vector4(48.852, 48.852, 9.768, 7.334) },
+      uHasRoadMap: { value: 0 },
+      uRoadSdfRangeM: { value: 60 },
+      uRoadMaxWidthM: { value: 32 },
+      uHasCityNight: { value: 0 },
+      uHasCityHd: { value: 0 },
+      // OSM land-use map: neutral 1x1 zero map until the Vipava bake arrives.
+      uLanduse: { value: this._neutralLanduse },
+      uLanduseBounds: { value: waterBoundsVec4(LANDUSE_TIERS.hd) },
+      uHasLanduse: { value: 0 },
+      uTime: { value: 0 },
     };
 
     // Keep the stock Lambert material: fog, directional/hemisphere lights and
@@ -1083,7 +2877,7 @@ export class TerrainView {
           'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;\n' + DETAIL_SHEEN,
         );
     };
-    this.material.customProgramCacheKey = () => 'terrain-detail-v2';
+    this.material.customProgramCacheKey = () => 'terrain-detail-v3';
 
     this.tiles = new Map();       // key -> mesh
     this._stale = new Set();      // keys kept alive until LOD replacements build
@@ -1118,8 +2912,21 @@ export class TerrainView {
     if (next === 'vipava') {
       if (this._orthoState === 'ready' && this._orthoBind) this.setOrthoTextures(this._orthoBind);
       else this._ensureOrthoTextures();
+      // Single-surface Adriatic + river SDFs belong to the baked Vipava field.
+      if (this._waterState === 'ready' && this._waterBind) this.setWaterTextures(this._waterBind);
+      else this._ensureWaterTextures();
+      // Baked road SDFs + city/night map belong to the baked Vipava field too.
+      if (this._landState === 'ready' && this._landBind) this.setLandscapeTextures(this._landBind);
+      else this._ensureLandscapeTextures();
+      // OSM land-use / cultivation fabric is part of the Vipava bake.
+      if (this._landuseState === 'ready' && this._landuseBind) this.setLanduseTextures(this._landuseBind);
+      else this._ensureLanduseTextures();
     } else {
       this.clearOrthoTextures();
+      this.clearWaterTextures();
+      this.clearLandscapeTextures();
+      this.clearLanduseTextures();
+      this.clearNightLightSources();
     }
     // Drop every cached tile so terrain repaints cleanly in the new palette:
     // no old-LOD geometry survives to overlap the rebuilt quadtree.
@@ -1178,6 +2985,343 @@ export class TerrainView {
   /** Disable the satellite drape (keeps the textures for a later re-bind). */
   clearOrthoTextures() {
     this.detailUniforms.uOrthoFlags.value.set(0, 0, 0, 0);
+  }
+
+  /**
+   * Bind the baked single-surface water tiers: the EMODnet sea bathymetry map
+   * (depth / shore distance / sediment / mask) and the two river SDF tiers
+   * (signed distance / flow direction / width). Any tier may be null; the
+   * shader then falls back to its neutral 1x1 map for that slot.
+   */
+  setWaterTextures({ sea = null, hd = null, reg = null, meta = null } = {}) {
+    const u = this.detailUniforms;
+    const prep = (tex) => {
+      if (!tex) return;
+      // Linear data, NOT sRGB: these channels are physical metres / masks.
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.flipY = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+    };
+    prep(sea);
+    prep(hd);
+    prep(reg);
+
+    const boundsFor = (key, texUniform, boundsUniform) => {
+      const src = WATER_TIERS[key];
+      const m = (meta && meta[key]) || {};
+      const merged = {
+        xMin: m.xMin ?? src.xMin,
+        xMax: m.xMax ?? src.xMax,
+        zMin: m.zMin ?? src.zMin,
+        zMax: m.zMax ?? src.zMax,
+      };
+      u[boundsUniform].value.copy(waterBoundsVec4(merged));
+    };
+    boundsFor('sea', 'uSeaMap', 'uSeaBounds');
+    boundsFor('riversHd', 'uRiverSdfHd', 'uRiverHdBounds');
+    boundsFor('riversReg', 'uRiverSdfReg', 'uRiverRegBounds');
+
+    u.uSeaMap.value = sea || this._neutralSea;
+    u.uRiverSdfHd.value = hd || this._neutralRiver;
+    u.uRiverSdfReg.value = reg || this._neutralRiver;
+    u.uHasSeaMap.value = sea ? 1 : 0;
+    u.uHasRiverMap.value = (hd || reg) ? 1 : 0;
+
+    const any = sea || hd || reg;
+    this._waterState = any ? 'ready' : 'failed';
+    if (any) this._waterBind = { sea, hd, reg, meta };
+  }
+
+  /** Disable the baked water maps (keeps the textures for a later re-bind). */
+  clearWaterTextures() {
+    const u = this.detailUniforms;
+    u.uHasSeaMap.value = 0;
+    u.uHasRiverMap.value = 0;
+  }
+
+  /**
+   * Bind the baked road SDF tiers and the city bump / night-light map. Any tier
+   * may be null; the shader then falls back to its neutral 1x1 map for that
+   * slot and keeps the corresponding pass disabled.
+   */
+  setLandscapeTextures({ roadsHd = null, roadsReg = null, cityNight = null,
+                         cityNightHd = null, meta = null } = {}) {
+    const u = this.detailUniforms;
+    const prep = (tex) => {
+      if (!tex) return;
+      // Linear data, NOT sRGB: these channels are physical metres / masks.
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.flipY = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+    };
+    prep(roadsHd);
+    prep(roadsReg);
+    prep(cityNight);
+    prep(cityNightHd);
+
+    const boundsFor = (key, boundsUniform) => {
+      const src = LAND_TIERS[key];
+      const m = (meta && meta[key]) || {};
+      u[boundsUniform].value.copy(waterBoundsVec4({
+        xMin: m.xMin ?? src.xMin,
+        xMax: m.xMax ?? src.xMax,
+        zMin: m.zMin ?? src.zMin,
+        zMax: m.zMax ?? src.zMax,
+      }));
+    };
+    boundsFor('roadsHd', 'uRoadHdBounds');
+    boundsFor('roadsReg', 'uRoadRegBounds');
+    boundsFor('cityNight', 'uCityBounds');
+    boundsFor('cityNightHd', 'uCityHdBounds');
+    // R/A decoding constants straight from the bake metadata, so a change in
+    // sdfRangeM or the width denominator can never silently reshape the roads.
+    const roadTierMeta = (meta && (meta.roadsHd || meta.roadsReg)) || {};
+    u.uRoadSdfRangeM.value = Number.isFinite(roadTierMeta.sdfRangeM)
+      ? roadTierMeta.sdfRangeM : 60;
+    u.uRoadMaxWidthM.value = Number.isFinite(roadTierMeta.maxWidthM)
+      ? roadTierMeta.maxWidthM : 32;
+    // One-texel world size per tier, straight from the bake metadata, so the
+    // roof-relief gradient taps always land exactly one texel apart.
+    const pxOf = (key) => {
+      const src = LAND_TIERS[key];
+      const m = (meta && meta[key]) || {};
+      const bx = (m.xMax ?? src.xMax) - (m.xMin ?? src.xMin);
+      const bz = (m.zMax ?? src.zMax) - (m.zMin ?? src.zMin);
+      return [
+        Math.abs(m.pxSizeX ?? bx / Math.max(1, (m.width ?? 2048) - 1)),
+        Math.abs(m.pxSizeZ ?? bz / Math.max(1, (m.height ?? 2048) - 1)),
+      ];
+    };
+    const [regPxX, regPxZ] = pxOf('cityNight');
+    const [hdPxX, hdPxZ] = pxOf('cityNightHd');
+    u.uCityPx.value.set(regPxX, regPxZ, hdPxX, hdPxZ);
+
+    u.uRoadSdfHd.value = roadsHd || roadsReg || this._neutralRoad;
+    // If only the HD bitmap arrived, the regional slot stays neutral (roads
+    // then end at the HD box instead of being smeared across the valley); if
+    // only the regional one arrived, the HD slot reuses it AND the HD bounds
+    // collapse onto the regional box, so the inset mix is exactly seamless.
+    if (roadsReg && !roadsHd) u.uRoadHdBounds.value.copy(u.uRoadRegBounds.value);
+    u.uRoadSdfReg.value = roadsReg || this._neutralRoad;
+    u.uCityNight.value = cityNight || this._neutralCity;
+    // Without an HD city map the shader falls back to the regional one; if only
+    // the HD map arrived its bounds collapse onto the regional box so the
+    // inset mix is a no-op instead of a hard edge.
+    u.uCityNightHd.value = cityNightHd || this._neutralCity;
+    if (cityNightHd && !cityNight) u.uCityBounds.value.copy(u.uCityHdBounds.value);
+    u.uHasRoadMap.value = (roadsHd || roadsReg) ? 1 : 0;
+    u.uHasCityNight.value = cityNight ? 1 : 0;
+    u.uHasCityHd.value = cityNightHd ? 1 : 0;
+
+    const any = roadsHd || roadsReg || cityNight || cityNightHd;
+    this._landState = any ? 'ready' : 'failed';
+    if (any) {
+      this._landBind = { roadsHd, roadsReg, cityNight, cityNightHd, meta };
+    }
+  }
+
+  /** Disable the baked roads + city/night maps (keeps them for a re-bind). */
+  clearLandscapeTextures() {
+    const u = this.detailUniforms;
+    u.uHasRoadMap.value = 0;
+    u.uHasCityNight.value = 0;
+    u.uHasCityHd.value = 0;
+  }
+
+  /**
+   * Bind the baked OSM land-use / cultivation map (R cultivation, G forest,
+   * B bare rock, A urban). The HD tier is used when it arrives, otherwise the
+   * regional bake; either way it occupies the single `uLanduse` sampler so the
+   * terrain shader stays at 12 sampler2D uniforms (well under the 16 limit).
+   */
+  setLanduseTextures({ hd = null, reg = null, meta = null } = {}) {
+    const u = this.detailUniforms;
+    const tex = hd || reg || null;
+    const key = hd ? 'hd' : 'reg';
+    if (tex) {
+      // Linear data, NOT sRGB: these channels are masks / class ramps.
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.flipY = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      // Mipmaps + anisotropy keep the 19.5 m HD land-use texels from aliasing
+      // into confetti on distant fields; the shader also band-limits every
+      // procedural row pattern with twNyquist().
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 8;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+    }
+    const src = LANDUSE_TIERS[key];
+    const metaKey = key === 'hd' ? 'landuseHd' : 'landuseReg';
+    const m = (meta && (meta[metaKey] || meta[key])) || {};
+    u.uLanduseBounds.value.copy(waterBoundsVec4({
+      xMin: m.xMin ?? src.xMin,
+      xMax: m.xMax ?? src.xMax,
+      zMin: m.zMin ?? src.zMin,
+      zMax: m.zMax ?? src.zMax,
+    }));
+    u.uLanduse.value = tex || this._neutralLanduse;
+    u.uHasLanduse.value = tex ? 1 : 0;
+    this._landuseState = tex ? 'ready' : 'failed';
+    if (tex) this._landuseBind = { hd, reg, meta };
+  }
+
+  /** Disable the baked land-use map (keeps the texture for a later re-bind). */
+  clearLanduseTextures() {
+    this.detailUniforms.uHasLanduse.value = 0;
+  }
+
+  /**
+   * Build the single-draw-call distant urban night-light sprite layer from the
+   * baked OSM urban zones, optionally refined with the OSM building records so
+   * active towns also get scattered facade/window pinpoints. Lights sit 3-7 m
+   * above the terrain, fade in beyond ~800 m (where the 3D houses recede) and
+   * are only visible at night. The whole layer is one THREE.Points cloud
+   * capped at ~2000 sprites.
+   * Returns the number of sprites placed (0 when there is nothing to draw).
+   */
+  setNightLightSources(zones, buildings = null) {
+    this.clearNightLightSources();
+    const points = buildUrbanNightLights(zones, 2000, buildings);
+    if (!points) return 0;
+    this._nightLights = points;
+    points.userData.count = points.userData.lightCount;
+    this.group.add(points);
+    return points.userData.lightCount;
+  }
+
+  /** Remove the urban night-light sprite layer from the scene. */
+  clearNightLightSources() {
+    if (!this._nightLights) return;
+    this.group.remove(this._nightLights);
+    this._nightLights.geometry.dispose();
+    this._nightLights.material.dispose();
+    this._nightLights = null;
+  }
+
+  /** Lazily load the baked water tiers once the Vipava theater is active. */
+  _ensureWaterTextures() {
+    if (this._waterState !== 'idle') return;
+    // Headless Node: no Image/TextureLoader, so stay on the neutral fallbacks.
+    if (typeof window === 'undefined' || typeof document === 'undefined'
+        || typeof fetch !== 'function') {
+      this._waterState = 'failed';
+      return;
+    }
+    this._waterState = 'loading';
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    fetch(this._waterMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((meta) => {
+        const urlFor = (key) => (meta && meta[key] && meta[key].url)
+          || './media/' + WATER_TIERS[key].f;
+        return Promise.all([
+          load(urlFor('sea')).catch(() => null),
+          load(urlFor('riversHd')).catch(() => null),
+          load(urlFor('riversReg')).catch(() => null),
+        ]).then(([sea, hd, reg]) => {
+          this.setWaterTextures({ sea, hd, reg, meta });
+          // A theater switch during the download keeps the bind cached but
+          // must not paint Adriatic water over a procedural theater.
+          if (this.theater !== 'vipava') this.clearWaterTextures();
+          if (!sea) console.warn('VIPAVA · EMODnet sea map unavailable, using height-field sea');
+          if (!hd && !reg) console.warn('VIPAVA · river SDF maps unavailable, rivers fall back to meshes');
+        });
+      })
+      .catch((err) => {
+        this._waterState = 'failed';
+        console.warn('VIPAVA · water map load failed', err);
+      });
+  }
+
+  /** Lazily load the baked road SDFs + city/night map for the Vipava theater. */
+  _ensureLandscapeTextures() {
+    if (this._landState !== 'idle') return;
+    // Headless Node: no Image/TextureLoader, so stay on the neutral fallbacks.
+    if (typeof window === 'undefined' || typeof document === 'undefined'
+        || typeof fetch !== 'function') {
+      this._landState = 'failed';
+      return;
+    }
+    this._landState = 'loading';
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    fetch(this._landMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((meta) => {
+        const urlFor = (key) => (meta && meta[key] && meta[key].url)
+          || './media/' + LAND_TIERS[key].f;
+        return Promise.all([
+          load(urlFor('roadsHd')).catch(() => null),
+          load(urlFor('roadsReg')).catch(() => null),
+          load(urlFor('cityNight')).catch(() => null),
+          load(urlFor('cityNightHd')).catch(() => null),
+        ]).then(([roadsHd, roadsReg, cityNight, cityNightHd]) => {
+          this.setLandscapeTextures({ roadsHd, roadsReg, cityNight, cityNightHd, meta });
+          // A theater switch during the download keeps the bind cached but must
+          // not paint baked roads or night lights over a procedural theater.
+          if (this.theater !== 'vipava') this.clearLandscapeTextures();
+          if (!roadsHd && !roadsReg) console.warn('VIPAVA · road SDF maps unavailable, keeping 3D road ribbons');
+          if (!cityNight) console.warn('VIPAVA · city/night map unavailable, distant towns stay flat');
+        });
+      })
+      .catch((err) => {
+        this._landState = 'failed';
+        console.warn('VIPAVA · landscape map load failed', err);
+      });
+  }
+
+  /** Lazily load the baked OSM land-use / cultivation map for the Vipava theater. */
+  _ensureLanduseTextures() {
+    if (this._landuseState !== 'idle') return;
+    // Headless Node: no Image/TextureLoader, so stay on the neutral fallback.
+    if (typeof window === 'undefined' || typeof document === 'undefined'
+        || typeof fetch !== 'function') {
+      this._landuseState = 'failed';
+      return;
+    }
+    this._landuseState = 'loading';
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    fetch(this._landuseMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((meta) => {
+        const urlFor = (key, metaKey) => (meta && meta[metaKey] && meta[metaKey].url)
+          || './media/' + LANDUSE_TIERS[key].f;
+        return Promise.all([
+          load(urlFor('hd', 'landuseHd')).catch(() => null),
+          load(urlFor('reg', 'landuseReg')).catch(() => null),
+        ]).then(([hd, reg]) => {
+          this.setLanduseTextures({ hd, reg, meta });
+          // A theater switch during the download keeps the bind cached but must
+          // not paint OSM cultivation over a procedural theater.
+          if (this.theater !== 'vipava') this.clearLanduseTextures();
+          if (!hd && !reg) console.warn('VIPAVA · land-use map unavailable, cultivation stays procedural');
+        });
+      })
+      .catch((err) => {
+        this._landuseState = 'failed';
+        console.warn('VIPAVA · land-use map load failed', err);
+      });
   }
 
   /**
@@ -1531,32 +3675,12 @@ export class TerrainView {
         const wx = x + i * step;
         const wz = z + j * step;
         const h = hAt(i, j);
-        // Sea-datum sink: the open Adriatic is a flat h = 0.0 sheet in the DEM,
-        // so ANY jitter or ramp applied to it lifts mesh blobs above
-        // WaterSurface (SEA_LEVEL - 0.18) and speckles the whole open sea with
-        // rocky blotches. Pure sea/seabed (h <= 0.03) is therefore mapped
-        // monotonically onto [-16, -0.45] m: never a millimetre above -0.45,
-        // i.e. always under the water plane and under the -0.24 m shader
-        // discard plane. The coastal margin (0.03..1.1 m) keeps the organic
-        // cove / rocky-tooth jitter, windowed to exactly 0 at both ends, so
-        // inland ground (h >= 1.1 m: fields, buildings, airports) is untouched.
-        let meshH = h;
-        if (h <= 0.03) {
-          // Pure sea/seabed: guaranteed underwater (<= -0.45 m, well below WaterSurface -0.18 m)
-          // so zero open-sea vertices can ever poke above the water plane.
-          const t = smoothstep(-0.45, 0.03, h);
-          meshH = -16.0 + 15.55 * t;
-        } else if (h < 1.1) {
-          // Actual land-to-sea coastal margin (0.03..1.1 m): organic cove & rocky-tooth erosion.
-          // Deterministic world-space jitter carves jagged inlets/coves right along the real shore
-          // while inland farmland (> ~0.45 m) and deep open sea (<= 0.03 m) stay completely clean.
-          const band = smoothstep(0.03, 0.14, h) * (1.0 - smoothstep(0.32, 0.95, h));
-          const hc = band > 0 ? h + coastJitter(wx, wz) * band : h;
-          if (hc < 0.05) {
-            const t = smoothstep(-0.35, 0.05, hc);
-            meshH = -12.0 + (hc + 12.0) * t;
-          }
-        }
+        // Single-surface sea: pure sea/seabed vertices (h <= 0.03) are pinned
+        // exactly at SEA_LEVEL, and land vertices keep their true DEM height.
+        // No sinking to -16 m, no coastline jitter vertices: the terrain mesh
+        // itself is the water surface, so the old jagged horizontal tearing
+        // bands across Grado are gone and there is no second plane to overlap.
+        const meshH = h <= 0.03 ? SEA_LEVEL : h;
         positions[idx * 3] = wx;
 
         positions[idx * 3 + 1] = meshH;
@@ -1637,6 +3761,8 @@ export class TerrainView {
   update(dt, camera) {
     _cam.copy(camera.position);
     this.detailUniforms.uTerrTime.value += dt;
+    // Drives the single-surface sea waves, beach foam and river flow.
+    this.detailUniforms.uTime.value += dt;
     this.timeSinceRebuild += dt;
     const moved = Math.hypot(_cam.x - this.lastBuildX, _cam.z - this.lastBuildZ);
 
@@ -1658,6 +3784,14 @@ export class TerrainView {
       }
       this._stale.clear();
     }
+    // Perspective point-size scale: the urban night sprites must shrink with
+    // distance exactly like world-space geometry (real parallax, not a HUD).
+    if (this._nightLights) {
+      const proj = camera && camera.projectionMatrix;
+      if (proj && proj.elements) {
+        this._nightLights.material.uniforms.uSizeScale.value = 900 * proj.elements[5];
+      }
+    }
     this.water.update(dt, camera);
   }
 
@@ -1667,6 +3801,14 @@ export class TerrainView {
     if (sunColor) this.detailUniforms.uTerrSunColor.value.copy(sunColor);
     // Aerial perspective haze tint follows the live sky.
     if (skyColor) this.detailUniforms.uTerrSkyColor.value.copy(skyColor);
+    // Distant urban sprites only light up below the horizon (nightFactor 0 by
+    // day, 1 once the sun is ~3.4 deg down - the same ramp as the terrain
+    // emissive pass, so the 2D glow and the sprite layer switch together).
+    if (sunDir && this._nightLights) {
+      const night = smoothstep(0.06, -0.06, sunDir.y);
+      this._nightLights.material.uniforms.uNight.value = night;
+      this._nightLights.visible = night > 0.01;
+    }
     this.water.setAtmosphere(sunDir, sunColor, skyColor);
   }
 
@@ -1685,7 +3827,32 @@ export class TerrainView {
       }
       this._orthoBind = null;
     }
+    if (this._waterBind) {
+      for (const tex of [this._waterBind.sea, this._waterBind.hd, this._waterBind.reg]) {
+        if (tex && tex !== this._neutralSea && tex !== this._neutralRiver) tex.dispose();
+      }
+      this._waterBind = null;
+    }
+    if (this._landBind) {
+      for (const tex of [this._landBind.roadsHd, this._landBind.roadsReg,
+        this._landBind.cityNight, this._landBind.cityNightHd]) {
+        if (tex && tex !== this._neutralRoad && tex !== this._neutralCity) tex.dispose();
+      }
+      this._landBind = null;
+    }
+    if (this._landuseBind) {
+      for (const tex of [this._landuseBind.hd, this._landuseBind.reg]) {
+        if (tex && tex !== this._neutralLanduse) tex.dispose();
+      }
+      this._landuseBind = null;
+    }
+    this.clearNightLightSources();
     if (this._neutralOrtho) this._neutralOrtho.dispose();
+    if (this._neutralSea) this._neutralSea.dispose();
+    if (this._neutralRiver) this._neutralRiver.dispose();
+    if (this._neutralRoad) this._neutralRoad.dispose();
+    if (this._neutralCity) this._neutralCity.dispose();
+    if (this._neutralLanduse) this._neutralLanduse.dispose();
     this.group.removeFromParent();
     this.material.dispose();
     this.water.dispose();
@@ -1890,6 +4057,11 @@ class WaterSurface {
       fog: true,
     });
     this.mesh = new THREE.Mesh(geo, this.material);
+    // The terrain shader now owns the entire sea surface (EMODnet bathymetry,
+    // waves, foam, wet sand) as a single sheet at SEA_LEVEL, so this overlapping
+    // plane must never draw: keeping the class exported/intact preserves every
+    // import while removing the duplicate surface and all of its overdraw.
+    this.mesh.visible = false;
     // Sit slightly BELOW sea datum (SEA_LEVEL - 0.18) so the sheet hides the
     // sunk seabed (<= -16 m) while dry coastal land (>= 0.05 m) stands proud of
     // it: no flooded farmland puddles, no plane slicing through the fields.
