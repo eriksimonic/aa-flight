@@ -1,0 +1,187 @@
+{
+ "areaBoxes": [
+  [
+   45.78,
+   13.56,
+   46.02,
+   14.02
+  ],
+  [
+   45.61,
+   13.73,
+   45.69,
+   13.84
+  ],
+  [
+   45.78,
+   13.49,
+   45.84,
+   13.58
+  ],
+  [
+   45.52,
+   13.7,
+   45.57,
+   13.78
+  ],
+  [
+   45.5,
+   13.55,
+   45.55,
+   13.62
+  ],
+  [
+   45.5,
+   13.62,
+   45.55,
+   13.68
+  ],
+  [
+   45.75,
+   14.18,
+   45.8,
+   14.24
+  ],
+  [
+   45.66,
+   13.84,
+   45.73,
+   14.0
+  ],
+  [
+   45.98,
+   14.0,
+   46.03,
+   14.06
+  ],
+  [
+   46.14,
+   13.7,
+   46.2,
+   13.77
+  ],
+  [
+   45.67,
+   13.37,
+   45.7,
+   13.42
+  ]
+ ],
+ "bytes": 1249288,
+ "classCodes": {
+  "living_street": 8,
+  "pedestrian": 9,
+  "primary": 0,
+  "primary_link": 1,
+  "residential": 7,
+  "secondary": 2,
+  "secondary_link": 3,
+  "service": 10,
+  "tertiary": 4,
+  "tertiary_link": 5,
+  "unclassified": 6
+ },
+ "classes": {
+  "living_street": {
+   "lengthKm": 45.374,
+   "roadNetCoveragePct": 0.0,
+   "ways": 520
+  },
+  "pedestrian": {
+   "lengthKm": 61.269,
+   "roadNetCoveragePct": 0.5,
+   "ways": 1018
+  },
+  "primary": {
+   "lengthKm": 23.924,
+   "roadNetCoveragePct": 9.1,
+   "ways": 268
+  },
+  "primary_link": {
+   "lengthKm": 6.901,
+   "roadNetCoveragePct": 21.5,
+   "ways": 92
+  },
+  "residential": {
+   "lengthKm": 1082.821,
+   "roadNetCoveragePct": 0.3,
+   "ways": 7443
+  },
+  "secondary": {
+   "lengthKm": 272.35,
+   "roadNetCoveragePct": 1.6,
+   "ways": 1462
+  },
+  "secondary_link": {
+   "lengthKm": 6.876,
+   "roadNetCoveragePct": 13.1,
+   "ways": 86
+  },
+  "service": {
+   "lengthKm": 484.082,
+   "roadNetCoveragePct": 0.5,
+   "ways": 4365
+  },
+  "tertiary": {
+   "lengthKm": 462.614,
+   "roadNetCoveragePct": 0.2,
+   "ways": 1707
+  },
+  "tertiary_link": {
+   "lengthKm": 4.533,
+   "roadNetCoveragePct": 6.2,
+   "ways": 95
+  },
+  "unclassified": {
+   "lengthKm": 1205.9,
+   "roadNetCoveragePct": 0.4,
+   "ways": 3552
+  }
+ },
+ "format": "FSTR v1",
+ "lat0": 45.8878,
+ "lon0": 13.8869,
+ "mPerDegLat": 111132.92,
+ "mPerDegLon": 77550.65552424808,
+ "originX": -40500.0,
+ "originZ": -35000.0,
+ "roadNetDupFraction": 0.8,
+ "roadNetDuplicateClasses": [
+  "primary"
+ ],
+ "simplifyToleranceM": 0.5,
+ "skipped": {
+  "area": 6311,
+  "bridge": 35175,
+  "degenerate": 7,
+  "dup": 2121,
+  "kept_ways": 20608,
+  "outside": 884607,
+  "parking": 249365,
+  "roadnet_dup": 1047,
+  "tunnel": 9099,
+  "ways_seen_highway": 1208340
+ },
+ "sources": [
+  "nord-est-latest.osm.pbf",
+  "slovenia-latest.osm.pbf"
+ ],
+ "tileCount": 3642,
+ "tileSizeM": 500.0,
+ "unpavedSurfaces": [
+  "gravel",
+  "fine_gravel",
+  "compacted",
+  "unpaved",
+  "dirt",
+  "earth",
+  "ground",
+  "pebblestone",
+  "sand",
+  "mud",
+  "rock",
+  "grass"
+ ],
+ "version": 1,
+ "wayCount": 29898
+}

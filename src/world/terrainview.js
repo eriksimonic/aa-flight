@@ -140,6 +140,16 @@ export class TerrainView {
     }
   }
 
+  /**
+   * Radius (m) inside which the baked town streets are drawn as 3D ribbons.
+   * The paved road SDF paint fades out across it so the two never overlap.
+   * Pass 0 (or null) to restore the paint everywhere.
+   */
+  setStreetMeshRange(rangeM) {
+    const r = Number.isFinite(rangeM) && rangeM > 0 ? rangeM : 0;
+    this.detailUniforms.uStreetMeshRange.value = r;
+  }
+
   setAtmosphere(sunDir, sunColor, skyColor) {
     // Keep the terrain sheen in step with the sun used by sky + water.
     if (sunDir) this.detailUniforms.uTerrSunDir.value.copy(sunDir);

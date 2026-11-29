@@ -89,6 +89,17 @@ ${DETAIL_WATER}
         float rwFw = clamp( fwidth( roadEdgeM ), 0.0,
                             2.0 * max( pxM, 0.05 ) + 0.75 );
 
+        // Baked town streets inside uStreetMeshRange are real 3D ribbons now, so
+        // the paved SDF paint fades out there: 0 at 0.8 R from the camera (the
+        // ribbon zone), back to 1 at R. Gravel keeps its paint, since the ribbons
+        // are paved and gravel only. The fade rides on roadMask, so the normal
+        // (bump flattening) and sheen passes that read roadMask follow it.
+        float rwStreetFade = 1.0;
+        if ( uStreetMeshRange > 0.5 ) {
+          rwStreetFade = smoothstep( uStreetMeshRange * 0.8, uStreetMeshRange,
+                                     distance( vTerrWorld.xz, cameraPosition.xz ) );
+        }
+
         // Only genuine carriageways (wider than a footpath) and only near the
         // asphalt: the SDF runs 60 m out from every centreline.
         if ( roadWidthM > 1.5 && roadEdgeM < 6.0 ) {
@@ -107,7 +118,7 @@ ${DETAIL_WATER}
           // (suppressed on unpaved gravel/dirt tracks so they don't grow borders).
           float rwShoulder = smoothstep( 0.0, 0.35, roadEdgeM )
                            * ( 1.0 - smoothstep( 1.9, 2.75, roadEdgeM ) )
-                           * rwWidthGate * ( 1.0 - roadGravel );
+                           * rwWidthGate * ( 1.0 - roadGravel ) * rwStreetFade;
           if ( rwShoulder > 0.001 ) {
             float rwPebFade = twNyquist( 5.0, pxM );
             float rwPeb = 0.5;
@@ -127,6 +138,7 @@ ${DETAIL_WATER}
           roadMask = ( rwTex.a > 0.02 )
                    ? ( 1.0 - smoothstep( -aa, aa, roadEdgeM ) ) * cov * rwWidthGate
                    : 0.0;
+          roadMask *= mix( rwStreetFade, 1.0, roadGravel );
           if ( roadMask > 0.001 ) {
             float rwAggFade = twNyquist( 0.45, pxM );
             float rwAgg = 0.0;

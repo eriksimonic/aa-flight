@@ -3,7 +3,8 @@
 import { CONFIG, QUALITY, THEATERS } from '../config.js';
 import { TerrainEdits, setActiveTerrainEdits } from '../world/terrain_edits.js';
 import { setActiveDEM, setCustomAirports, terrainHeight } from '../world/terrain.js';
-import { loadVipavaDEM, loadVipavaOSM, loadVipavaBuildings, loadVipavaWater, loadVipavaSurfaceMasks } from '../world/dem.js';
+import { loadVipavaDEM, loadVipavaOSM, loadVipavaBuildings, loadVipavaStreets, loadVipavaWater, loadVipavaSurfaceMasks } from '../world/dem.js';
+import { STREET_MESH_RANGE } from '../world/buildings/constants.js';
 import { clearSettlementCaches } from '../world/settlements.js';
 
 export class AppTheaterMethods {
@@ -51,8 +52,9 @@ export class AppTheaterMethods {
       let osm = null;
       let buildingsBin = null;
       let water = null;
+      let streets = null;
       try {
-        [dem, osm, buildingsBin, water] = await Promise.all([
+        [dem, osm, buildingsBin, water, streets] = await Promise.all([
           loadVipavaDEM(
             th.demUrl || './media/vipava_dem.png',
             th.metaUrl || './media/vipava_meta.json',
@@ -63,6 +65,7 @@ export class AppTheaterMethods {
           loadVipavaOSM().catch(() => null),
           loadVipavaBuildings().catch(() => null),
           loadVipavaWater().catch(() => null),
+          loadVipavaStreets().catch(() => null),
         ]);
       } catch (err) {
         console.warn('VIPAVA · dataset load failed, keeping procedural terrain', err);
@@ -83,6 +86,11 @@ export class AppTheaterMethods {
           buildingsBin?.records || osm?.buildings || null,
           osm?.urbanZones || null,
         );
+        // Baked town streets as real-width 3D ribbons near the camera; the
+        // paved SDF paint fades out over the same radius (null-safe: no file,
+        // no ribbons, no fade).
+        this.world.buildings.setCustomStreets(streets || null);
+        this.world.terrain.setStreetMeshRange(streets ? STREET_MESH_RANGE : 0);
         // Distant 3D night-light sprites: one additive THREE.Points cloud built
         // from the same OSM urban zones plus the individual building records,
         // so far towns have real parallax depth at night where the 3D houses
@@ -193,6 +201,8 @@ export class AppTheaterMethods {
         setActiveDEM(null);
         setCustomAirports(null);
         this.world.buildings.setCustomBuildings(null);
+        this.world.buildings.setCustomStreets(null);
+        this.world.terrain.setStreetMeshRange(0);
         this.world.roads.setCustomRoads(null);
         this.world.roadTraffic.clear();
         this.world.setWaterData(null);
@@ -208,6 +218,8 @@ export class AppTheaterMethods {
       setActiveDEM(null);
       setCustomAirports(null);
       this.world.buildings.setCustomBuildings(null);
+      this.world.buildings.setCustomStreets(null);
+      this.world.terrain.setStreetMeshRange(0);
       this.world.roads.setCustomRoads(null);
       this.world.roadTraffic.clear();
       this.world.setWaterData(null);

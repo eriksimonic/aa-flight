@@ -9,6 +9,15 @@ export const MAX_CRATERS = 64;
 export const ROAD_SAMPLE_STEP = 20; // metres between terrain samples along a street
 export const STREET_RANGE = 15000; // ribbons are only built this close to the camera
 export const STREET_REBUILD_DIST = 1200; // rebuild the ribbon mesh after this much travel
+// Baked town streets (FSTR centre lines) are drawn as real-width 3D ribbons this
+// close to the camera. The terrain SDF paint fades out across the same radius
+// (uStreetMeshRange), so the two hand over without a line.
+export const STREET_MESH_RANGE = 1400;
+// The ribbon set is rebuilt after the camera has moved this far, and it is built
+// STREET_MESH_MARGIN wider than the range, so a camera anywhere within the rebuild
+// hysteresis still has every street inside STREET_MESH_RANGE under its ribbons.
+export const STREET_MESH_REBUILD_M = 300;
+export const STREET_MESH_MARGIN = 350;
 
 export const COLLAPSE_MIN = 2.4; // seconds
 export const COLLAPSE_SPAN = 1.4; // extra seconds, hashed per building (2.4..3.8 s)

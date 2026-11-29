@@ -85,6 +85,7 @@ uniform float uHasCityNight;
 uniform float uHasCityHd;
 uniform float uRoadSdfRangeM; // metres encoded across the R channel (60)
 uniform float uRoadMaxWidthM; // A-channel denominator, metres of asphalt (32)
+uniform float uStreetMeshRange; // m: paved SDF paint fades out 0.8..1.0 x this from the camera, where 3D ribbons draw it (0 = off)
 
 // Baked OSM land-use map (scripts/bake_landuse.py). One linear RGBA data
 // texture chosen from the HD tier (falling back to the regional bake):

@@ -1,4 +1,4 @@
-import { CUSTOM_SETTLEMENT_ID, LARGE_SETTLEMENT_RADIUS, LOD_THRESHOLDS, PLINTH_STONE, ROOF_INDUSTRIAL, ROOF_SLATE, ROOF_TAUPE, ROOF_TERRACOTTA, SHADOW_NEAR_R, STREET_RANGE, STREET_REBUILD_DIST, _c, _e, _m, _p, _q, _s, buildingKey } from './constants.js';
+import { CUSTOM_SETTLEMENT_ID, LARGE_SETTLEMENT_RADIUS, LOD_THRESHOLDS, PLINTH_STONE, ROOF_INDUSTRIAL, ROOF_SLATE, ROOF_TAUPE, ROOF_TERRACOTTA, SHADOW_NEAR_R, STREET_MESH_MARGIN, STREET_MESH_RANGE, STREET_MESH_REBUILD_M, STREET_RANGE, STREET_REBUILD_DIST, _c, _e, _m, _p, _q, _s, buildingKey } from './constants.js';
 import { buildStreetRibbonData } from './street_ribbons.js';
 import { shade } from './util.js';
 import { clamp, hash2 } from '../noise.js';
@@ -346,6 +346,7 @@ export class BuildingRebuildMethods {
     } else {
       this.roadMesh.visible = false;
     }
+    this._updateCustomStreets(camX, camZ);
 
     this.lightMesh.count = ln;
     this._uploadInstances('light', this.lightMesh, ln);
@@ -553,17 +554,86 @@ export class BuildingRebuildMethods {
     }
   }
 
-  _rebuildStreetRibbons(streets) {
-    const data = buildStreetRibbonData(streets, terrainHeight);
+  _rebuildStreetRibbons(streets, mesh = this.roadMesh, lift = undefined) {
+    const data = buildStreetRibbonData(streets, terrainHeight, lift === undefined ? {} : { lift });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
     geo.computeBoundingSphere();
-    this.roadMesh.geometry.dispose();
-    this.roadMesh.geometry = geo;
-    this.roadMesh.visible = data.segmentCount > 0;
-    this.stats.streetSegments = data.segmentCount;
+    mesh.geometry.dispose();
+    mesh.geometry = geo;
+    mesh.visible = data.segmentCount > 0;
+    if (mesh === this.roadMesh) this.stats.streetSegments = data.segmentCount;
+    return data.segmentCount;
+  }
+
+  /**
+   * Real-width 3D ribbons for the baked town streets (FSTR centre lines).
+   * Rebuilt when the camera has moved STREET_MESH_REBUILD_M since the last build;
+   * the set covers STREET_MESH_RANGE + STREET_MESH_MARGIN around that point.
+   * Paved streets go to `customRoadMesh`, unpaved ones to `customGravelMesh`.
+   */
+  _updateCustomStreets(camX, camZ) {
+    if (!this.customRoadMesh || !this.customGravelMesh) return;
+    if (!this.customStreets) {
+      this.customRoadMesh.visible = false;
+      this.customGravelMesh.visible = false;
+      this._customStreetX = undefined;
+      this._customStreetZ = undefined;
+      this.stats.customStreets = 0;
+      return;
+    }
+    const mdx = camX - (this._customStreetX ?? Infinity);
+    const mdz = camZ - (this._customStreetZ ?? Infinity);
+    if (mdx * mdx + mdz * mdz <= STREET_MESH_REBUILD_M * STREET_MESH_REBUILD_M) return;
+
+    const { paved, gravel } = this._gatherCustomStreets(camX, camZ, STREET_MESH_RANGE + STREET_MESH_MARGIN);
+    this._rebuildStreetRibbons(paved, this.customRoadMesh, 0.34);
+    this._rebuildStreetRibbons(gravel, this.customGravelMesh, 0.30);
+    this._customStreetX = camX;
+    this._customStreetZ = camZ;
+    this.stats.customStreets = paved.length + gravel.length;
+  }
+
+  /**
+   * Collect `{x1, z1, x2, z2, width}` segments of the baked streets within
+   * `range` metres of (camX, camZ). Tiles are culled by their rectangle first.
+   */
+  _gatherCustomStreets(camX, camZ, range) {
+    const paved = [];
+    const gravel = [];
+    const cs = this.customStreets;
+    const r2 = range * range;
+    const size = cs.tileSize;
+    for (const tile of cs.tiles) {
+      const x0 = cs.originX + tile.tx * size;
+      const z0 = cs.originZ + tile.tz * size;
+      const ddx = Math.max(x0 - camX, 0, camX - (x0 + size));
+      const ddz = Math.max(z0 - camZ, 0, camZ - (z0 + size));
+      if (ddx * ddx + ddz * ddz > r2) continue;
+      for (const way of tile.ways) {
+        const pts = way.pts;
+        const out = way.unpaved ? gravel : paved;
+        for (let i = 0; i + 3 < pts.length; i += 2) {
+          const x1 = pts[i];
+          const z1 = pts[i + 1];
+          const x2 = pts[i + 2];
+          const z2 = pts[i + 3];
+          // Segment vs camera: nearest point on the segment, squared distance.
+          const sx = x2 - x1;
+          const sz = z2 - z1;
+          const l2 = sx * sx + sz * sz;
+          let t = l2 > 0 ? ((camX - x1) * sx + (camZ - z1) * sz) / l2 : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const px = x1 + sx * t - camX;
+          const pz = z1 + sz * t - camZ;
+          if (px * px + pz * pz > r2) continue;
+          out.push({ x1, z1, x2, z2, width: way.width });
+        }
+      }
+    }
+    return { paved, gravel };
   }
 }

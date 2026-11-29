@@ -176,6 +176,25 @@ export class BuildingStreamingMethods {
     return this.customSettlement;
   }
 
+  /**
+   * Install the baked town street centre lines (parseStreetsBinary output).
+   * They are drawn as real-width ribbons near the camera; `null` removes them.
+   * The terrain's paved SDF paint must fade out over the same radius, which the
+   * caller sets with terrain.setStreetMeshRange(STREET_MESH_RANGE) or 0.
+   *
+   * @param {{tiles: Array, tileSize: number, originX: number, originZ: number}|null} parsed
+   */
+  setCustomStreets(parsed) {
+    const valid = parsed && Array.isArray(parsed.tiles) && parsed.tiles.length > 0
+      && parsed.tileSize > 0;
+    this.customStreets = valid ? parsed : null;
+    // Force a ribbon rebuild on the next rebuild pass (and drop the old set).
+    this._customStreetX = undefined;
+    this._customStreetZ = undefined;
+    this._needsRebuild = true;
+    return this.customStreets;
+  }
+
   /** Iterate buildings of `s` overlapping the square `(cx ± r, cz ± r)`. */
   _buildingsInBox(s, cx, cz, r) {
     if (!s.cells) return s.buildings;

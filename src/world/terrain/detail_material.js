@@ -76,6 +76,8 @@ export function createDetailUniforms(view) {
     uHasRoadMap: { value: 0 },
     uRoadSdfRangeM: { value: 60 },
     uRoadMaxWidthM: { value: 32 },
+    // Baked town streets drawn as 3D ribbons within this radius (0 = SDF paint only).
+    uStreetMeshRange: { value: 0 },
     uHasCityNight: { value: 0 },
     uHasCityHd: { value: 0 },
     // OSM land-use map: neutral 1x1 zero map until the Vipava bake arrives.

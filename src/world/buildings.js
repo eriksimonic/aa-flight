@@ -11,7 +11,7 @@
 // DOM/WebGL call, so `tests/cities_destruction_test.mjs` can drive applyBlast,
 // craters and rubble collapse directly under Node.
 
-import { RUIN_FIRE_LIFE, _moonCol, _nightAmb } from './buildings/constants.js';
+import { RUIN_FIRE_LIFE, STREET_MESH_REBUILD_M, _moonCol, _nightAmb } from './buildings/constants.js';
 import { makeBuildingMaterial, makePlinthMaterial, makeRoofMaterial } from './buildings/materials.js';
 import { makeGableRoofGeometry, makeHipRoofGeometry } from './buildings/roof_geometry.js';
 import { makeCraterTexture, makeStreetTexture, makeUrbanTexture } from './buildings/textures.js';
@@ -52,6 +52,12 @@ export class BuildingSystem {
     this._needsRebuild = true;
     // Baked real-world settlement (OSM). null = pure procedural cities.
     this.customSettlement = null;
+    // Baked town streets (parsed FSTR tiles) and their ribbon build centre.
+    this.customStreets = null;
+    this._customStreetX = undefined;
+    this._customStreetZ = undefined;
+    this.customRoadMesh = null;
+    this.customGravelMesh = null;
     this.stats = {
       buildings: 0, roads: 0, settlements: 0, lights: 0,
       destroyed: 0, craters: 0, ruins: 0, ruinFires: 0,
@@ -224,6 +230,35 @@ export class BuildingSystem {
     this.roadMesh.visible = false;
     this.scene.add(this.roadMesh);
 
+    // Baked town streets: real-width ribbons (asphalt, and gravel for unpaved
+    // ways). Polygon offset keeps paved ribbons on top where they overlap gravel.
+    this.customRoadMaterial = new THREE.MeshLambertMaterial({
+      color: 0x575a5c, // mid-dark asphalt, ~0.10 linear albedo
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -4,
+    });
+    this.customRoadMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.customRoadMaterial);
+    this.customRoadMesh.frustumCulled = false;
+    this.customRoadMesh.receiveShadow = true;
+    this.customRoadMesh.name = 'town-streets';
+    this.customRoadMesh.visible = false;
+    this.scene.add(this.customRoadMesh);
+    this.customGravelMaterial = new THREE.MeshLambertMaterial({
+      color: 0x9a9184, // light gravel / dust, ~0.3 linear albedo
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    this.customGravelMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.customGravelMaterial);
+    this.customGravelMesh.frustumCulled = false;
+    this.customGravelMesh.receiveShadow = true;
+    this.customGravelMesh.name = 'town-gravel';
+    this.customGravelMesh.visible = false;
+    this.scene.add(this.customGravelMesh);
+
     const bulbGeo = new THREE.SphereGeometry(0.9, 5, 4);
     this.lightMaterial = new THREE.MeshBasicMaterial({
       color: 0xffc46b, toneMapped: false, transparent: true, opacity: 0,
@@ -356,7 +391,12 @@ export class BuildingSystem {
     const dx = camera.position.x - this._lastX;
     const dz = camera.position.z - this._lastZ;
     const dAlt = Math.abs(camera.position.y - this._lastAlt);
-    if (dx * dx + dz * dz > 250 * 250 || dAlt > 650 || this._needsRebuild) {
+    // Baked town streets carry their own 300 m rebuild distance, so the
+    // ribbons never drift past their build margin between 250 m rebuilds.
+    const sdx = camera.position.x - (this._customStreetX ?? Infinity);
+    const sdz = camera.position.z - (this._customStreetZ ?? Infinity);
+    const streetMoved = this.customStreets && sdx * sdx + sdz * sdz > STREET_MESH_REBUILD_M * STREET_MESH_REBUILD_M;
+    if (dx * dx + dz * dz > 250 * 250 || dAlt > 650 || this._needsRebuild || streetMoved) {
       this.rebuild(camera);
     }
   }
@@ -378,6 +418,10 @@ export class BuildingSystem {
     this.ruinMesh.geometry.dispose();
     this.roadMesh.geometry.dispose();
     this.roadMaterial.dispose();
+    this.customRoadMesh?.geometry.dispose();
+    this.customGravelMesh?.geometry.dispose();
+    this.customRoadMaterial?.dispose();
+    this.customGravelMaterial?.dispose();
     this.streetTexture?.dispose();
     this.lightMesh.geometry.dispose();
     this.lightMaterial.dispose();
@@ -406,6 +450,8 @@ export class BuildingSystem {
     this.hipRoofShadowMesh?.removeFromParent();
     this.hipRoofShadowMesh = null;
     this.roadMesh.removeFromParent();
+    this.customRoadMesh?.removeFromParent();
+    this.customGravelMesh?.removeFromParent();
     this.lightMesh.removeFromParent();
     this.craterMesh.removeFromParent();
   }
