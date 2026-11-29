@@ -90,17 +90,16 @@ export const DETAIL_NORMAL = /* glsl */`
   float rLen = length( rockGradN );
   rockGradN *= 0.72 / ( 0.72 + rLen );
 
-  // 4a-quater) Karst cliff ledges and crag joints. The albedo pass already
-  // assembled the Nyquist-faded world-space relief slope of the sedimentary
-  // ledges (dH/dy from true elevation), the vertical fractures (dH/du) and the
-  // limestone grain; saturate it with the same hyperbolic falloff as detailG so
-  // a ledge rim can never fold the normal, then let grazing sunlight carve
-  // crisp 3D beds and block faces across Nanos and the Julian Alps. The .y term
-  // tilts the wall normal into the ledge so each bed catches the sun on its
-  // upper face and falls dark into the undercut.
+  // 4a-quater) Karst rock relief. The albedo pass assembled a world-space
+  // TANGENT gradient of fall-line gully and scree streaks (stretched 1:6 down
+  // the slope, plus fine grain), so it has no elevation-spaced ledges and draws
+  // no contour rings. Scale it by the rock weight and saturate it with the same
+  // hyperbolic falloff as detailG, so a streak can never fold the normal. Its
+  // amplitude sits well below the old ledge relief, enough for grazing sun to
+  // rake the gullies without carving the face into bands.
   vec3 cliffG = twCliffGrad * ( twCliffW * bumpFade * mix( 0.55, 1.0, sunBump ) );
   float clLen = length( cliffG );
-  cliffG *= 0.56 / ( 0.56 + clLen );
+  cliffG *= 0.30 / ( 0.30 + clLen );
 
   // 4a-quinquies) Water is a sheet, not a forest floor. Every land micro-bump
   // assembled above (tree-crown domes and leaf ruffle, open-land furrows and

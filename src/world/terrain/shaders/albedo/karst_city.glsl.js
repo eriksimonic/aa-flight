@@ -1,102 +1,111 @@
-// Albedo passes 3j (triplanar Karst limestone) and 3k (long-distance city fabric).
-export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Triplanar / elevation-stratified Karst limestone cliffs. Nanos, the Kras
-  // escarpment (Duino, Contovello) and the Julian Alps walls are near vertical,
-  // so a plan-projected detail pass smears every octave into long vertical
-  // streaks and the satellite ortho underneath reads as blurry grey pixels.
-  // This pass samples the ledge / fracture / grain stack in WORLD ELEVATION,
-  // projected along the two face diagonals (x+z) and (x-z) and blended by the
-  // surface normal's XZ facing: the diagonal that runs ALONG the wall gets no
-  // weight (its contour coordinate is constant there), so a vertical cliff
-  // keeps metre-true strata at any camera angle. Every octave is Nyquist-
-  // limited by the per-face pixel footprint, so nothing aliases at altitude.
-  // State is declared at main() scope (initialized neutral) because
-  // DETAIL_NORMAL reads it to carve crisp ledges into the lighting normal.
-  float twCliffW = 0.0;                 // steep dry rock weight (0..1)
-  vec3 twCliffGrad = vec3( 0.0 );       // dH/dx, dH/dy, dH/dz of the crag relief
+// Albedo passes 3j (evidence-gated Karst rock faces) and 3k (long-distance city fabric).
+export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Karst rock faces. Rock is painted only where the land is EVIDENCED as
+  // rock: the baked OSM land-use B channel (bare_rock / scree / cliff / quarry)
+  // or a bright, desaturated orthophoto pixel. Shaded forest, green or brown
+  // ground, farmland and every road corridor (plus 20 m verge) never qualify.
+  // The ortho drape is kept: rock pixels get only a mild neutral limestone grade
+  // and a close-range multiplier around 1.0. The relief runs DOWN the fall line
+  // (gully and scree streaks stretched 1:6 along the slope, plus fine grain),
+  // never along world elevation, so a sloping face cannot grow contour rings.
+  // twCliffW / twCliffGrad are consumed by DETAIL_NORMAL (normal.glsl.js 4a-quater).
+  float twCliffW = 0.0;                 // rock weight (0..1)
+  vec3 twCliffGrad = vec3( 0.0 );       // world-space tangent relief gradient (m/m)
   {
-    float cliffMask = smoothstep( 0.32, 0.58, terrSlope )
-                    * ( 1.0 - swSeaBlend ) * ( 1.0 - swRiverMask );
-    // Karst stone never bleaches a forested tree line: the canopy keeps its own
-    // crowns, and only the bare rock fraction of a steep slope goes limestone.
-    cliffMask *= ( 1.0 - forestMask * 0.92 );
-    // Metres per pixel measured ON THE FACE: the plan footprint is meaningless
-    // on a wall, so take the larger of the XZ and the true vertical footprint.
+    // Metres per pixel measured ON THE FACE: the larger of the XZ and the true
+    // vertical footprint, so a near-vertical wall gets its own Nyquist budget.
     float pxC = max( pxM, max( fwidth( vTerrWorld.y ), 0.05 ) );
 
-    // Below the blend floor, or once a pixel averages away the finest ~3 m bed
-    // (pxC > 220 m/px is ~40 km out), the pass cannot change the pixel: skip
-    // the twelve noise fetches entirely.
-    if ( cliffMask > 0.02 && pxC < 220.0 ) {
-      float hA = ( vTerrWorld.x + vTerrWorld.z ) * 0.70710678;
-      float hB = ( vTerrWorld.x - vTerrWorld.z ) * 0.70710678;
+    // Steep ground only, never water.
+    float slopeG = smoothstep( 0.30, 0.55, terrSlope )
+                 * ( 1.0 - swSeaBlend ) * ( 1.0 - swRiverMask );
 
-      // How fast each diagonal contour actually moves across the face. A wall
-      // whose normal lies along (1,0,1) leaves hA constant (stretched) and vice
-      // versa, so weight each projection by the other one's tangent rate.
-      vec2 nXZ = terrN.xz;
-      float nL = max( length( nXZ ), 1e-4 );
-      float nxn = nXZ.x / nL;
-      float nzn = nXZ.y / nL;
-      float wA = abs( nxn - nzn );
-      float wB = abs( nxn + nzn );
-      float wS = 1.0 / ( wA + wB + 1e-3 );
+    // OSM evidence. luGate is 0 outside the land-use coverage, so both terms
+    // fall to zero there and the ortho test alone decides.
+    float osmRock = luGate * smoothstep( 0.10, 0.45, luTex.b );
+    float osmForest = luGate * smoothstep( 0.55, 0.75, luTex.g );
 
-      vec3 stkA, stkB;
-      vec2 gA, gB;
-      twKarstCliff( hA, vTerrWorld.y, pxC, stkA, gA );
-      twKarstCliff( hB, vTerrWorld.y, pxC, stkB, gB );
+    // Ortho evidence: bright AND grey. Shaded forest (linear luminance below
+    // ~0.1) fails the luminance test; grass, soil and shaded blue canopy fail
+    // the saturation test. Only pale, low-chroma ground can be rock.
+    float oLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
+    float oMax = max( terrAlb.r, max( terrAlb.g, terrAlb.b ) );
+    float oMin = min( terrAlb.r, min( terrAlb.g, terrAlb.b ) );
+    float oSat = ( oMax - oMin ) / max( oMax, 0.02 );
+    // Wide ramps: a transitional pixel gets a partial weight, so the rock edge
+    // follows the photo's soft tone instead of a hard swirl of accept/reject.
+    float orthoRock = smoothstep( 0.10, 0.22, oLum )
+                    * ( 1.0 - smoothstep( 0.16, 0.34, oSat ) );
 
-      vec3 kMix = ( stkA * wA + stkB * wB ) * wS;
-      // A 50/50 axis-aligned wall averages two independent joint sets, which
-      // would halve their contrast. max(w)/(wA+wB) is the effective coverage of
-      // the dominant projection, so divide it back out around each neutral mean.
-      float kGain = ( wA + wB ) / max( max( wA, wB ), 1e-3 );
-      vec3 kstk = vec3(
-        clamp( 0.55 + ( kMix.x - 0.55 ) * kGain, 0.0, 1.0 ),
-        clamp( kMix.y * kGain, 0.0, 1.0 ),
-        clamp( 0.5 + ( kMix.z - 0.5 ) * ( 1.0 + ( kGain - 1.0 ) * 0.5 ), 0.0, 1.0 )
-      );
-      // Chain the blended dH/du back into world space. hA and hB share the +x
-      // gradient and oppose each other in z, hence the sum / difference.
-      twCliffGrad = vec3( 0.70710678 * ( gA.x * wA + gB.x * wB ) * wS,
-                          ( gA.y * wA + gB.y * wB ) * wS,
-                          0.70710678 * ( gA.x * wA - gB.x * wB ) * wS ) * kGain;
+    float rockEv = max( osmRock, orthoRock );
 
-      // Karst palette, elevation-stratified. At valley / Nanos altitudes the
-      // limestone is warm, weathered yellow-ochre and brownish tan; as the
-      // Julian Alps rise it turns pale silver-white alpine rock. Nanos therefore
-      // sits warm against the green forest while the high peaks read as crisp
-      // pale limestone under the same sky.
-      float elevWhite = smoothstep( 750.0, 1850.0, vTerrWorld.y );
-      vec3 paleKarst = mix( vec3( 0.56, 0.50, 0.40 ), vec3( 0.70, 0.68, 0.63 ), elevWhite );
-      vec3 greyKarst = mix( vec3( 0.42, 0.37, 0.30 ), vec3( 0.48, 0.47, 0.44 ), elevWhite );
-      vec3 deepKarst = mix( vec3( 0.20, 0.18, 0.15 ), vec3( 0.22, 0.23, 0.24 ), elevWhite );
+    // Canopy exclusion. OSM forest removes rock unless the bright limestone
+    // pixels themselves say rock (a forest polygon often covers a real pale
+    // escarpment, and canopy never reads that bright and grey). The ortho
+    // green-ratio test does the same for pixels OSM does not cover.
+    float rockOverride = max( osmRock, orthoRock );
+    float forestKeep = ( 1.0 - 0.95 * osmForest * ( 1.0 - rockOverride ) )
+                     * ( 1.0 - 0.92 * forestMask * ( 1.0 - rockOverride ) );
 
-      float ledgeHi = smoothstep( 0.52, 0.94, kstk.x );
-      vec3 karstCol = mix( greyKarst, paleKarst, ledgeHi * 0.88 );
-      // Undercut shadow right below each ledge, warmer than the crevices.
-      karstCol = mix( karstCol, greyKarst * 0.94,
-                      ( 1.0 - smoothstep( 0.06, 0.52, kstk.x ) ) * 0.55 );
-      karstCol = mix( karstCol, deepKarst, kstk.y * 0.82 );
-      // Fine grain / scree mottle, amplitude cut ~40% (0.24 -> 0.144) so the
-      // faces read as clean stratified limestone slabs instead of speckle.
-      karstCol *= 1.0 + ( kstk.z - 0.5 ) * 0.144;
+    // Road corridors: zero on the carriageway and out to 20 m past its edge.
+    // roadEdgeM defaults to 60 m where no road is baked, so this stays open.
+    float roadKeep = smoothstep( 20.0, 26.0, roadEdgeM ) * ( 1.0 - roadMask );
 
-      // Tint by the drape already computed: sunlit ridges read pale limestone,
-      // shaded walls stay deep and rich instead of flattening to one grey.
-      float orthoLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
-      karstCol *= clamp( 0.62 + 1.30 * orthoLum, 0.58, 1.32 );
-      vec3 orthoChroma = terrAlb / max( orthoLum, 0.02 );
-      karstCol *= mix( vec3( 1.0 ), clamp( orthoChroma, vec3( 0.70 ), vec3( 1.45 ) ), 0.16 );
+    // Distance fade, as before.
+    float cliffW = slopeG * rockEv * forestKeep * roadKeep
+                 * ( 1.0 - 0.35 * smoothstep( 16000.0, 48000.0, terrDist ) );
+    cliffW = clamp( cliffW, 0.0, 1.0 );
 
-      // Forest exclusion already lives in cliffMask (1 - 0.92 * forestMask), so
-      // only the distance fade remains here. Genuine rock faces go fully
-      // limestone; tree lines stay canopy.
-      float cliffW = cliffMask
-                   * ( 1.0 - 0.35 * smoothstep( 16000.0, 48000.0, terrDist ) );
-      terrAlb = mix( terrAlb, karstCol, clamp( cliffW, 0.0, 1.0 ) * 0.94 );
-      twCliffW = clamp( cliffW, 0.0, 1.0 );
+    // Below the blend floor, or once a pixel averages away the finest ~1 m of
+    // stone (pxC > 220 m/px is ~40 km out), the pass cannot change the pixel:
+    // skip the noise fetches entirely.
+    if ( cliffW > 0.02 && pxC < 220.0 ) {
+      // Fall-line frame. terrN is the world-space normal. The steepest-descent
+      // tangent is the unit ground-plane projection of -up: on a slope it is the
+      // ordinary fall line, and on a vertical wall it is straight down the face.
+      vec3 upT = vec3( 0.0, 1.0, 0.0 ) - terrN * terrN.y;
+      float upL = max( length( upT ), 1e-3 );
+      vec3 fallT = -upT / upL;
+      vec3 sideT = normalize( cross( terrN, fallT ) );
+      float along = dot( vTerrWorld, fallT );    // metres down the face
+      float across = dot( vTerrWorld, sideT );   // metres across the face
+
+      // Gully / scree streaks: 3 m across the fall line, 18 m along it (1:6).
+      // Each octave is Nyquist-faded with twNyquist and dissolves to its neutral
+      // mean (0.5, zero gradient) before it can shimmer.
+      float fG1 = twNyquist( 3.0, pxC );
+      float fG2 = twNyquist( 0.9, pxC );
+      float fG3 = twNyquist( 0.6, pxC );
+      vec3 gl = vec3( 0.5, 0.0, 0.0 );
+      vec3 gs = vec3( 0.5, 0.0, 0.0 );
+      vec3 gr = vec3( 0.5, 0.0, 0.0 );
+      if ( fG1 > 0.004 ) gl = thNoise( vec2( across / 3.0, along / 18.0 ), 1201.0 );
+      if ( fG2 > 0.004 ) gs = thNoise( vec2( across / 0.9, along / 5.4 ), 1213.0 );
+      if ( fG3 > 0.004 ) gr = thNoise( vec2( across, along ) / 0.6, 1229.0 );
+
+      // Albedo: a multiplier around 1.0, clamped to [0.85, 1.12]. Streaks darken
+      // gullies and lighten scree; the grain is isotropic and fine.
+      float rockDetail = 1.0 + ( gl.x - 0.5 ) * 0.30 * fG1
+                             + ( gs.x - 0.5 ) * 0.16 * fG2
+                             + ( gr.x - 0.5 ) * 0.10 * fG3;
+      rockDetail = clamp( rockDetail, 0.85, 1.12 );
+
+      // Mild neutral limestone grade on the photo: keep the ortho luminance,
+      // drop the blue cast, and move at most 30% toward warm grey.
+      vec3 limeTone = vec3( oLum ) * vec3( 1.05, 1.00, 0.90 );
+      vec3 rockAlb = mix( terrAlb, limeTone, 0.30 ) * rockDetail;
+      terrAlb = mix( terrAlb, rockAlb, cliffW );
+
+      // Relief height H = sum of the octaves (metres), chained into a world
+      // tangent gradient: dH/d(across) * sideT + dH/d(along) * fallT.
+      float gAcross = 0.35 * fG1 * gl.y / 3.0
+                    + 0.12 * fG2 * gs.y / 0.9
+                    + 0.05 * fG3 * gr.y / 0.6;
+      float gAlong  = 0.35 * fG1 * gl.z / 18.0
+                    + 0.12 * fG2 * gs.z / 5.4
+                    + 0.05 * fG3 * gr.z / 0.6;
+      twCliffGrad = sideT * gAcross + fallT * gAlong;
     }
+    twCliffW = cliffW;
   }
 
   // 3k) Long-distance city fabric: the 3D BuildingSystem sheds/houses fade out
