@@ -106,30 +106,31 @@ export const QUALITY = {
   },
 };
 
+// cloudBase mirrors the per-preset cloud climatology (src/sim/clouds/climatology.js).
 export const WEATHER = {
   clear: {
     label: 'CLEAR', coverage: 0.04, density: 0.0, rain: 0, fog: 0.000008,
-    wind: [2, 1], turbulence: 0.12, visibility: 1.0, cloudBase: 2500,
+    wind: [2, 1], turbulence: 0.12, visibility: 1.0, cloudBase: 1800,
     windSpeed: 3,
   },
   few: {
     label: 'FEW', coverage: 0.22, density: 0.18, rain: 0, fog: 0.000012,
-    wind: [4, 2], turbulence: 0.3, visibility: 0.98, cloudBase: 2000,
+    wind: [4, 2], turbulence: 0.3, visibility: 0.98, cloudBase: 1500,
     windSpeed: 6,
   },
   scattered: {
     label: 'SCATTERED', coverage: 0.44, density: 0.4, rain: 0, fog: 0.000017,
-    wind: [7, 3], turbulence: 0.55, visibility: 0.92, cloudBase: 1600,
+    wind: [7, 3], turbulence: 0.55, visibility: 0.92, cloudBase: 1400,
     windSpeed: 9,
   },
   overcast: {
     label: 'OVERCAST', coverage: 0.82, density: 0.72, rain: 0, fog: 0.000026,
-    wind: [9, 4], turbulence: 0.8, visibility: 0.82, cloudBase: 900,
+    wind: [9, 4], turbulence: 0.8, visibility: 0.82, cloudBase: 1000,
     windSpeed: 12,
   },
   storm: {
     label: 'STORM', coverage: 0.96, density: 0.95, rain: 0.85, fog: 0.00011,
-    wind: [14, 7], turbulence: 1.4, visibility: 0.62, cloudBase: 700,
+    wind: [14, 7], turbulence: 1.4, visibility: 0.62, cloudBase: 1200,
     windSpeed: 18,
   },
 };

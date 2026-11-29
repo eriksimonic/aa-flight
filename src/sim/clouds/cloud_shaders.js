@@ -41,6 +41,8 @@ const COMMON = /* glsl */`
   uniform float uBottom, uThick;
   uniform float uCovThresh, uCovSoft, uCovBoost;
   uniform float uCumulus, uStorm;
+  uniform float uShellBottom;           // min(main base, scud base)
+  uniform float uScud, uScudBottom, uScudThick;
   uniform float uSigma;
   uniform vec2 uWind;
   uniform float uWeatherScale, uShapeScale, uDetailScale, uErode;
@@ -79,8 +81,11 @@ const COMMON = /* glsl */`
     vec4 w = texture(uWeather, uv);
     float big = texture(uWeather, uv * 0.23 + vec2(0.37, 0.71)).b;
     float r = w.r + (big - 0.5) * 0.18;
+    // Coverage may exceed 1 for heavy decks: a "dimensional" value above 1
+    // lets the density remap fill the noise troughs, so a storm or overcast
+    // base is solid instead of punched full of holes.
     float cov = smoothstep(uCovThresh, uCovThresh + uCovSoft, r) * uCovBoost;
-    return vec3(clamp(cov, 0.0, 1.0), w.g, w.b);
+    return vec3(clamp(cov, 0.0, 1.6), w.g, w.b);
   }
 
   // Vertical "how much cloud may exist here" for a column of local height h.
@@ -95,14 +100,42 @@ const COMMON = /* glsl */`
     return mix(stBase * stTop, cuBase * cuTop, uCumulus);
   }
 
+  // Scud / fractus under a raining base: small, torn, fast-moving fragments
+  // a few hundred metres below the main deck.
+  float scudDensity(vec3 p, float alt, bool cheap) {
+    float hs = (alt - uScudBottom) / uScudThick;
+    if (hs < 0.0 || hs > 1.0 || uScud <= 0.0) return 0.0;
+    vec2 xz = p.xz + uWind * 1.5;
+    vec2 uv = xz * uWeatherScale * 3.1 + vec2(0.53, 0.17);
+    float w = texture(uWeather, uv).r * 0.7 + texture(uWeather, uv * 2.3 + 0.29).b * 0.3;
+    float cov = smoothstep(0.66, 0.86, w) * uScud;
+    float prof = smoothstep(0.0, 0.35, hs) * (1.0 - smoothstep(0.45, 1.0, hs));
+    float dim = cov * prof;
+    if (dim <= 0.0) return 0.0;
+    vec4 s = texture(uShape, vec3(xz.x, alt * 1.6, xz.y) * uShapeScale * 3.4);
+    float n = remap(s.r, (s.g * 0.625 + s.b * 0.25 + s.a * 0.125) - 1.0, 1.0, 0.0, 1.0);
+    float dens = clamp(remap(n, 1.0 - dim, 1.0, 0.0, 1.0), 0.0, 1.0);
+    if (dens <= 0.0 || cheap) return dens;
+    vec3 d = texture(uDetail, vec3(xz.x, alt, xz.y) * uDetailScale * 1.6).rgb;
+    float dF = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
+    return max(remap(dens, dF * 0.85, 1.0, 0.0, 1.0), 0.0) * 0.45;
+  }
+
   float density(vec3 p, bool cheap, out float hLocal) {
     hLocal = 0.0;
     float alt = altitude(p);
+    if (alt < uBottom) {
+      // Scud is lit like the mid-body of a cloud (open sky around it), not
+      // like the deep shadowed base of the deck.
+      hLocal = 0.35;
+      return scudDensity(p, alt, cheap);
+    }
     float hf = (alt - uBottom) / uThick;
     if (hf < 0.0 || hf > 1.0) return 0.0;
     vec3 w = weather(p.xz);
     if (w.x <= 0.002) return 0.0;
 
+    float covIn = min(w.x, 1.0);
     float tower = mix(0.85, mix(0.30, 1.0, w.y), uCumulus);
     tower = mix(tower, mix(0.72, 1.0, w.y), uStorm);
     float h = hf / tower;
@@ -112,7 +145,7 @@ const COMMON = /* glsl */`
     float dim = w.x * profileAt(h);
     // Storm anvil: the top of a cumulonimbus spreads into a wide flat shelf.
     float anvil = uStorm * smoothstep(0.70, 0.86, h) * (1.0 - smoothstep(0.96, 1.0, h));
-    dim = mix(dim, sqrt(w.x) * 0.9, anvil);
+    dim = mix(dim, sqrt(covIn) * 0.9, anvil);
     if (dim <= 0.0) return 0.0;
 
     // Base shape: Perlin-Worley eroded by low-frequency Worley. Clouds lean
@@ -217,10 +250,10 @@ export const MARCH_FRAG = /* glsl */`
 
     float hc = uCamPos.y;
     float top = uBottom + uThick;
-    vec2 inner = shell(ro, rd, uBottom);
+    vec2 inner = shell(ro, rd, uShellBottom);
     vec2 outer = shell(ro, rd, top);
     float t0, t1;
-    if (hc < uBottom) {
+    if (hc < uShellBottom) {
       t0 = inner.y;
       t1 = outer.y;
     } else if (hc <= top) {
@@ -350,7 +383,7 @@ export const COMPOSITE_FRAG = /* glsl */`
   float groundShadow(vec3 P) {
     if (uLightDir.y < 0.04) return 1.0;
     float altP = P.y;
-    float tA = max(0.0, (uBottom - altP) / uLightDir.y);
+    float tA = max(0.0, (uShellBottom - altP) / uLightDir.y);
     float tB = (uBottom + uThick - altP) / uLightDir.y;
     if (tB <= 0.0) return 1.0;
     float ds = (tB - tA) / 8.0;

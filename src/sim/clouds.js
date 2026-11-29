@@ -13,6 +13,7 @@ import { buildWeatherMap, coverageThreshold, makeWeatherTexture, sampleWeather }
 import { generateCloudNoise } from './clouds/noise3d.js';
 import { VolumetricCloudPass } from './clouds/volumetric_pass.js';
 import { makeRain, makeWindStreaks } from './clouds/precip.js';
+import { blendClimatology, climatologyFor } from './clouds/climatology.js';
 
 const WEATHER_PERIOD = 36000; // metres per weather-map tile
 const SHAPE_PERIOD = 2600;
@@ -57,6 +58,10 @@ export class CloudSystem {
       uCovBoost: { value: 1 },
       uCumulus: { value: 1 },
       uStorm: { value: 0 },
+      uShellBottom: { value: 2000 },
+      uScud: { value: 0 },
+      uScudBottom: { value: 500 },
+      uScudThick: { value: 400 },
       uSigma: { value: 0.05 },
       uWind: { value: new THREE.Vector2() },
       uWeatherScale: { value: 1 / WEATHER_PERIOD },
@@ -150,24 +155,36 @@ export class CloudSystem {
   }
 
   // ------------------------------------------------------------ weather
-  _layerFromWeather(st) {
-    const C = clamp(st.coverage ?? 0, 0, 1);
-    const ov = clamp(st.overcast ?? Math.max(0, (C - 0.35) / 0.65), 0, 1);
-    const storm = smoothstep(0.25, 0.8, clamp(st.rain ?? 0, 0, 1));
+  /**
+   * Layer parameters from the real-world climatology of the active preset
+   * (clouds/climatology.js), eased toward a new preset at the same rate the
+   * WeatherSystem blends its own state, so a change of weather grows or
+   * dissolves the clouds instead of snapping.
+   */
+  _layerFromWeather(st, weather, dt) {
+    const name = weather?.presetName || 'few';
+    if (!this.clim) this.clim = climatologyFor(name);
+    else blendClimatology(this.clim, name, 1 - Math.pow(0.001, Math.max(0, dt)));
+    const c = this.clim;
     const L = this.layer;
-    L.bottom = st.cloudBase ?? 1800;
-    const thickCu = 700 + 2300 * smoothstep(0.1, 0.55, C);
-    // Overcast = a stratocumulus deck a few hundred metres thick with a level
-    // top: climb ~700 m through it and you are in blue sky.
-    const deck = smoothstep(0.25, 0.65, ov);
-    L.thick = thickCu + (700 - thickCu) * deck;
-    L.thick += (8000 - L.thick) * storm;
-    L.cumulus = clamp(1 - deck * 0.9 + storm, 0, 1);
-    L.storm = storm;
-    L.thresh = coverageThreshold(this.map.cdf, clamp(C * 1.2, 0, 0.995));
-    L.soft = 0.12 + ov * 0.22;
-    L.boost = 0.85 + ov * 0.35 + storm * 0.2;
-    L.density = st.density ?? 0.3;
+    const deck = 1 - c.cumulus;
+    L.genus = c.genus;
+    L.bottom = c.base;
+    L.thick = Math.max(150, c.top - c.base);
+    L.cumulus = clamp(c.cumulus, 0, 1);
+    L.storm = clamp(c.storm, 0, 1);
+    // Pannus / scud: 100-500 m under the raining base.
+    L.scud = clamp(c.scud, 0, 1) * smoothstep(0.1, 0.6, clamp(st.rain ?? 0, 0, 1));
+    L.scudThick = 300;
+    L.scudBottom = Math.max(300, c.base - 550);
+    // Coverage -> weather-map threshold. The 3D noise erodes part of every
+    // coverage cell, so slightly more map area than the target sky fraction.
+    L.thresh = coverageThreshold(this.map.cdf, clamp(c.coverage * 1.2, 0, 0.995));
+    L.soft = 0.12 + deck * 0.22;
+    L.boost = 0.85 + deck * 0.35 + L.storm * 0.35;
+    L.period = c.spacing * 14;
+    L.shapePeriod = c.shapePeriod;
+    L.sigma = c.sigma;
     return L;
   }
 
@@ -176,8 +193,9 @@ export class CloudSystem {
     const L = this.layer;
     const hf = (y - L.bottom) / L.thick;
     if (hf < 0 || hf > 1) return 0;
-    const u = (x - this._driftX) / WEATHER_PERIOD;
-    const v = (z - this._driftZ) / WEATHER_PERIOD;
+    const period = L.period || WEATHER_PERIOD;
+    const u = (x - this._driftX) / period;
+    const v = (z - this._driftZ) / period;
     const r = sampleWeather(this.map, u, v, 0)
       + (sampleWeather(this.map, u * 0.23 + 0.37, v * 0.23 + 0.71, 2) - 0.5) * 0.18;
     const cov = clamp(smoothstep(L.thresh, L.thresh + L.soft, r) * L.boost, 0, 1);
@@ -227,7 +245,7 @@ export class CloudSystem {
     this._driftX += st.windX * dt * 1.25;
     this._driftZ += st.windZ * dt * 1.25;
 
-    const L = this._layerFromWeather(st);
+    const L = this._layerFromWeather(st, weather, dt);
     const u = this.uniforms;
     u.uBottom.value = L.bottom;
     u.uThick.value = L.thick;
@@ -236,7 +254,13 @@ export class CloudSystem {
     u.uCovBoost.value = L.boost;
     u.uCumulus.value = L.cumulus;
     u.uStorm.value = L.storm;
-    u.uSigma.value = 0.05 + 0.04 * clamp(L.density, 0, 1);
+    u.uScud.value = L.scud;
+    u.uScudBottom.value = L.scudBottom;
+    u.uScudThick.value = L.scudThick;
+    u.uShellBottom.value = L.scud > 0.001 ? Math.min(L.bottom, L.scudBottom) : L.bottom;
+    u.uSigma.value = L.sigma;
+    u.uWeatherScale.value = 1 / L.period;
+    u.uShapeScale.value = 1 / L.shapePeriod;
     u.uWind.value.set(-this._driftX, -this._driftZ);
     u.uFlash.value = clamp(weather.flash || 0, 0, 1.5);
 
