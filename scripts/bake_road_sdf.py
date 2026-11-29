@@ -50,11 +50,11 @@ into spaghetti under bilinear filtering):
     a field-wide sign flip.
   * Segments meet end-to-end and the endpoint caps are round, so a polyline is
     rasterised as one continuous ribbon with no gaps at vertices.
-  * ``MIN_RENDER_TEXELS`` guarantees every carriageway is at least about one
-    texel wide. At 4096 over the HD box (~9.8 x 7.3 m/px) a 5 m residential
-    road is sub-texel; without the floor it falls between sample centres and
-    the whole street blinks out. The floor is stored in A (width), so the
-    shader-side geometry stays a single continuous band.
+  * A stores the REAL carriageway width (``widthSemantics: "real"``). There is
+    no min-render inflation: a 4.5 m residential road is drawn 4.5 m wide, not
+    padded to a texel. At 4096 over the HD box (~9.8 x 7.3 m/px) such a road is
+    sub-texel, and the shader reconstructs it from the centreline distance
+    (R + A/2) with a texel-limited thin-line coverage instead.
   * Ways shorter than ``MIN_WAY_LEN_M`` (8 m) and ways that merely duplicate a
     wider road already in the set are dropped before rasterising -- they were
     the source of stray stubs and doubled ribbons.
@@ -156,8 +156,6 @@ from bake_roads.common import (
     LINK_ROAD_WIDTHS,
     LOCAL_CACHE_VERSION,
     LOCAL_ROAD_WIDTHS,
-    MIN_RENDER_EXTRA_M,
-    MIN_RENDER_TEXELS,
     MIN_WAY_LEN_M,
     M_PER_DEG_LAT,
     M_PER_DEG_LON_SCALE,
@@ -225,7 +223,6 @@ from bake_roads.raster import (
     new_layer,
     pack_road_sdf,
     rasterize_road_sdf,
-    render_width,
 )
 from bake_roads.city import (
     pack_city_night,
@@ -429,10 +426,9 @@ def main():
             "sdfRangeM": sdf_range,
             "sdfMode": "signedEdge",
             "maxWidthM": ROAD_WIDTH_MAX_M,
-            "minRenderTexels": MIN_RENDER_TEXELS[name],
-            "minRenderWidthM": round(
-                min(MIN_RENDER_TEXELS[name] * grid.texel_m,
-                    ROAD_WIDTH_MAX_M), 2),
+            "widthSemantics": "real",
+            "widthNote": "A = real carriageway width (no min-render floor); "
+                         "sub-texel roads are reconstructed in the shader",
             "bridgeWays": bridges,
             "bridgeWaysInSdf": True,
             "groundSegments": len(ground_segments),

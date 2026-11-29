@@ -22,7 +22,8 @@ HD_GRID = 4096
 # The regional tier covers the full 100 km theatre, so 1024 px was 97.8 m/px:
 # the min-render-width floor then blew every carriageway up to a 32 m scalloped
 # blob (most visible on the A1 east of Razdrto). 4096 px is 24.4 m/px, the same
-# grid the HD inset uses, and keeps the floor near one texel of real asphalt.
+# grid the HD inset uses. Widths are stored real (no texel floor), so the grid
+# only sets how finely the centreline distance is sampled.
 REG_GRID = 4096
 CITY_GRID = 2048
 CITY_HD_GRID = 4096
@@ -56,12 +57,6 @@ ROAD_CLASS_WIDTH_M = {
 # maps them down to the class table above (5.0 is kept as the residential /
 # narrow floor because that is the only 5.0 in the v1 local-road cache).
 LEGACY_WIDTH_FLOOR_M = 4.5   # residential / service / anything narrower
-
-# Minimum rendered carriageway width per tier, in texels. A road narrower than
-# one texel can fall between sample centres and disappear completely.
-MIN_RENDER_TEXELS = {"roadsHd": 1.10, "roadsReg": 1.00}
-# Extra metres the floor may add on top of the real width before it saturates.
-MIN_RENDER_EXTRA_M = {"roadsHd": 8.0, "roadsReg": 1.0e9}
 
 # Road-set hygiene.
 MIN_WAY_LEN_M = 8.0          # shorter micro-stubs are dropped outright

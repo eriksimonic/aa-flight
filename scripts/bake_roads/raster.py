@@ -9,8 +9,6 @@ from array import array
 from .common import (
     GRAVEL_DIR_LEN,
     GRAVEL_PAVED_TOL_M,
-    MIN_RENDER_EXTRA_M,
-    MIN_RENDER_TEXELS,
     ROAD_SDF_MAX_DIST,
     ROAD_WIDTH_MAX_M,
     clamp,
@@ -57,12 +55,6 @@ def new_layer(grid, fill=0.0):
     return array("f", [fill]) * (grid.w * grid.h)
 
 
-def render_width(road_w, grid, tier):
-    """Carriageway width actually stored in A, floored to ~one texel."""
-    floor = MIN_RENDER_TEXELS.get(tier, 1.0) * grid.texel_m
-    return min(max(road_w, floor), road_w + MIN_RENDER_EXTRA_M.get(tier, 0.0))
-
-
 # ---------------------------------------------------------------------------
 # Road SDF
 # ---------------------------------------------------------------------------
@@ -87,8 +79,9 @@ def rasterize_road_sdf(grid, segments, label, tier, sdf_range):
     the asphalt they actually cover; when the two edges are within
     ``GRAVEL_PAVED_TOL_M`` a paved way beats a gravel/dirt one, so a track
     that merely crosses or runs along a street never repaints the asphalt.
-    The unit tangent, the (texel-floored) carriageway width and the
-    paved/gravel flag are stored alongside.
+    The unit tangent, the REAL carriageway width and the paved/gravel flag are
+    stored alongside. The width is never inflated to a texel floor: the shader
+    reconstructs sub-texel roads from the centreline distance instead.
     """
     n = grid.w * grid.h
     sdf = new_layer(grid, sdf_range)
@@ -109,7 +102,10 @@ def rasterize_road_sdf(grid, segments, label, tier, sdf_range):
     for seg in segments:
         ax, az, bx, bz, road_w = seg[:5]
         is_gravel = 1.0 if (len(seg) > 5 and seg[5]) else 0.0
-        draw_w = render_width(road_w, grid, tier)
+        # Real carriageway width: no min-render inflation. A sub-texel road is
+        # reconstructed by the shader (texel-limited thin-line coverage), not
+        # by widening the baked asphalt.
+        draw_w = road_w
         half_draw = draw_w * 0.5
         half_w = max(1.0, road_w * 0.5)
         reach = half_w + ROAD_SDF_MAX_DIST
@@ -180,8 +176,7 @@ def rasterize_road_sdf(grid, segments, label, tier, sdf_range):
                     gravel[k] = is_gravel
 
     print(f"[roads:{label}] {nseg} road segments rasterised in "
-          f"{time.time() - t0:.1f}s (min render width "
-          f"{MIN_RENDER_TEXELS[tier] * grid.texel_m:.1f} m)")
+          f"{time.time() - t0:.1f}s (real widths, texel {grid.texel_m:.1f} m)")
     return sdf, dir_x, dir_z, width_m, gravel
 
 

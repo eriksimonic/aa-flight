@@ -237,7 +237,7 @@ export class BuildingSystem {
     // Baked town streets: real-width ribbons (asphalt, and gravel for unpaved
     // ways). Polygon offset keeps paved ribbons on top where they overlap gravel.
     this.customRoadMaterial = new THREE.MeshLambertMaterial({
-      color: 0x575a5c, // mid-dark asphalt, ~0.10 linear albedo
+      color: 0x4c4a48, // weathered warm-grey asphalt, ~0.07 linear: matches the baked road SDF (roads.glsl.js)
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,

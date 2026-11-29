@@ -48,6 +48,9 @@ ${DETAIL_WATER}
                     * step( 0.0, rwUvReg.y ) * step( rwUvReg.y, 1.0 );
       if ( rwInReg > 0.5 ) {
         vec4 rwTex = texture2D( uRoadSdfReg, clamp( rwUvReg, 0.0, 1.0 ) );
+        // Texel size in metres of the tier that answered (bounds zw = 1 / size,
+        // 4096 texels across). Feeds the texel-limited thin-line width below.
+        float rwTexelM = max( 1.0 / uRoadRegBounds.z, 1.0 / uRoadRegBounds.w ) / 4095.0;
         // HD inset (~9.8 m texels) hands over to the ~24 m regional bake across a
         // 0.02 uv band, so the seam never shows as a doubled road edge.
         vec2 rwUvHd = ( rwP - uRoadHdBounds.xy ) * uRoadHdBounds.zw;
@@ -55,7 +58,11 @@ ${DETAIL_WATER}
                               min( rwUvHd.y, 1.0 - rwUvHd.y ) );
         if ( rwHdEdge > -0.02 ) {
           vec4 rwHdTex = texture2D( uRoadSdfHd, clamp( rwUvHd, 0.0, 1.0 ) );
-          rwTex = mix( rwTex, rwHdTex, smoothstep( 0.0, 0.02, rwHdEdge ) );
+          float rwHdW = smoothstep( 0.0, 0.02, rwHdEdge );
+          rwTex = mix( rwTex, rwHdTex, rwHdW );
+          rwTexelM = mix( rwTexelM,
+                          max( 1.0 / uRoadHdBounds.z, 1.0 / uRoadHdBounds.w ) / 4095.0,
+                          rwHdW );
         }
         // Fade the whole feature out on the regional box border so the 100 km
         // bake never ends in a hard raster-edge line.
@@ -104,15 +111,19 @@ ${DETAIL_WATER}
         // asphalt: the SDF runs 60 m out from every centreline.
         if ( roadWidthM > 1.5 && roadEdgeM < 6.0 ) {
           float rwWidthGate = smoothstep( 1.5, 2.6, roadWidthM );
-          // -- Screen-space anti-aliasing + sub-pixel coverage fade.
-          // aa is the smoothstep half-width around the edge (a floor of 0.25 m
-          // keeps a close-up edge from going cotton-soft). cov fades the ribbon
-          // out once the carriageway is thinner than a pixel: the bilinear
-          // field then only ever samples a fraction of the asphalt and the road
-          // would otherwise break up into dotted beads at 10+ km.
+          // -- Energy-conserving thin-line coverage. The baked width is the REAL
+          // carriageway, so a sub-pixel road is reconstructed here instead of
+          // being widened: the effective half width hE is never below the real
+          // half width, nor below half a pixel footprint or ~0.6 texel of
+          // reconstruction. A road narrower than a pixel is then drawn as a
+          // soft 1-2 px line whose darkness is scaled by realHalfW / hE, so the
+          // asphalt "ink" is conserved: a 4.5 m road at 10 km reads as a faint
+          // grey thread, not a fat black worm, and never beads into dots.
           float fw = rwFw;
-          float aa = max( fw * 0.85, clamp( pxM * 0.25, 0.25, 0.90 ) );
-          float cov = clamp( rwHalfW / max( fw * 0.75, 0.001 ), 0.18, 1.0 );
+          float hE = max( rwHalfW, 0.5 * max( fw, 0.6 * rwTexelM ) );
+          float aa = max( fw * 0.5, 0.10 );
+          float rwInk = rwHalfW / max( hE, 0.001 );
+          float rwLine = 1.0 - smoothstep( hE - aa, hE + aa, roadDistM );
 
           // -- Gravel / dusty verge, 0..2.5 m outside the paved asphalt edge
           // (suppressed on unpaved gravel/dirt tracks so they don't grow borders).
@@ -135,9 +146,7 @@ ${DETAIL_WATER}
           // -- Weathered charcoal asphalt with Nyquist-filtered aggregate.
           // A texel with no baked width is land: the mask is hard-gated on A so
           // an un-baked stretch can never grow a phantom ribbon.
-          roadMask = ( rwTex.a > 0.02 )
-                   ? ( 1.0 - smoothstep( -aa, aa, roadEdgeM ) ) * cov * rwWidthGate
-                   : 0.0;
+          roadMask = ( rwTex.a > 0.02 ) ? rwLine * rwInk * rwWidthGate : 0.0;
           roadMask *= mix( rwStreetFade, 1.0, roadGravel );
           if ( roadMask > 0.001 ) {
             float rwAggFade = twNyquist( 0.45, pxM );
@@ -145,10 +154,11 @@ ${DETAIL_WATER}
             if ( rwAggFade > 0.004 ) {
               rwAgg = ( thNoise( rwP * ( 1.0 / 0.45 ), 743.0 ).x - 0.5 ) * rwAggFade;
             }
-            // Deep weathered charcoal-asphalt: a dark linear base (never the
-            // old light grey), mottled by the shared 28 m octave for resurfacing
-            // patches and dust film, then flecked by the sub-metre aggregate.
-            vec3 rwAsphalt = vec3( 0.030, 0.031, 0.034 );
+            // Weathered warm-grey asphalt, ~0.07 linear: the SAME albedo the 3D
+            // street ribbons use (buildings.js), so both road systems agree in
+            // colour. Mottled by the shared 28 m octave for resurfacing patches
+            // and dust film, then flecked by the sub-metre aggregate.
+            vec3 rwAsphalt = vec3( 0.072, 0.069, 0.064 );
             rwAsphalt *= 0.88 + 0.24 * n28.x;
             rwAsphalt *= 1.0 + rwAgg * 0.70;
             // Subtle darker polished wheel tracks either side of the crown.
