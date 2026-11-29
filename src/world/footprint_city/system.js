@@ -215,6 +215,7 @@ export class FootprintCity {
       geo.setAttribute('aUv', new THREE.InterleavedBufferAttribute(ib, 2, 6));
       geo.setAttribute('aBld', new THREE.InterleavedBufferAttribute(ib, 4, 8));
       geo.setAttribute('aCol', new THREE.InterleavedBufferAttribute(ib, 3, 12));
+      geo.setAttribute('aAux', new THREE.InterleavedBufferAttribute(ib, 2, 15));
       geo.computeBoundingSphere();
       mesh = new THREE.Mesh(geo, this.material);
       mesh.name = `footprints-${e.key}`;

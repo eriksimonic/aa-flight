@@ -1,0 +1,8 @@
+[
+  { "name": "town_ng_user", "x": -19453.7, "z": -10062.6, "y": 926.5, "heading": 153.6, "pitch": -24.8, "fov": 60, "hour": 13.97, "weather": "few", "quality": "high" },
+  { "name": "town_ng_oblique", "place": "nova gorica", "z": 600, "agl": 260, "heading": 340, "pitch": -32, "hour": 15.0, "weather": "few", "quality": "high" },
+  { "name": "town_ng_street", "place": "nova gorica", "x": 150, "z": 250, "agl": 45, "heading": 20, "pitch": -10, "hour": 15.0, "weather": "few", "quality": "high" },
+  { "name": "town_ajd_oblique", "place": "ajdovscina", "z": 700, "agl": 280, "heading": 350, "pitch": -30, "hour": 15.0, "weather": "few", "quality": "high" },
+  { "name": "town_ng_street_1730", "place": "nova gorica", "x": 150, "z": 250, "agl": 45, "heading": 20, "pitch": -10, "hour": 17.5, "weather": "few", "quality": "high" },
+  { "name": "town_ng_street_night", "place": "nova gorica", "x": 150, "z": 250, "agl": 45, "heading": 20, "pitch": -10, "hour": 22.0, "weather": "few", "quality": "high" }
+]

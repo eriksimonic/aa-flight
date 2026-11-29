@@ -92,18 +92,20 @@ function windingOk(tris) {
   const topY = 50 + r.h + eaveLift(r);
   const expectRidge = topY + 3 * Math.tan(plan.pitch);
   let maxY = -Infinity;
-  for (const [a, b, c] of tris) for (const v of [a, b, c]) if (v.y > maxY) maxY = v.y;
+  // Chimney boxes (code bit 64) rise above the ridge on purpose: leave them out.
+  for (const [a, b, c] of tris) for (const v of [a, b, c]) if (v.y > maxY && v.code < 64) maxY = v.y;
   check(near(maxY, expectRidge, 0.25), `gable ridge height ${maxY.toFixed(2)} != ${expectRidge.toFixed(2)}`);
   // Ridge vertices (near max height) must sit along z ~ 3 (the middle of the short axis).
   let ridgeOff = 0, ridgeN = 0;
   for (const [a, b, c] of tris) for (const v of [a, b, c]) {
-    if (v.y > maxY - 0.05) { ridgeOff = Math.max(ridgeOff, Math.abs(v.z - 3)); ridgeN++; }
+    if (v.code < 64 && v.y > maxY - 0.05) { ridgeOff = Math.max(ridgeOff, Math.abs(v.z - 3)); ridgeN++; }
   }
   check(ridgeN > 0 && ridgeOff < 0.6, `gable ridge not along the long axis (max |z-3| = ${ridgeOff.toFixed(2)})`);
   // Every wall triangle faces away from the footprint centre.
   let wallOut = 0, wallIn = 0;
   for (const [a, b, c] of tris) {
     if (Math.abs(a.ny) > 1e-6 || Math.abs(a.nx) + Math.abs(a.nz) < 1e-6) continue;
+    if (a.code >= 64) continue; // chimney faces point away from the chimney, not the building
     const mx = (a.x + b.x + c.x) / 3 - 5, mz = (a.z + b.z + c.z) / 3 - 3;
     if (mx * a.nx + mz * a.nz > 0) wallOut++; else wallIn++;
   }
@@ -115,7 +117,8 @@ function windingOk(tris) {
   // Gable ends fill: the wall top reaches the ridge at a gable-end mid point.
   let endTop = -Infinity;
   for (const [a, b, c] of tris) for (const v of [a, b, c]) {
-    if (Math.abs(v.x - 0) < 1e-6 && Math.abs(v.z - 3) < 1e-6) endTop = Math.max(endTop, v.y);
+    // Walls are nudged 2-10 cm outward (geometry.js), so the end sits at |x| <= 0.1.
+    if (Math.abs(v.x) <= 0.1 && Math.abs(v.z - 3) < 1e-6) endTop = Math.max(endTop, v.y);
   }
   check(near(endTop, expectRidge, 0.05), `gable end wall top ${endTop.toFixed(2)} != ridge ${expectRidge.toFixed(2)}`);
   check(buf.count < 400, `gable rectangle vertex count too high (${buf.count})`);
@@ -166,7 +169,8 @@ function windingOk(tris) {
       }
     }
   }
-  check(minH >= topY - 1e-3, `L-shape roof dips below the eave (${minH} < ${topY})`);
+  // The eave overhang falls OVERHANG_M * tan(pitch) below the wall top; nothing lower.
+  check(minH >= topY - OVERHANG_M * tanP - 1e-3, `L-shape roof dips below the eave overhang (${minH} < ${topY})`);
   check(maxH <= topY + maxRise, `L-shape roof above inscribed rise (${maxH.toFixed(2)} > ${(topY + maxRise).toFixed(2)})`);
   check(maxH > topY + 0.3, `L-shape hip roof is flat (max ${maxH.toFixed(2)})`);
   check(outside === 0, `L-shape roof vertices outside footprint + overhang: ${outside}`);
