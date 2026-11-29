@@ -1,0 +1,295 @@
+// Per-cell deterministic sampling, cell cache and instance emission, as VegetationSystem methods.
+// Split from vegetation.js (pure move, no behaviour change).
+
+import { terrainHeight, slopeAt, airportNear, getActiveDEM, getCustomAirports } from '../terrain.js';
+import { hash2, mulberry32, clamp, smoothstep, fbm01 } from '../noise.js';
+import { BROADLEAF_COLORS, CONIFER_COLORS, MAX_CELL_CACHE, SEA_MAX_TREE_Y, TREE_STRIDE, VEG_CELL, _c, _e, _m, _p, _q, _s } from './constants.js';
+import { cellKeyX, cellKeyZ } from './raster.js';
+
+export class VegetationCellMethods {
+  /**
+   * Drop every cached cell. Cell payloads depend on the active DEM and on the
+   * baked airport set (pad radii modify `terrainHeight`, `airportNear` gates the
+   * cell), so a theater switch must invalidate them; `rebuild()` also detects a
+   * swapped DEM / airport object by identity and calls this automatically.
+   */
+  clearCellCache() {
+    this._cellCache.clear();
+    this._cachePruneX = Infinity;
+    this._cachePruneZ = Infinity;
+    this._cellHits = 0;
+    this._cellMisses = 0;
+  }
+
+  /** Invalidate the cache when the DEM, airports, water or surface masks change. */
+  _syncTerrainEpoch() {
+    const dem = getActiveDEM();
+    const airports = getCustomAirports();
+    if (dem === this._epochDEM && airports === this._epochAirports
+        && this._waterData === this._epochWater
+        && this._roadData === this._epochRoad
+        && this._bakedMasks === this._epochMasks) return;
+    this._epochDEM = dem;
+    this._epochAirports = airports;
+    this._epochWater = this._waterData;
+    this._epochRoad = this._roadData;
+    this._epochMasks = this._bakedMasks;
+    this.clearCellCache();
+  }
+
+  /**
+   * Bound the cache to the streamed neighborhood: cells more than
+   * `1.5 * treeRadius` from the camera are dropped. Runs at most every
+   * `0.25 * treeRadius` of travel, so the scan is amortized over several
+   * rebuilds and costs nothing while hovering.
+   */
+  _pruneCellCache(camX, camZ, radius) {
+    if (this._cellCache.size === 0) {
+      this._cachePruneX = camX;
+      this._cachePruneZ = camZ;
+      return;
+    }
+    const px = camX - this._cachePruneX;
+    const pz = camZ - this._cachePruneZ;
+    const step = radius * 0.25;
+    if (px * px + pz * pz < step * step) return;
+    this._cachePruneX = camX;
+    this._cachePruneZ = camZ;
+
+    const keep = radius * 1.5;
+    const keep2 = keep * keep;
+    for (const key of this._cellCache.keys()) {
+      const dx = (cellKeyX(key) + 0.5) * VEG_CELL - camX;
+      if (dx > keep || dx < -keep) {
+        this._cellCache.delete(key);
+        continue;
+      }
+      const dz = (cellKeyZ(key) + 0.5) * VEG_CELL - camZ;
+      if (dz > keep || dz < -keep) {
+        this._cellCache.delete(key);
+        continue;
+      }
+      if (dx * dx + dz * dz > keep2) this._cellCache.delete(key);
+    }
+  }
+
+  /** Insert a cell result, evicting the oldest entry at the hard bound. */
+  _storeCell(key, trees) {
+    if (this._cellCache.size >= MAX_CELL_CACHE) {
+      // Map iterates in insertion order, so this is FIFO: on a straight flight
+      // the entry dropped first is the cell visited longest ago, i.e. the one
+      // furthest behind the camera.
+      const oldest = this._cellCache.keys().next();
+      if (!oldest.done) this._cellCache.delete(oldest.value);
+    }
+    this._cellCache.set(key, trees);
+  }
+
+  /**
+   * Evaluate one cell from scratch. Deterministic on `(cx, cz)` alone: the
+   * grove masks, the cell hash and the stem rng are all seeded from the cell
+   * indices, and terrain / slope / airport queries are pure functions of the
+   * cell centre. That is what makes caching the result exact.
+   *
+   * Returns a packed Float32Array of accepted trees, or `null` for an empty
+   * cell. The per-species pool caps are applied at emission time rather than
+   * here: the uncached walk let a saturated cap steer the stem rng stream
+   * mid-cell, which cannot be cached, so the cache samples the cap-free stream.
+   */
+  _sampleCell(cx, cz) {
+    const cell = VEG_CELL;
+    const baseX = cx * cell + cell * 0.5;
+    const baseZ = cz * cell + cell * 0.5;
+
+    // Organic groves: primary forest mask + secondary grove noise, so the
+    // valley floor and Karst slopes break into irregular stands.
+    const forest = fbm01(baseX * 0.0009, baseZ * 0.0009, 3, 1201);
+    const grove = fbm01(baseX * 0.0027 + 31.7, baseZ * 0.0027 - 17.3, 2, 7717);
+    const density = smoothstep(0.44, 0.76, forest) * (0.55 + 0.9 * grove);
+    if (hash2(cx, cz, 5521) > density) return null;
+
+    const hCell = terrainHeight(baseX, baseZ);
+    this._heightSamples++;
+    // Sea / open-water rejection: at or below the 1.5 m sea datum, or a texel
+    // the baked EMODnet sea mask flags as water.
+    if (hCell <= SEA_MAX_TREE_Y) return null;
+    if (this._seaMask && this.isSea(baseX, baseZ)) return null;
+    const cellSlope = slopeAt(baseX, baseZ);
+    if (cellSlope > 0.65) return null; // cliffs / scree
+
+    const ap = airportNear(baseX, baseZ, 2400);
+    if (ap) {
+      const d = Math.hypot(ap.x - baseX, ap.z - baseZ);
+      if (d < ap.padRadius + 160 + cell) return null;
+    }
+
+    const rng = mulberry32(((cx * 73856093) ^ (cz * 19349663) ^ 0x51ed) >>> 0);
+    const count = 3 + Math.floor(rng() * 7); // 3..9 stems per wooded cell
+
+    const out = [];
+    for (let k = 0; k < count; k++) {
+      const x = baseX + (rng() - 0.5) * cell;
+      const z = baseZ + (rng() - 0.5) * cell;
+      const y = terrainHeight(x, z);
+      this._heightSamples++;
+      if (y <= SEA_MAX_TREE_Y) continue;
+      // Fine-grained cliff rejection only where the cell is already steep.
+      if (cellSlope > 0.3 && slopeAt(x, z) > 0.65) continue;
+      if (ap) {
+        const d = Math.hypot(ap.x - x, ap.z - z);
+        if (d < ap.padRadius + 160) continue;
+      }
+
+      // Broadleaf owns the 30-500 m valley/Karst belt; conifers take over
+      // above ~450 m, with a sparse planted-pine fraction down low.
+      const coniferProb = 0.04 + 0.96 * smoothstep(420, 700, y);
+      const isConifer = rng() < coniferProb;
+      const rot = rng() * Math.PI * 2;
+
+      // The rng draw order below is exactly the pre-cache order (species
+      // decision, rotation, then that species' size / colour draws), so the
+      // accepted trees stay identical to a cold walk.
+      let trunkH;
+      let thick;
+      let crownY;
+      let crownH;
+      let crownW;
+      if (isConifer) {
+        const hgt = 9 + rng() * 13;
+        trunkH = hgt * 0.22;
+        thick = 0.5 + hgt * 0.03;
+        crownW = hgt * (0.36 + rng() * 0.14);
+        crownY = y - 0.2;
+        crownH = hgt;
+        _c.setHex(CONIFER_COLORS[(rng() * CONIFER_COLORS.length) | 0]).convertSRGBToLinear();
+        // Higher altitudes read darker and cooler.
+        _c.multiplyScalar(clamp(1.06 - (y - 450) * 0.00035, 0.78, 1.06) * (0.9 + rng() * 0.16));
+      } else {
+        const hgt = 6.5 + rng() * 10.5;
+        trunkH = hgt * (0.34 + rng() * 0.08);
+        crownH = hgt * (0.62 + rng() * 0.12);
+        thick = 0.55 + hgt * 0.045;
+        crownW = hgt * (0.30 + rng() * 0.14);
+        crownY = y + trunkH * 0.95;
+        _c.setHex(BROADLEAF_COLORS[(rng() * BROADLEAF_COLORS.length) | 0]).convertSRGBToLinear();
+        _c.multiplyScalar(0.86 + rng() * 0.26);
+      }
+
+      // Strict 3D exclusion (roads, rivers, lakes, sea). Checked once the crown
+      // is sized so the road margin can include this tree's crown radius: a
+      // trunk clears the asphalt edge by halfWidth + 4.5 m and its canopy
+      // stays entirely off the carriageway. The vector water mask keeps the
+      // same 6 m shoreline rule as the All-Water-in-Terrain pass, and the
+      // baked SDF rasters catch any reach missing from the vector extract.
+      if (this._isBlocked(x, z, crownW * 0.5)) continue;
+
+      out.push(
+        x - baseX,
+        z - baseZ,
+        y,
+        crownY,
+        trunkH,
+        thick,
+        crownH,
+        crownW,
+        rot,
+        isConifer ? 1 : 0,
+        _c.r,
+        _c.g,
+        _c.b,
+      );
+    }
+
+    return out.length ? new Float32Array(out) : null;
+  }
+
+  /**
+   * Emit the cached trees of one cell. Near/far routing is a pure distance test
+   * (no rng), and the species caps are applied here, so this reproduces the
+   * uncached walk instance for instance. Returns false when the walk must stop
+   * (`n >= limit`, or both species pools saturated).
+   */
+  _emitCell(trees, baseX, baseZ, acc) {
+    const nearR2 = acc.nearR2;
+    const limit = acc.limit;
+
+    for (let t = 0; t < trees.length; t += TREE_STRIDE) {
+      if (acc.n >= limit) return false;
+
+      const x = baseX + trees[t];
+      const z = baseZ + trees[t + 1];
+      const y = trees[t + 2];
+      const crownY = trees[t + 3];
+      const trunkH = trees[t + 4];
+      const thick = trees[t + 5];
+      const crownH = trees[t + 6];
+      const crownW = trees[t + 7];
+
+      const ddx = x - acc.camX;
+      const ddz = z - acc.camZ;
+      const near = ddx * ddx + ddz * ddz <= nearR2;
+
+      // A saturated species pool reroutes the stem to the other species so the
+      // tree budget is still spent. The cached size / colour fields are reused
+      // as-is: the cap only picks which crown geometry draws them. Caps are only
+      // reachable on broadleaf-heavy low ground, and keeping the sampling
+      // independent of walk order is what makes the cache exact.
+      let conifer = trees[t + 9] > 0.5;
+      const broadFull = acc.nb >= this.broadCap;
+      const coniferFull = acc.nc >= this.coniferCap;
+      if (broadFull && coniferFull) return false;
+      if (conifer && coniferFull) conifer = false;
+      else if (!conifer && broadFull) conifer = true;
+
+      _e.set(0, trees[t + 8], 0);
+      _q.setFromEuler(_e);
+      _c.r = trees[t + 10];
+      _c.g = trees[t + 11];
+      _c.b = trees[t + 12];
+
+      if (conifer) {
+        const crown = near ? this.conifersNear : this.conifersFar;
+        const ci = near ? acc.ncN : acc.ncF;
+
+        // Trunks only under near crowns: past 2.4 km a trunk is under a pixel
+        // tall (PERF-05).
+        if (near) {
+          _p.set(x, y - 0.25, z);
+          _s.set(thick, trunkH, thick);
+          _m.compose(_p, _q, _s);
+          this.trunks.setMatrixAt(acc.tn++, _m);
+        }
+
+        _p.set(x, crownY, z);
+        _s.set(crownW, crownH, crownW);
+        _m.compose(_p, _q, _s);
+        crown.setMatrixAt(ci, _m);
+        crown.setColorAt(ci, _c);
+        if (near) acc.ncN++;
+        else acc.ncF++;
+        acc.nc++;
+      } else {
+        const crown = near ? this.leavesNear : this.leavesFar;
+        const bi = near ? acc.nbN : acc.nbF;
+
+        if (near) {
+          _p.set(x, y - 0.3, z);
+          _s.set(thick, trunkH, thick);
+          _m.compose(_p, _q, _s);
+          this.trunks.setMatrixAt(acc.tn++, _m);
+        }
+
+        _p.set(x, crownY, z);
+        _s.set(crownW, crownH, crownW);
+        _m.compose(_p, _q, _s);
+        crown.setMatrixAt(bi, _m);
+        crown.setColorAt(bi, _c);
+        if (near) acc.nbN++;
+        else acc.nbF++;
+        acc.nb++;
+      }
+      acc.n++;
+    }
+    return true;
+  }
+}
