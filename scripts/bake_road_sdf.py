@@ -104,6 +104,7 @@ Pure Python + Pillow only -- numpy is deliberately not used.
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -474,8 +475,10 @@ def main():
     print(f"[city] {theatre_id}: {len(buildings)} buildings decoded from "
           f"{theatre_id}_buildings.bin")
 
+    # Regional night map keeps ~49 m texels as the regional square grows.
+    city_grid = max(CITY_GRID, min(4096, int(math.ceil(2.0 * half / 48.8 / 256.0)) * 256))
     city_tiers = [("regional", Grid(-half, half, -half, half,
-                                    CITY_GRID, CITY_GRID),
+                                    city_grid, city_grid),
                    f"{theatre_id}_city_night.png")]
     if args.city_hd:
         city_tiers.append(("hd", Grid(*hd_box, CITY_HD_GRID, CITY_HD_GRID),

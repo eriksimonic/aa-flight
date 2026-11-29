@@ -86,9 +86,10 @@ export class InspectorMap {
 
     const fitAllBtn = rootEl.querySelector('#inspector-fit-all');
     fitAllBtn?.addEventListener('click', () => {
-      this.centerX = -5000;
-      this.centerZ = 4000;
-      this.spanM = 100000;
+      const a = this._area;
+      this.centerX = a ? (a.xMin + a.xMax) * 0.5 : -5000;
+      this.centerZ = a ? (a.zMin + a.zMax) * 0.5 : 4000;
+      this.spanM = a ? Math.max(a.xMax - a.xMin, a.zMax - a.zMin) * 1.05 : 100000;
       this._reliefKey = '';
       this.render();
     });
@@ -210,7 +211,7 @@ export class InspectorMap {
         const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * this._canvas.height;
         const before = this.canvasToWorld(px, py, this._canvas.width, this._canvas.height);
         const factor = e.deltaY > 0 ? 1.28 : 1 / 1.28;
-        this.spanM = Math.max(3000, Math.min(120000, this.spanM * factor));
+        this.spanM = Math.max(3000, Math.min(200000, this.spanM * factor));
         const after = this.canvasToWorld(px, py, this._canvas.width, this._canvas.height);
         this.centerX += before.x - after.x;
         this.centerZ += before.z - after.z;
@@ -239,7 +240,9 @@ export class InspectorMap {
     };
   }
 
-  setTheaterData({ places = [], landmarks = [], roads = [], water = null, geoOrigin = null } = {}) {
+  setTheaterData({ places = [], landmarks = [], roads = [], water = null, geoOrigin = null, area = null } = {}) {
+    // Bake area (scripts/bake_places.py): "fit all" frames it.
+    this._area = area && Number.isFinite(area.xMin) ? area : null;
     this._data.places = Array.isArray(places) ? places : [];
     this._data.landmarks = Array.isArray(landmarks) ? landmarks : [];
     this._data.roads = Array.isArray(roads) ? roads : [];
@@ -329,7 +332,8 @@ export class InspectorMap {
       items.push({ tag: 'LMK', name: lm.name, x: lm.x, z: lm.z, agl: 150 });
     }
     for (const pl of this._data.places) {
-      if (pl.kind === 'landmark') continue;
+      // Villages (~1.5k from OSM) are map labels only, not quick-jump entries.
+      if (pl.kind === 'landmark' || pl.kind === 'village') continue;
       items.push({ tag: pl.kind === 'city' ? 'CITY' : 'TOWN', name: pl.name, x: pl.x, z: pl.z, agl: 220 });
     }
 
@@ -543,6 +547,8 @@ export class InspectorMap {
     ctx.font = '10px monospace';
     for (const pl of this._data.places) {
       if (pl.kind === 'landmark') continue;
+      // Village labels only once zoomed in to ~25 km, or they bury the map.
+      if (pl.kind === 'village' && this.spanM > 25000) continue;
       const { px, py } = this.worldToCanvas(pl.x, pl.z, W, H);
       if (px < -20 || px > W + 20 || py < -20 || py > H + 20) continue;
       ctx.fillStyle = pl.kind === 'city' ? '#ffffff' : 'rgba(232, 236, 224, 0.85)';

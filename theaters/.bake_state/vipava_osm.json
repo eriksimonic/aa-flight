@@ -1,0 +1,17 @@
+{
+  "id": "vipava",
+  "stage": "osm",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:41:23+00:00",
+  "elapsedS": 34.68,
+  "commands": [
+    "python3 scripts/bake_vipava_osm.py",
+    "python3 scripts/bake_vipava_water.py"
+  ],
+  "outputs": [
+    "public/media/vipava_osm.json",
+    "public/media/vipava_buildings.bin",
+    "public/media/vipava_water.json"
+  ]
+}

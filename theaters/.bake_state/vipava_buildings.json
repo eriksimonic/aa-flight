@@ -1,0 +1,16 @@
+{
+  "id": "vipava",
+  "stage": "buildings",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:46:26+00:00",
+  "elapsedS": 101.0,
+  "commands": [
+    "python3 scripts/bake_footprints.py",
+    "python3 scripts/bake_streets.py"
+  ],
+  "outputs": [
+    "public/media/vipava_footprints.bin",
+    "public/media/vipava_streets.bin"
+  ]
+}

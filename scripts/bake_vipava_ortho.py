@@ -61,12 +61,19 @@ TILE_URL = ("https://server.arcgisonline.com/ArcGIS/rest/services/"
 
 OUT_DIR = "public/media"
 
+# Regional tier = the theatre's origin-centred square (theaters/<id>.json via
+# scripts/theatre_cfg.py), ~49 m texels.
+import theatre_cfg  # noqa: E402
+_THEATRE = theatre_cfg.load()
+_HALF = _THEATRE.half
+_REG_PX = _THEATRE.grid("orthoReg")
+
 # name, path, xMin, xMax, zMin, zMax, zoom, width, height, jpeg quality, blendM
 TIERS = [
     ("hd", "vipava_ortho_hd.jpg",
      -25000.0, 15000.0, -15000.0, 15000.0, 13, 4096, 3072, 84, 1500.0),
     ("regional", "vipava_ortho.jpg",
-     -50000.0, 50000.0, -50000.0, 50000.0, 11, 2048, 2048, 82, 6000.0),
+     -_HALF, _HALF, -_HALF, _HALF, 11, _REG_PX, _REG_PX, 82, 6000.0),
     ("macro", "vipava_ortho_macro.jpg",
      -250000.0, 250000.0, -250000.0, 250000.0, 9, 2048, 2048, 80, 20000.0),
 ]

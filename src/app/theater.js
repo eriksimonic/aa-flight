@@ -180,12 +180,30 @@ export class AppTheaterMethods {
           { name: 'Nanos', x: 12900, z: 12900, kind: 'landmark' },
           ...(this.world.landmarks?.landmarks || []).map((l) => ({ name: l.name, x: l.x, z: l.z, kind: 'landmark' })),
         ];
+        // OSM place names over the whole bake area (scripts/bake_places.py):
+        // the curated Vipava entries above keep their hand-placed positions,
+        // every other city / town / village is added from the bake.
+        const placesFile = await fetch('./media/vipava_places.json')
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null);
+        if (placesFile && Array.isArray(placesFile.places)) {
+          const fold = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+          const known = new Set(this._vipavaPlaces.map((p) => fold(p.name)));
+          for (const p of placesFile.places) {
+            const name = String(p.name || '').split(' / ')[0];
+            if (!name || known.has(fold(name))) continue;
+            known.add(fold(name));
+            this._vipavaPlaces.push({ name, x: p.x, z: p.z, kind: p.kind || 'village' });
+          }
+        }
+        this._vipavaArea = placesFile?.area || null;
         this.inspectorMap.setTheaterData({
           places: this._vipavaPlaces,
           landmarks: this.world.landmarks?.landmarks || [],
           roads: this._vipavaRoads,
           water: this._vipavaWater,
           geoOrigin: this._vipavaGeoOrigin,
+          area: this._vipavaArea,
         });
         // Ajdovscina Airfield (LJAJ) sits at the DEM centre and runs East-West:
         // start on the RWY 09 threshold, nose east into the sunrise.

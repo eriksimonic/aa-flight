@@ -10,6 +10,7 @@ import argparse, json, math, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import osm_local  # noqa: E402
+import theatre_cfg  # noqa: E402
 
 LAT0 = 45.8878
 LON0 = 13.8869
@@ -17,12 +18,16 @@ M_PER_DEG_LAT = 111132.92
 M_PER_DEG_LON = 111412.84 * math.cos(math.radians(LAT0))
 
 ap = argparse.ArgumentParser()
-# Default: the 100x100 km Vipava/Soca/Karst region the Overpass bake used.
-ap.add_argument("--bbox", default="45.45,13.30,46.30,14.50", help="south,west,north,east")
-ap.add_argument("--max-lakes", type=int, default=350)
+# Default: the theatre's regional square (theaters/<id>.json).
+ap.add_argument("--bbox", default=None, help="south,west,north,east")
+ap.add_argument("--max-lakes", type=int, default=None,
+                help="largest N lakes kept (default 350 per 100x100 km, scaled with the area)")
 ap.add_argument("--out", default="public/media/vipava_water.json")
 args = ap.parse_args()
-BBOX = tuple(float(v) for v in args.bbox.split(","))
+BBOX = (tuple(float(v) for v in args.bbox.split(",")) if args.bbox
+        else tuple(theatre_cfg.load().regional_ll))
+if args.max_lakes is None:
+    args.max_lakes = int(round(350 * (theatre_cfg.load().size_m / 100000.0) ** 2))
 
 def ll_to_xz(lat, lon):
     return round((lon - LON0) * M_PER_DEG_LON, 1), round(-(lat - LAT0) * M_PER_DEG_LAT, 1)

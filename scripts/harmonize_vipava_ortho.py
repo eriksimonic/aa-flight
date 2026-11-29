@@ -85,12 +85,19 @@ OUT_DIR = "public/media"
 ORIG_DIR = cache_path("ortho_pristine")
 MANIFEST = os.path.join(ORIG_DIR, "manifest.json")
 
+# Regional tier = the theatre's origin-centred square (theaters/<id>.json via
+# scripts/theatre_cfg.py), ~49 m texels.
+import theatre_cfg  # noqa: E402
+_THEATRE = theatre_cfg.load()
+_HALF = _THEATRE.half
+_REG_PX = _THEATRE.grid("orthoReg")
+
 # key, file, xMin, xMax, zMin, zMax, s2 zoom, work_w, work_h, jpeg quality
 TIERS = [
     ("hd", "vipava_ortho_hd.jpg",
      -25000.0, 15000.0, -15000.0, 15000.0, 10, 512, 384, 84),
     ("regional", "vipava_ortho.jpg",
-     -50000.0, 50000.0, -50000.0, 50000.0, 9, 512, 512, 82),
+     -_HALF, _HALF, -_HALF, _HALF, 9, 512, 512, 82),
     ("macro", "vipava_ortho_macro.jpg",
      -250000.0, 250000.0, -250000.0, 250000.0, 7, 512, 512, 80),
 ]

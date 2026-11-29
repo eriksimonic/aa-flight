@@ -1,0 +1,14 @@
+{
+  "id": "vipava",
+  "stage": "ortho_tiles",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:41:00+00:00",
+  "elapsedS": 8.53,
+  "commands": [
+    "python3 scripts/bake_ortho_tiles.py"
+  ],
+  "outputs": [
+    "public/media/vipava_ortho_tiles.json"
+  ]
+}

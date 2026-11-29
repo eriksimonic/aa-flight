@@ -1,0 +1,14 @@
+{
+  "id": "vipava",
+  "stage": "sea",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:41:31+00:00",
+  "elapsedS": 3.44,
+  "commands": [
+    "python3 scripts/bake_adriatic_sea.py"
+  ],
+  "outputs": [
+    "public/media/vipava_sea.png"
+  ]
+}

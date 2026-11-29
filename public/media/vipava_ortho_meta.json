@@ -9,10 +9,10 @@
   },
   "regional": {
     "url": "./media/vipava_ortho.jpg",
-    "xMin": -50000,
-    "xMax": 50000,
-    "zMin": -50000,
-    "zMax": 50000,
+    "xMin": -70000,
+    "xMax": 70000,
+    "zMin": -70000,
+    "zMax": 70000,
     "blendM": 6000
   },
   "macro": {

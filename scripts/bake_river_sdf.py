@@ -4,7 +4,7 @@
 Two tiers, from ``public/media/vipava_water.json``:
 
   * HD  40 x 30 km inset  -> public/media/vipava_rivers_sdf_hd.png (4096^2)
-  * REG 100 x 100 km box  -> public/media/vipava_rivers_sdf.png    (1024^2)
+  * REG regional square   -> public/media/vipava_rivers_sdf.png    (~98 m texels)
 
 RGBA packing (per pixel)
     R  sdfNorm   = (signedDistM + 120) / 240   (0.5 = bank, <0.5 inside water)
@@ -56,6 +56,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Same photo water test the width measurement uses (one definition, not two).
 from measure_river_widths import classify_water  # noqa: E402
+import theatre_cfg  # noqa: E402  bake area + grids (theaters/<id>.json)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEDIA = os.path.join(ROOT, "public", "media")
@@ -1329,9 +1330,13 @@ def main():
               f"p50 {speeds[n // 2]:.2f} p90 {speeds[9 * n // 10]:.2f} "
               f"max {speeds[-1]:.2f}")
 
+    # Boxes from the theatre config: the fixed HD inset and the regional
+    # square (its grid keeps ~98 m texels as the square grows).
+    theatre = theatre_cfg.load()
+    reg_grid = theatre.grid("rivers")
     tiers = [
-        ("riversHd", "vipava_rivers_sdf_hd.png", ortho["hd"], 4096, 4096),
-        ("riversReg", "vipava_rivers_sdf.png", ortho["regional"], 1024, 1024),
+        ("riversHd", "vipava_rivers_sdf_hd.png", theatre.hd, 4096, 4096),
+        ("riversReg", "vipava_rivers_sdf.png", theatre.regional, reg_grid, reg_grid),
     ]
     sand_rings = load_sand_rings()
     hd_ortho = load_ortho_hd()
@@ -1413,8 +1418,10 @@ def main():
             },
         }
 
-    sea_px_x = 100000.0 / 1023.0
-    sea_px_z = 100000.0 / 1023.0
+    with Image.open(os.path.join(MEDIA, "vipava_sea.png")) as _sea_im:
+        sea_w, sea_h = _sea_im.size
+    sea_px_x = theatre.size_m / (sea_w - 1)
+    sea_px_z = theatre.size_m / (sea_h - 1)
     flatten_dem_report = {
         name: {
             "flattened": stats[0],
@@ -1451,12 +1458,12 @@ def main():
         },
         "sea": {
             "url": "./media/vipava_sea.png",
-            "width": 1024,
-            "height": 1024,
-            "xMin": -50000.0,
-            "xMax": 50000.0,
-            "zMin": -50000.0,
-            "zMax": 50000.0,
+            "width": sea_w,
+            "height": sea_h,
+            "xMin": theatre.regional["xMin"],
+            "xMax": theatre.regional["xMax"],
+            "zMin": theatre.regional["zMin"],
+            "zMax": theatre.regional["zMax"],
             "pxSizeX": round(sea_px_x, 4),
             "pxSizeZ": round(sea_px_z, 4),
             "depthMaxM": 35.0,

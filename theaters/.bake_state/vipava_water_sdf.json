@@ -1,0 +1,16 @@
+{
+  "id": "vipava",
+  "stage": "water_sdf",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:43:05+00:00",
+  "elapsedS": 21.57,
+  "commands": [
+    "python3 scripts/bake_river_sdf.py"
+  ],
+  "outputs": [
+    "public/media/vipava_rivers_sdf_hd.png",
+    "public/media/vipava_rivers_sdf.png",
+    "public/media/vipava_water_meta.json"
+  ]
+}

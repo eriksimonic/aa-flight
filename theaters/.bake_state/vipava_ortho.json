@@ -1,0 +1,18 @@
+{
+  "id": "vipava",
+  "stage": "ortho",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:40:51+00:00",
+  "elapsedS": 2.84,
+  "commands": [
+    "python3 scripts/bake_vipava_ortho.py",
+    "python3 scripts/harmonize_vipava_ortho.py --adopt-current"
+  ],
+  "outputs": [
+    "public/media/vipava_ortho_hd.jpg",
+    "public/media/vipava_ortho.jpg",
+    "public/media/vipava_ortho_macro.jpg",
+    "public/media/vipava_ortho_meta.json"
+  ]
+}

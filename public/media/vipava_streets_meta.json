@@ -65,9 +65,237 @@
    13.37,
    45.7,
    13.42
+  ],
+  [
+   45.985,
+   14.4119,
+   46.115,
+   14.6019
+  ],
+  [
+   45.2618,
+   14.3472,
+   45.3918,
+   14.5372
+  ],
+  [
+   46.2083,
+   14.3049,
+   46.2783,
+   14.4049
+  ],
+  [
+   46.0776,
+   13.4073,
+   46.1096,
+   13.4533
+  ],
+  [
+   46.2097,
+   14.5889,
+   46.2417,
+   14.6349
+  ],
+  [
+   46.4164,
+   14.0394,
+   46.4484,
+   14.0854
+  ],
+  [
+   46.1234,
+   14.5715,
+   46.1554,
+   14.6175
+  ],
+  [
+   45.8068,
+   13.3134,
+   45.8388,
+   13.3594
+  ],
+  [
+   46.1493,
+   14.2837,
+   46.1813,
+   14.3297
+  ],
+  [
+   45.5826,
+   13.748,
+   45.6146,
+   13.794
+  ],
+  [
+   45.9018,
+   14.2004,
+   45.9338,
+   14.2464
+  ],
+  [
+   45.9503,
+   14.2751,
+   45.9823,
+   14.3211
+  ],
+  [
+   46.1478,
+   14.5482,
+   46.1798,
+   14.5942
+  ],
+  [
+   45.9412,
+   14.6325,
+   45.9732,
+   14.6785
+  ],
+  [
+   45.4164,
+   13.4994,
+   45.4484,
+   13.5454
+  ],
+  [
+   46.3275,
+   14.149,
+   46.3595,
+   14.195
+  ],
+  [
+   45.3225,
+   14.286,
+   45.3545,
+   14.332
+  ],
+  [
+   45.8895,
+   13.2869,
+   45.9215,
+   13.3329
+  ],
+  [
+   46.3524,
+   14.0871,
+   46.3844,
+   14.1331
+  ],
+  [
+   46.1242,
+   14.3901,
+   46.1562,
+   14.4361
+  ],
+  [
+   46.4893,
+   13.5554,
+   46.5213,
+   13.6014
+  ],
+  [
+   45.5477,
+   14.2223,
+   45.5797,
+   14.2683
+  ],
+  [
+   45.7777,
+   14.3389,
+   45.8097,
+   14.3849
+  ],
+  [
+   46.3477,
+   14.2865,
+   46.3797,
+   14.3325
+  ],
+  [
+   46.0351,
+   14.0876,
+   46.0671,
+   14.1336
+  ],
+  [
+   46.2098,
+   14.1463,
+   46.2418,
+   14.1923
+  ],
+  [
+   45.7556,
+   13.6143,
+   45.7876,
+   13.6603
+  ],
+  [
+   45.3919,
+   13.9426,
+   45.4239,
+   13.9886
+  ],
+  [
+   45.2999,
+   13.54,
+   45.3319,
+   13.586
+  ],
+  [
+   45.3924,
+   13.6358,
+   45.4244,
+   13.6818
+  ],
+  [
+   46.3226,
+   13.5294,
+   46.3546,
+   13.5754
+  ],
+  [
+   46.112,
+   13.9651,
+   46.144,
+   14.0111
+  ],
+  [
+   45.7173,
+   13.671,
+   45.7493,
+   13.717
+  ],
+  [
+   46.0891,
+   14.1218,
+   46.1211,
+   14.1678
+  ],
+  [
+   46.2295,
+   13.5562,
+   46.2615,
+   13.6022
+  ],
+  [
+   45.7344,
+   13.6479,
+   45.7664,
+   13.6939
+  ],
+  [
+   45.5802,
+   14.6235,
+   45.6122,
+   14.6695
+  ],
+  [
+   45.6924,
+   13.7106,
+   45.7244,
+   13.7566
   ]
  ],
- "bytes": 1344916,
+ "bytes": 3345776,
  "classCodes": {
   "living_street": 8,
   "motorway": 11,
@@ -87,79 +315,79 @@
  },
  "classes": {
   "living_street": {
-   "lengthKm": 45.374,
-   "roadNetCoveragePct": 0.0,
-   "ways": 520
+   "lengthKm": 98.77,
+   "roadNetCoveragePct": 0.3,
+   "ways": 1011
   },
   "motorway": {
-   "lengthKm": 100.578,
+   "lengthKm": 325.902,
    "roadNetCoveragePct": 100.0,
-   "ways": 154
+   "ways": 567
   },
   "motorway_link": {
-   "lengthKm": 27.16,
-   "roadNetCoveragePct": 14.2,
-   "ways": 139
+   "lengthKm": 78.01,
+   "roadNetCoveragePct": 14.5,
+   "ways": 510
   },
   "pedestrian": {
-   "lengthKm": 61.269,
-   "roadNetCoveragePct": 0.5,
-   "ways": 1018
+   "lengthKm": 115.13,
+   "roadNetCoveragePct": 0.8,
+   "ways": 2016
   },
   "primary": {
-   "lengthKm": 198.644,
-   "roadNetCoveragePct": 88.4,
-   "ways": 1315
+   "lengthKm": 481.843,
+   "roadNetCoveragePct": 100.0,
+   "ways": 3778
   },
   "primary_link": {
-   "lengthKm": 6.901,
-   "roadNetCoveragePct": 21.5,
-   "ways": 92
+   "lengthKm": 20.711,
+   "roadNetCoveragePct": 26.5,
+   "ways": 315
   },
   "residential": {
-   "lengthKm": 1082.821,
-   "roadNetCoveragePct": 0.3,
-   "ways": 7443
+   "lengthKm": 3005.817,
+   "roadNetCoveragePct": 0.9,
+   "ways": 20309
   },
   "secondary": {
-   "lengthKm": 272.35,
-   "roadNetCoveragePct": 1.6,
-   "ways": 1462
+   "lengthKm": 660.612,
+   "roadNetCoveragePct": 100.0,
+   "ways": 4150
   },
   "secondary_link": {
-   "lengthKm": 6.876,
-   "roadNetCoveragePct": 13.1,
-   "ways": 86
+   "lengthKm": 14.85,
+   "roadNetCoveragePct": 27.3,
+   "ways": 213
   },
   "service": {
-   "lengthKm": 484.082,
-   "roadNetCoveragePct": 0.5,
-   "ways": 4365
+   "lengthKm": 1619.396,
+   "roadNetCoveragePct": 1.3,
+   "ways": 19253
   },
   "tertiary": {
-   "lengthKm": 462.614,
-   "roadNetCoveragePct": 0.2,
-   "ways": 1707
+   "lengthKm": 911.794,
+   "roadNetCoveragePct": 0.7,
+   "ways": 4190
   },
   "tertiary_link": {
-   "lengthKm": 4.533,
-   "roadNetCoveragePct": 6.2,
-   "ways": 95
+   "lengthKm": 9.263,
+   "roadNetCoveragePct": 8.0,
+   "ways": 152
   },
   "trunk": {
-   "lengthKm": 99.789,
-   "roadNetCoveragePct": 82.5,
-   "ways": 191
+   "lengthKm": 150.95,
+   "roadNetCoveragePct": 100.0,
+   "ways": 355
   },
   "trunk_link": {
-   "lengthKm": 18.934,
-   "roadNetCoveragePct": 17.5,
-   "ways": 149
+   "lengthKm": 39.559,
+   "roadNetCoveragePct": 19.6,
+   "ways": 295
   },
   "unclassified": {
-   "lengthKm": 1205.9,
-   "roadNetCoveragePct": 0.4,
-   "ways": 3552
+   "lengthKm": 1977.27,
+   "roadNetCoveragePct": 0.6,
+   "ways": 6355
   }
  },
  "format": "FSTR v1",
@@ -167,28 +395,29 @@
  "lon0": 13.8869,
  "mPerDegLat": 111132.92,
  "mPerDegLon": 77550.65552424808,
- "originX": -40500.0,
- "originZ": -35000.0,
+ "originX": -47000.0,
+ "originZ": -70500.0,
  "roadNetDupFraction": 0.8,
  "roadNetDuplicateClasses": [],
  "simplifyToleranceM": 0.5,
  "skipped": {
-  "area": 6311,
-  "bridge": 39231,
-  "degenerate": 7,
-  "dup": 2176,
-  "kept_ways": 22288,
-  "outside": 901979,
-  "parking": 249365,
+  "area": 7456,
+  "bridge": 46561,
+  "degenerate": 29,
+  "dup": 5718,
+  "kept_ways": 63469,
+  "outside": 1120834,
+  "parking": 289674,
   "roadnet_dup": 0,
-  "tunnel": 9837,
-  "ways_seen_highway": 1231194
+  "tunnel": 11715,
+  "ways_seen_highway": 1545456
  },
  "sources": [
+  "croatia-latest.osm.pbf",
   "nord-est-latest.osm.pbf",
   "slovenia-latest.osm.pbf"
  ],
- "tileCount": 3777,
+ "tileCount": 7385,
  "tileSizeM": 500.0,
  "unpavedSurfaces": [
   "gravel",
@@ -205,5 +434,5 @@
   "grass"
  ],
  "version": 1,
- "wayCount": 32647
+ "wayCount": 87538
 }

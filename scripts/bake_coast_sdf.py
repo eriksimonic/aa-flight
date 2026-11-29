@@ -54,10 +54,23 @@ from osm_pbf import DEFAULT_CACHE_DIR, project  # noqa: E402
 
 LAT0 = 45.8878
 LON0 = 13.8869
-PBF_NAMES = ("slovenia-latest.osm.pbf", "nord-est-latest.osm.pbf")
+# Preferred order (first extract wins duplicate ids); every other cached
+# *.osm.pbf (e.g. croatia-latest for Rijeka / Istria) is read too.
+PBF_NAMES = ("slovenia-latest.osm.pbf", "nord-est-latest.osm.pbf", "croatia-latest.osm.pbf")
 
 XMIN, XMAX = -51000.0, -4000.0
 ZMIN, ZMAX = 8000.0, 48000.0
+# Overridable per theatre: "coastBox" in theaters/<id>.json (one 4096^2 SDF;
+# a bigger box means coarser texels, so it stays on the Grado-Piran coast).
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import theatre_cfg  # noqa: E402
+    _cb = theatre_cfg.load().cfg.get("coastBox")
+    if _cb:
+        XMIN, XMAX = float(_cb["xMin"]), float(_cb["xMax"])
+        ZMIN, ZMAX = float(_cb["zMin"]), float(_cb["zMax"])
+except Exception as _exc:  # noqa: BLE001 - keep the shipped box
+    print(f"[coast] theatre config not read ({_exc}); default coast box")
 RANGE = 400.0
 SEG_MAX_M = 120.0       # long coastline segments are split so their bboxes stay tight
 SEED_MARGIN_M = 30000.0  # coastline kept this far around the box (sign lookups)

@@ -165,7 +165,13 @@ export class BuildingStreamingMethods {
       name: 'Vipava Valley',
       x: 0,
       z: 0,
-      radius: CUSTOM_SETTLEMENT_RADIUS,
+      // Reach every baked building: the bake area is configurable (140 km
+      // square around LJAJ for Grado - Ljubljana - Alps - Rijeka), so the
+      // 100 km-era constant is only the floor.
+      radius: buildings.reduce(
+        (r, b) => Math.max(r, Math.hypot(b.x, b.z) + 500),
+        CUSTOM_SETTLEMENT_RADIUS,
+      ),
       population: buildings.length * 3,
       buildings,
       cells,

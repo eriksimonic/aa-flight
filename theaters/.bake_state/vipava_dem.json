@@ -1,0 +1,18 @@
+{
+  "id": "vipava",
+  "stage": "dem",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:41:06+00:00",
+  "elapsedS": 17.61,
+  "commands": [
+    "python3 scripts/bake_vipava.py",
+    "python3 scripts/bake_vipava_macro.py"
+  ],
+  "outputs": [
+    "public/media/vipava_dem.png",
+    "public/media/vipava_dem_hd.png",
+    "public/media/vipava_dem_macro.png",
+    "public/media/vipava_meta.json"
+  ]
+}

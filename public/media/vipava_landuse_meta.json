@@ -1,10 +1,10 @@
 {
   "version": 1,
   "id": "vipava",
-  "name": "Vipava Valley (100x100 km)",
+  "name": "vipava",
   "lat0": 45.8878,
   "lon0": 13.8869,
-  "sizeM": 100000.0,
+  "sizeM": 140000.0,
   "landuseHd": {
     "file": "vipava_landuse_hd.png",
     "url": "./media/vipava_landuse_hd.png",
@@ -27,63 +27,63 @@
         "channel": "r",
         "value": 64,
         "description": "landuse=meadow|grass, natural=grassland",
-        "polygons": 112921,
-        "coveragePct": 15.296
+        "polygons": 163608,
+        "coveragePct": 15.303
       },
       "farmland": {
         "channel": "r",
         "value": 128,
         "description": "landuse=farmland|allotments",
-        "polygons": 56704,
+        "polygons": 82681,
         "coveragePct": 3.656
       },
       "orchard": {
         "channel": "r",
         "value": 192,
         "description": "landuse=orchard|plant_nursery|greenhouse_horticulture",
-        "polygons": 30088,
-        "coveragePct": 1.626
+        "polygons": 39644,
+        "coveragePct": 1.627
       },
       "vineyard": {
         "channel": "r",
         "value": 255,
         "description": "landuse=vineyard",
-        "polygons": 17728,
+        "polygons": 19289,
         "coveragePct": 3.888
       },
       "scrub": {
         "channel": "g",
         "value": 160,
         "description": "natural=scrub|heath",
-        "polygons": 98707,
-        "coveragePct": 3.159
+        "polygons": 140860,
+        "coveragePct": 3.154
       },
       "forest": {
         "channel": "g",
         "value": 255,
         "description": "landuse=forest, natural=wood",
-        "polygons": 107259,
-        "coveragePct": 68.292
+        "polygons": 139801,
+        "coveragePct": 68.44
       },
       "sand": {
         "channel": "b",
         "value": 160,
         "description": "natural=shingle|sand",
-        "polygons": 387,
+        "polygons": 599,
         "coveragePct": 0.017
       },
       "rock": {
         "channel": "b",
         "value": 255,
         "description": "natural=bare_rock|scree|cliff, landuse=quarry",
-        "polygons": 2774,
+        "polygons": 6237,
         "coveragePct": 0.301
       },
       "urban": {
         "channel": "a",
         "value": 255,
         "description": "landuse=residential|industrial|commercial|retail|construction",
-        "polygons": 6485,
+        "polygons": 16434,
         "coveragePct": 3.193
       }
     }
@@ -91,14 +91,14 @@
   "landuseReg": {
     "file": "vipava_landuse.png",
     "url": "./media/vipava_landuse.png",
-    "width": 1024,
-    "height": 1024,
-    "xMin": -50000.0,
-    "xMax": 50000.0,
-    "zMin": -50000.0,
-    "zMax": 50000.0,
-    "pxSizeX": 97.6562,
-    "pxSizeZ": 97.6562,
+    "width": 1536,
+    "height": 1536,
+    "xMin": -70000.0,
+    "xMax": 70000.0,
+    "zMin": -70000.0,
+    "zMax": 70000.0,
+    "pxSizeX": 91.1458,
+    "pxSizeZ": 91.1458,
     "channels": {
       "r": "cultivation",
       "g": "forestWood",
@@ -110,88 +110,88 @@
         "channel": "r",
         "value": 64,
         "description": "landuse=meadow|grass, natural=grassland",
-        "polygons": 112921,
-        "coveragePct": 16.716
+        "polygons": 163608,
+        "coveragePct": 13.208
       },
       "farmland": {
         "channel": "r",
         "value": 128,
         "description": "landuse=farmland|allotments",
-        "polygons": 56704,
-        "coveragePct": 7.171
+        "polygons": 82681,
+        "coveragePct": 6.264
       },
       "orchard": {
         "channel": "r",
         "value": 192,
         "description": "landuse=orchard|plant_nursery|greenhouse_horticulture",
-        "polygons": 30088,
-        "coveragePct": 2.397
+        "polygons": 39644,
+        "coveragePct": 1.826
       },
       "vineyard": {
         "channel": "r",
         "value": 255,
         "description": "landuse=vineyard",
-        "polygons": 17728,
-        "coveragePct": 2.646
+        "polygons": 19289,
+        "coveragePct": 1.609
       },
       "scrub": {
         "channel": "g",
         "value": 160,
         "description": "natural=scrub|heath",
-        "polygons": 98707,
-        "coveragePct": 3.156
+        "polygons": 140860,
+        "coveragePct": 2.623
       },
       "forest": {
         "channel": "g",
         "value": 255,
         "description": "landuse=forest, natural=wood",
-        "polygons": 107259,
-        "coveragePct": 59.546
+        "polygons": 139801,
+        "coveragePct": 56.503
       },
       "sand": {
         "channel": "b",
         "value": 160,
         "description": "natural=shingle|sand",
-        "polygons": 387,
-        "coveragePct": 0.06
+        "polygons": 599,
+        "coveragePct": 0.223
       },
       "rock": {
         "channel": "b",
         "value": 255,
         "description": "natural=bare_rock|scree|cliff, landuse=quarry",
-        "polygons": 2774,
-        "coveragePct": 0.437
+        "polygons": 6237,
+        "coveragePct": 0.934
       },
       "urban": {
         "channel": "a",
         "value": 255,
         "description": "landuse=residential|industrial|commercial|retail|construction",
-        "polygons": 6485,
-        "coveragePct": 4.469
+        "polygons": 16434,
+        "coveragePct": 4.057
       }
     }
   },
   "polygons": {
-    "meadow": 112921,
-    "farmland": 56704,
-    "orchard": 30088,
-    "vineyard": 17728,
-    "scrub": 98707,
-    "forest": 107259,
-    "sand": 387,
-    "rock": 2774,
-    "urban": 6485
+    "meadow": 163608,
+    "farmland": 82681,
+    "orchard": 39644,
+    "vineyard": 19289,
+    "scrub": 140860,
+    "forest": 139801,
+    "sand": 599,
+    "rock": 6237,
+    "urban": 16434
   },
   "source": {
-    "type": "OpenStreetMap Overpass API",
+    "type": "OpenStreetMap (local Geofabrik .osm.pbf via scripts/osm_local.py)",
     "attribution": "(c) OpenStreetMap contributors, ODbL 1.0",
     "cache": "theaters/.bake_state/vipava_landuse_osm.json",
     "queriedAreaM": [
-      -50000.0,
-      50000.0,
-      -50000.0,
-      50000.0
+      -70000.0,
+      70000.0,
+      -70000.0,
+      70000.0
     ],
-    "tiles": 25
+    "tiles": 1
   }
 }

@@ -1,14 +1,14 @@
 {
-  "name": "Vipava Valley (100x100 km)",
+  "name": "Vipava Valley (140x140 km)",
   "lat0": 45.8878,
   "lon0": 13.8869,
-  "sizeM": 100000.0,
-  "grid": 2048,
+  "sizeM": 140000.0,
+  "grid": 4096,
   "offset": -200.0,
   "scale": 16.0,
-  "minElevation": -8.5,
-  "maxElevation": 2257.8,
-  "seaFraction": 0.1306,
+  "minElevation": -9.2,
+  "maxElevation": 2778.0,
+  "seaFraction": 0.1582,
   "hd": {
     "url": "./media/vipava_dem_hd.png",
     "grid": 2048,
@@ -29,8 +29,8 @@
       "length": 1100,
       "width": 28,
       "x": -450,
-      "z": -130,
-      "elevation": 113.1
+      "z": -133,
+      "elevation": 111.5
     },
     {
       "id": "LJPO",
@@ -52,7 +52,7 @@
       "width": 32,
       "x": 8360,
       "z": 23527,
-      "elevation": 440.7
+      "elevation": 442.1
     },
     {
       "id": "LIPQ",
@@ -63,7 +63,7 @@
       "width": 45,
       "x": -32160,
       "z": 6701,
-      "elevation": 7.3
+      "elevation": 7.4
     },
     {
       "id": "LJPZ",
@@ -74,7 +74,7 @@
       "width": 36,
       "x": -21086,
       "z": 46065,
-      "elevation": -1.2
+      "elevation": -1.1
     }
   ],
   "macro": {

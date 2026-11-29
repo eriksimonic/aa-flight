@@ -1,0 +1,15 @@
+{
+  "id": "vipava",
+  "stage": "rivers_carve",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:42:44+00:00",
+  "elapsedS": 16.45,
+  "commands": [
+    "python3 scripts/carve_vipava_rivers.py"
+  ],
+  "outputs": [
+    "public/media/vipava_dem.png",
+    "public/media/vipava_dem_hd.png"
+  ]
+}

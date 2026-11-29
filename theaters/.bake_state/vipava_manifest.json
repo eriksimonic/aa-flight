@@ -2,9 +2,9 @@
   "id": "vipava",
   "stage": "manifest",
   "config": "theaters/vipava.json",
-  "configSha": "b61fefb217813a41",
-  "finishedAt": "2026-11-29T14:43:27+00:00",
-  "elapsedS": 0.02,
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:46:26+00:00",
+  "elapsedS": 0.07,
   "commands": [],
   "outputs": [
     "public/media/vipava_manifest.json"

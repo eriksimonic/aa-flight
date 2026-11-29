@@ -285,7 +285,10 @@ const ALL_KINDS = [
   for (let i = 0; i < 40; i++) list.push([i * 2000, 500, 20, 16, 12, 0, 0]);
   sys.setCustomBuildings(list);
   check(sys.customSettlement !== null, 'setCustomBuildings produced no settlement');
-  near(sys.customSettlement.radius, 52000, 1e-6, 'custom settlement radius not 52 km');
+  // Radius covers every baked building (floor 52 km): here the farthest sits at
+  // x = 78 km, so hit tests and streaming still reach it.
+  near(sys.customSettlement.radius, Math.max(52000, Math.hypot(78000, 500) + 500), 1e-6,
+    'custom settlement radius must cover the farthest building');
 
   const camera = { position: { x: 0, y: 0, z: 0 } };
   check(sys._streamBuildings(sys.customSettlement, 0, 500, 8000, 16000).length === 5,

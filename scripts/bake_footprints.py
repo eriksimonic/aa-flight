@@ -76,7 +76,9 @@ MIN_AREA = 12.0
 MIN_H = 2.5
 MAX_H = 200.0
 DEFAULT_CACHE_SUBDIR = os.path.join("theaters", ".bake_cache", "osm")
-PBF_NAMES = ("slovenia-latest.osm.pbf", "nord-est-latest.osm.pbf")
+# Preferred order (first extract wins duplicate ids); every other cached
+# *.osm.pbf (e.g. croatia-latest for Rijeka / Istria) is read too.
+PBF_NAMES = ("slovenia-latest.osm.pbf", "nord-est-latest.osm.pbf", "croatia-latest.osm.pbf")
 ROOF_CODES = {"flat": 1, "gabled": 2, "hipped": 3, "pyramidal": 4,
               "skillion": 5, "dome": 6, "onion": 6}
 ROOF_OTHER = 7
@@ -304,6 +306,54 @@ def footprint_attributes(tags, area, cx, cz, kind):
 # PBF scan
 # ---------------------------------------------------------------------------
 
+_NEAR_PAD = 0.01   # degrees (~1 km): building centroids may sit off the first node
+
+
+def near_region(lat, lon):
+    for _name, (s, w, n, e) in REGION_BOXES:
+        if s - _NEAR_PAD <= lat <= n + _NEAR_PAD and w - _NEAR_PAD <= lon <= e + _NEAR_PAD:
+            return True
+    return False
+
+
+def _scan_one(path):
+    """One extract in its own process (fresh state); merged in main()."""
+    state = {"buildings": [], "seen_ids": set(), "seen_rings": set(), "stats": Counter()}
+    scan_pbf(path, state)
+    return state["buildings"], state["stats"]
+
+
+def scan_all(pbfs):
+    """Scan every extract in parallel, then merge in extract order with the
+    same first-wins dedupe (entity id, then exact ring) as a serial scan."""
+    if len(pbfs) > 1:
+        import multiprocessing
+        ctx = multiprocessing.get_context("fork")
+        with ctx.Pool(len(pbfs)) as pool:
+            parts = pool.map(_scan_one, pbfs)
+    else:
+        parts = [_scan_one(p) for p in pbfs]
+    stats = Counter()
+    buildings = []
+    seen_ids, seen_rings = set(), set()
+    for blds, st in parts:
+        stats.update(st)
+        file_ids = set()
+        for b in blds:
+            k, rk = b.pop("_k"), b.pop("_rk")
+            if k in seen_ids:
+                stats["skip_duplicate_id"] += 1
+                continue
+            if rk in seen_rings:
+                stats["skip_duplicate_ring"] += 1
+                continue
+            file_ids.add(k)
+            seen_rings.add(rk)
+            buildings.append(b)
+        seen_ids |= file_ids
+    return buildings, stats
+
+
 def region_of(lat, lon):
     for name, (s, w, n, e) in REGION_BOXES:
         if s <= lat <= n and w <= lon <= e:
@@ -337,6 +387,17 @@ def scan_pbf(path, state):
         if not obj.is_area():
             continue
         n_areas += 1
+        # Cheap reject before any geometry: the first node of the first outer
+        # ring must be near a town box (most buildings of the extracts are not).
+        first = None
+        for oring in obj.outer_rings():
+            for nr in oring:
+                first = nr.location
+                break
+            break
+        if first is None or not first.valid() or not near_region(first.lat, first.lon):
+            st["skip_outside_area"] += 1
+            continue
         is_rel = not obj.from_way()
         oid = obj.orig_id()
         tags = dict(obj.tags)
@@ -393,6 +454,7 @@ def scan_pbf(path, state):
             if self_intersects(poly):
                 st["self_intersecting"] += 1
             state["buildings"].append({
+                "_k": key, "_rk": ring_key,
                 "cx": cx, "cz": cz, "h": h, "minH": min_h, "kind": kind,
                 "roof": roof_code(tags), "levels": levels,
                 "seed": stable_seed(oid, is_rel), "flags": 1 if inner else 0,
@@ -511,10 +573,11 @@ def find_inputs(cache_dir):
         if main:
             candidates.append(os.path.join(main, DEFAULT_CACHE_SUBDIR))
     for cand in candidates:
-        found = [p for p in osm_pbf.find_cached_pbfs(cand)
-                 if os.path.basename(p) in PBF_NAMES]
-        if len(found) == len(PBF_NAMES):
-            return sorted(found, key=lambda p: PBF_NAMES.index(os.path.basename(p)))
+        found = osm_pbf.find_cached_pbfs(cand)
+        names = {os.path.basename(p) for p in found}
+        if all(n in names for n in PBF_NAMES[:2]):
+            order = {n: i for i, n in enumerate(PBF_NAMES)}
+            return sorted(found, key=lambda p: (order.get(os.path.basename(p), 99), p))
     sys.exit(f"[footprints] PBF extracts not found in: {', '.join(candidates)}")
 
 
@@ -581,11 +644,7 @@ def main():
     for p in pbfs:
         print(f"    {p}")
 
-    state = {"buildings": [], "seen_ids": set(), "seen_rings": set(), "stats": Counter()}
-    for p in pbfs:
-        scan_pbf(p, state)
-    st = state["stats"]
-    buildings = state["buildings"]
+    buildings, st = scan_all(pbfs)
     if not buildings:
         sys.exit("[footprints] no buildings kept")
 

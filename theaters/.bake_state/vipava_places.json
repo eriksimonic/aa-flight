@@ -1,0 +1,14 @@
+{
+  "id": "vipava",
+  "stage": "places",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:40:49+00:00",
+  "elapsedS": 0.03,
+  "commands": [
+    "python3 scripts/bake_places.py"
+  ],
+  "outputs": [
+    "public/media/vipava_places.json"
+  ]
+}

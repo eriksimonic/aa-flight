@@ -764,6 +764,35 @@ Rebake: `python3 scripts/bake_ortho_tiles.py` (`--colour` re-colours offline).
   public tier as pristine without `--adopt-current` (the DAG passes it right
   after a fresh ortho bake), so a rerun can never double-darken.
 
+## 13d. One runner, one area setting (2026-11-30)
+
+**Decision:** a bake is `python3 scripts/bake_theater.py --area S,W,N,E`.
+
+- The area (WGS84) is written into `theaters/<id>.json` together with the
+  covering origin-centred regional square `sizeM` (rounded up to 10 km); the
+  world origin stays at LJAJ so existing coordinates never move.
+- Every baker reads it through `scripts/theatre_cfg.py` (the runner exports
+  `FALCON_THEATRE_CONFIG`): regional tiers follow `sizeM`, grids follow target
+  texel sizes (`RES_M`: DEM 34 m, land use / rivers / sea 98 m, night map and
+  regional ortho 49 m, road SDF capped at 4096), OSM roads + bridges, the
+  streamed ortho tiles and the building / street town boxes follow the area.
+- Town boxes come from OSM place names (`bake_places.py` ->
+  `vipava_places.json`): every city / town in the area without a hand-tuned
+  box gets one, so buildings, footprints and streets grow with the area. The
+  same file feeds the map / kneeboard labels (curated Vipava entries keep
+  their positions; villages only show zoomed in).
+- Stage order: places, osm, dem, landuse, ortho, polders, sea, coast
+  (coast SDF + DEM conditioning), rivers_carve, water_sdf, roads_sdf,
+  buildings, lakes, ortho_tiles, manifest. The DEM is edited in place by
+  polders / coast / carve / lake basins / road corridors, so once a stage
+  runs every later one runs too.
+- The coast SDF stays one 4096^2 texture on the Grado-Piran coast
+  (`coastBox` in the config); a bigger box would coarsen the showcase coast,
+  so Rijeka / Kvarner need a second coast tier (open item).
+
+First area: 45.29392,13.24216 .. 46.51768,14.68638 (Grado - Ljubljana -
+Kranjska Gora / Kamnik Alps - Rijeka), regional square 140 km.
+
 ## 14. Tools & Commands Quick Reference
 
 All commands run from the repository root. `python3` is `/usr/bin/python3`

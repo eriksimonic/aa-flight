@@ -57,7 +57,7 @@ CACHE_VERSION = 1
 M_PER_DEG_LAT = 111132.92
 M_PER_DEG_LON = 111412.84
 HD_GRID = 2048
-REG_GRID = 1024
+REG_GRID = 1024   # at 100 km; main() scales it with the theatre (~98 m texels)
 SUPERSAMPLE = 2
 TILE_M = 20000.0            # Overpass tile edge (100x100 km -> 5x5 tiles)
 
@@ -112,6 +112,14 @@ def clamp(v, lo, hi):
 # ---------------------------------------------------------------------------
 
 def load_meta(path):
+    # Under the bake runner the theatre config is authoritative (same lat0 /
+    # lon0 / sizeM / hd box the DEM stage writes), so this stage need not wait
+    # for the DEM bake.
+    if os.environ.get("FALCON_THEATRE_CONFIG"):
+        import theatre_cfg
+        th = theatre_cfg.load()
+        meta = {"lat0": th.lat0, "lon0": th.lon0, "sizeM": th.size_m, "hd": dict(th.hd)}
+        return meta, meta["hd"]
     with open(path) as fh:
         meta = json.load(fh)
     for key in ("lat0", "lon0", "sizeM"):
@@ -388,6 +396,36 @@ def _tile_key(box):
     return ",".join(f"{v:.5f}" for v in box)
 
 
+_PARSE_ELEMENTS = None
+_PARSE_PROJ = None
+
+
+def _parse_chunk(bounds):
+    lo, hi = bounds
+    return parse_elements(_PARSE_ELEMENTS[lo:hi], _PARSE_PROJ, set())
+
+
+def _parse_parallel(elements, proj):
+    """parse_elements over fork workers (ring stitching is pure Python and the
+    bulk of this stage). Elements are independent, order is preserved."""
+    global _PARSE_ELEMENTS, _PARSE_PROJ
+    n = len(elements)
+    workers = max(1, min(16, (os.cpu_count() or 2) - 1))
+    if n < 20000 or workers == 1:
+        return parse_elements(elements, proj, set())
+    _PARSE_ELEMENTS, _PARSE_PROJ = elements, proj
+    step = (n + workers * 4 - 1) // (workers * 4)
+    chunks = [(i, min(n, i + step)) for i in range(0, n, step)]
+    try:
+        import multiprocessing
+        ctx = multiprocessing.get_context("fork")
+        with ctx.Pool(workers) as pool:
+            parts = pool.map(_parse_chunk, chunks)
+    finally:
+        _PARSE_ELEMENTS = _PARSE_PROJ = None
+    return [p for part in parts for p in part]
+
+
 def fetch_area(proj, x0, x1, z0, z1, cache, force):
     """Every land-use / natural polygon over the area from the local .osm.pbf
     cache (scripts/osm_local.py), in ONE query: the old 20 km Overpass tiling
@@ -405,7 +443,7 @@ def fetch_area(proj, x0, x1, z0, z1, cache, force):
         ways=[[("landuse", lu)], [("natural", na)]],
         relations=[[("landuse", lu)], [("natural", na)]],
         use_cache=not force, label="landuse")
-    polys = parse_elements(data["elements"], proj, set())
+    polys = _parse_parallel(data["elements"], proj)
     print(f"[landuse] {len(polys)} polygons from {len(data['elements'])} OSM "
           f"elements (local .osm.pbf, {time.time() - t0:.0f}s)")
     return polys
@@ -521,10 +559,23 @@ def main():
         print("[landuse] --force: re-reading the .osm.pbf extracts")
 
     polys = fetch_area(proj, ax0, ax1, az0, az1, cache, args.force)
+    # bake_river_sdf.py reads the sand/shingle rings from this file (same
+    # {"tiles": {...: [polygon]}} shape the Overpass tile cache had).
+    if not args.area:
+        # Only the sand / shingle rings are read downstream; dumping all
+        # 600k polygons to JSON cost ~30 s.
+        cache = {"version": CACHE_VERSION,
+                 "tiles": {"osm_local": [p for p in polys if p.get("cat") == "sand"]}}
+        save_cache(cache)
 
     hd_grid = Grid(float(hd["xMin"]), float(hd["xMax"]),
                    float(hd["zMin"]), float(hd["zMax"]), HD_GRID, HD_GRID)
-    reg_grid = Grid(-half, half, -half, half, REG_GRID, REG_GRID)
+    try:
+        import theatre_cfg
+        rg = theatre_cfg.load().grid("landuse", span_m=2.0 * half)
+    except Exception:  # noqa: BLE001 - fall back to the shipped grid
+        rg = REG_GRID
+    reg_grid = Grid(-half, half, -half, half, rg, rg)
 
     tiers = [
         ("landuseHd", f"{theatre_id}_landuse_hd.png", hd_grid),

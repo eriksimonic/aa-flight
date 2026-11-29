@@ -46,9 +46,15 @@ from PIL import Image, ImageChops, ImageFilter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake_vipava_ortho as bvo  # noqa: E402  (shared projection + resampler)
 
-X0, Z0 = -50000.0, -70000.0
+# Grid = the theatre's bake area (theaters/<id>.json "area"), origin snapped
+# to 1 km, whole 8 km tiles.
+import theatre_cfg  # noqa: E402
+_AREA = theatre_cfg.load().area_world
 TILE_M = 8000.0
-COLS, ROWS = 14, 17
+X0 = round(_AREA["xMin"] / 1000.0) * 1000.0
+Z0 = round(_AREA["zMin"] / 1000.0) * 1000.0
+COLS = int(math.ceil((_AREA["xMax"] - X0) / TILE_M - 1e-3))   # metre-level lat/lon round-off
+ROWS = int(math.ceil((_AREA["zMax"] - Z0) / TILE_M - 1e-3))   # metre-level lat/lon round-off
 TILE_PX = 1024
 GUTTER_PX = 32
 INNER_PX = TILE_PX - 2 * GUTTER_PX
@@ -82,7 +88,11 @@ def tile_extent(col, row):
 
 
 def raw_path(col, row):
-    return os.path.join(RAW_DIR, f"{col}_{row}.png")
+    # Keyed by the tile's world origin and size, not its grid index, so a
+    # different bake area never reuses a raw tile from another place.
+    x = int(round(X0 + col * TILE_M))
+    z = int(round(Z0 + row * TILE_M))
+    return os.path.join(RAW_DIR, f"x{x}_z{z}_{int(TILE_M)}m_{TILE_PX}.png")
 
 
 def bake_raw(col, row):
@@ -181,6 +191,26 @@ def apply_gain(img, col, row, base, extra):
     return Image.merge("RGB", out)
 
 
+_GAIN = None
+
+
+def _bake_raw_star(cr):
+    bake_raw(*cr)
+
+
+def _finish_tile(cr):
+    """Colour one raw tile, write its JPEG; returns (bytes, thumbnail RGB)."""
+    c, r = cr
+    base, extra = _GAIN
+    img = apply_gain(Image.open(raw_path(c, r)).convert("RGB"), c, r, base, extra)
+    out = os.path.join(OUT_DIR, f"{c}_{r}.jpg")
+    img.save(out, format="JPEG", quality=QUALITY, optimize=True)
+    g0 = GUTTER_PX
+    inner = img.crop((g0, g0, g0 + INNER_PX, g0 + INNER_PX))
+    thumb = inner.resize((CELL_PX, CELL_PX), Image.Resampling.BOX).tobytes()
+    return os.path.getsize(out), thumb
+
+
 def main():
     colour_only = "--colour" in sys.argv
     tiles = [(c, r) for r in range(ROWS) for c in range(COLS)]
@@ -188,10 +218,14 @@ def main():
     if not colour_only:
         # Tiles in parallel; each mosaic fetches with its own 8 workers, so keep
         # the outer pool small to stay polite to the tile server.
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            for i, _ in enumerate(ex.map(lambda cr: bake_raw(*cr), tiles)):
-                if i % 10 == 0:
-                    print(f"[raw] {i + 1}/{len(tiles)} tiles  {time.time() - t0:.0f}s", flush=True)
+        # Processes (resampling is CPU work); each mosaic still fetches its
+        # source tiles with 8 threads, so 6 processes stay polite on a cold cache.
+        import multiprocessing
+        todo = [cr for cr in tiles if not os.path.exists(raw_path(*cr))]
+        with multiprocessing.get_context("fork").Pool(min(6, max(1, os.cpu_count() or 1))) as pool:
+            for i, _ in enumerate(pool.imap_unordered(_bake_raw_star, todo)):
+                if i % 20 == 0:
+                    print(f"[raw] {i + 1}/{len(todo)} tiles  {time.time() - t0:.0f}s", flush=True)
     missing = [cr for cr in tiles if not os.path.exists(raw_path(*cr))]
     if missing:
         raise SystemExit(f"missing raw tiles: {missing[:5]} ...")
@@ -211,15 +245,18 @@ def main():
     ref.save(os.path.join(".temp", "ortho_tiles", "ref_small.jpg"), quality=85)
 
     os.makedirs(OUT_DIR, exist_ok=True)
-    total = 0
     after_small = Image.new("RGB", (W, H))
-    for c, r in tiles:
-        img = apply_gain(Image.open(raw_path(c, r)).convert("RGB"), c, r, base, extra)
-        out = os.path.join(OUT_DIR, f"{c}_{r}.jpg")
-        img.save(out, format="JPEG", quality=QUALITY, optimize=True)
-        total += os.path.getsize(out)
-        inner = img.crop((g0, g0, g0 + INNER_PX, g0 + INNER_PX))
-        after_small.paste(inner.resize((CELL_PX, CELL_PX), Image.Resampling.BOX),
+    global _GAIN
+    _GAIN = (base, extra)
+    import multiprocessing
+    workers = max(1, min(24, (os.cpu_count() or 2) - 1))
+    with multiprocessing.get_context("fork").Pool(workers) as pool:
+        results = pool.map(_finish_tile, tiles)
+    _GAIN = None
+    total = 0
+    for (c, r), (size, thumb) in zip(tiles, results):
+        total += size
+        after_small.paste(Image.frombytes("RGB", (CELL_PX, CELL_PX), thumb),
                           (c * CELL_PX, r * CELL_PX))
     after_small.save(os.path.join(".temp", "ortho_tiles", "after_small.jpg"), quality=85)
 

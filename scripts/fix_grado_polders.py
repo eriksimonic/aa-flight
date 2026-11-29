@@ -44,7 +44,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = ROOT / "public" / "media"
 DEM_PATH = MEDIA / "vipava_dem.png"
-ORIG_PATH = Path("/tmp/vipava_dem_orig.png")
+# Pristine (pre-polder) DEM. Lived in /tmp (wiped by reboots); --fresh
+# re-adopts the current DEM, which the runner passes right after a DEM bake.
+ORIG_PATH = ROOT / "theaters" / ".bake_cache" / "dem_pristine" / "vipava_dem_orig.png"
 META_PATH = MEDIA / "vipava_meta.json"
 ORTHO_PATH = MEDIA / "vipava_ortho.jpg"
 OSM_PATH = MEDIA / "vipava_osm.json"
@@ -118,30 +120,31 @@ def bytecode_to_grid(buf: bytes, width: int, c0: int, c1: int, r0: int, r1: int)
 
 def grid_bounds(x_min, x_max, z_min, z_max, width, height):
     """World box -> inclusive integer pixel window (clamped)."""
-    c0 = max(0, min(width - 1, int(math.floor((x_min + 50000.0) / ANTI_M * (width - 1)))))
-    c1 = max(0, min(width - 1, int(math.ceil((x_max + 50000.0) / ANTI_M * (width - 1)))))
-    r0 = max(0, min(height - 1, int(math.floor((z_min + 50000.0) / ANTI_M * (height - 1)))))
-    r1 = max(0, min(height - 1, int(math.ceil((z_max + 50000.0) / ANTI_M * (height - 1)))))
+    c0 = max(0, min(width - 1, int(math.floor((x_min + HALF_M) / ANTI_M * (width - 1)))))
+    c1 = max(0, min(width - 1, int(math.ceil((x_max + HALF_M) / ANTI_M * (width - 1)))))
+    r0 = max(0, min(height - 1, int(math.floor((z_min + HALF_M) / ANTI_M * (height - 1)))))
+    r1 = max(0, min(height - 1, int(math.ceil((z_max + HALF_M) / ANTI_M * (height - 1)))))
     return c0, c1, r0, r1
 
 
-ANTI_M = 100000.0  # sizeM: x,z both span [-50000, 50000]
+ANTI_M = 100000.0  # regional sizeM; main() replaces it from vipava_meta.json
+HALF_M = ANTI_M * 0.5
 
 
 def world_to_col(x: float, width: int) -> int:
-    return int(round((x + 50000.0) / ANTI_M * (width - 1)))
+    return int(round((x + HALF_M) / ANTI_M * (width - 1)))
 
 
 def world_to_row(z: float, height: int) -> int:
-    return int(round((z + 50000.0) / ANTI_M * (height - 1)))
+    return int(round((z + HALF_M) / ANTI_M * (height - 1)))
 
 
 def col_to_world(col: int, width: int) -> float:
-    return col / (width - 1) * ANTI_M - 50000.0
+    return col / (width - 1) * ANTI_M - HALF_M
 
 
 def row_to_world(row: int, height: int) -> float:
-    return row / (height - 1) * ANTI_M - 50000.0
+    return row / (height - 1) * ANTI_M - HALF_M
 
 
 # ---------------------------------------------------------------------------
@@ -208,7 +211,9 @@ def load_buildings(path: Path):
 # Main
 # ---------------------------------------------------------------------------
 def main() -> int:
-    if not ORIG_PATH.exists():
+    global ANTI_M, HALF_M
+    if "--fresh" in sys.argv or not ORIG_PATH.exists():
+        ORIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(DEM_PATH, ORIG_PATH)
         print(f"[backup] cached pristine DEM -> {ORIG_PATH}")
     else:
@@ -217,8 +222,8 @@ def main() -> int:
     meta = json.loads(META_PATH.read_text())
     if abs(meta["scale"] - SCALE) > 1e-9 or abs(meta["offset"] - OFFSET) > 1e-9:
         raise SystemExit("vipava_meta.json scale/offset changed; update this script")
-    if abs(meta["sizeM"] - ANTI_M) > 1e-6:
-        raise SystemExit("vipava_meta.json sizeM changed; update this script")
+    ANTI_M = float(meta["sizeM"])
+    HALF_M = ANTI_M * 0.5
 
     orig = Image.open(ORIG_PATH).convert("RGB")
     width, height = orig.size

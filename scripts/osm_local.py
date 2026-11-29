@@ -198,6 +198,28 @@ def _scan_ways(path, box, filters, way_nodes, out_ways, out_nodes, near_deg=None
                                       "lat": g["lat"], "lon": g["lon"]}
 
 
+def _scan_nodes(path, box, filters, out_nodes):
+    """Tagged nodes (place names, peaks, ...) inside the box."""
+    import osmium
+
+    keys = _filter_keys(filters)
+    fp = osmium.FileProcessor(path, osmium.osm.NODE)
+    if keys:
+        fp = fp.with_filter(osmium.filter.KeyFilter(*keys))
+    s, w, n, e = box
+    for nd in fp:
+        if nd.id in out_nodes or not nd.location.valid():
+            continue
+        lat, lon = nd.location.lat, nd.location.lon
+        if not (s <= lat <= n and w <= lon <= e):
+            continue
+        tags = {t.k: t.v for t in nd.tags}
+        if not _match(tags, filters):
+            continue
+        out_nodes[nd.id] = {"type": "node", "id": nd.id, "lat": round(lat, 7),
+                            "lon": round(lon, 7), "tags": tags}
+
+
 def _scan_relations(path, box, filters, out_rels):
     """Multipolygon relations -> relation elements with one member per ring."""
     import osmium
@@ -243,19 +265,21 @@ def _scan_relations(path, box, filters, out_rels):
 
 
 def _job(args):
-    path, kind, box, wf, rf, way_nodes, near_deg = args
+    path, kind, box, wf, rf, way_nodes, near_deg, nf = args
     w, n, r = {}, {}, {}
     if kind == "ways":
         _scan_ways(path, box, wf, way_nodes, w, n, near_deg)
+    elif kind == "nodes":
+        _scan_nodes(path, box, nf, n)
     else:
         _scan_relations(path, box, rf, r)
     return w, n, r
 
 
-def _run_jobs(jobs, box, wf, rf, way_nodes, near_deg=None):
+def _run_jobs(jobs, box, wf, rf, way_nodes, near_deg=None, nf=()):
     """One worker process per (extract, pass): each scan is single-threaded C++
     plus Python callbacks, so separate processes use separate cores."""
-    args = [(p, k, box, wf, rf, way_nodes, near_deg) for p, k in jobs]
+    args = [(p, k, box, wf, rf, way_nodes, near_deg, nf) for p, k in jobs]
     if len(args) > 1:
         try:
             import multiprocessing
@@ -270,14 +294,15 @@ def _run_jobs(jobs, box, wf, rf, way_nodes, near_deg=None):
 
 
 def query(bbox, ways=(), relations=(), *, way_nodes=False, use_cache=True,
-          label="osm", pbf_dir=PBF_DIR, near_deg=None):
+          label="osm", pbf_dir=PBF_DIR, near_deg=None, nodes=()):
     """Answer one Overpass-style query from the cached extracts (see module doc)."""
     box = tuple(float(v) for v in bbox)
     wf = _norm_filters(ways)
     rf = _norm_filters(relations)
+    nf = _norm_filters(nodes)
     pbfs = require_pbfs(pbf_dir)
     key = _cache_key("query", {"box": box, "ways": wf, "rels": rf, "nodes": way_nodes,
-                               "near": near_deg}, pbfs)
+                               "near": near_deg, "nf": nf}, pbfs)
     if use_cache:
         hit = _cache_load(key)
         if hit is not None:
@@ -285,8 +310,9 @@ def query(bbox, ways=(), relations=(), *, way_nodes=False, use_cache=True,
             return hit
     t0 = time.time()
     out_ways, out_nodes, out_rels = {}, {}, {}
-    jobs = [(p, "ways") for p in pbfs if wf] + [(p, "rels") for p in pbfs if rf]
-    parts = _run_jobs(jobs, box, wf, rf, way_nodes, near_deg)
+    jobs = ([(p, "ways") for p in pbfs if wf] + [(p, "rels") for p in pbfs if rf]
+            + [(p, "nodes") for p in pbfs if nf])
+    parts = _run_jobs(jobs, box, wf, rf, way_nodes, near_deg, nf)
     # Merge in extract order: the first extract holding an id wins.
     for (path, kind), (w, n, r) in zip(jobs, parts):
         for k, v in w.items():
@@ -307,26 +333,69 @@ def query(bbox, ways=(), relations=(), *, way_nodes=False, use_cache=True,
     return data
 
 
+class _Slicer:
+    """Grid index over one query() result so many sub-box slices are cheap
+    (the per-tile building import slices a 4.6M-element result ~80 times)."""
+
+    CELL = 0.05   # degrees
+
+    def __init__(self, data):
+        self.nodes = {}
+        self.items = []
+        self.grid = {}
+        c = self.CELL
+        for el in data["elements"]:
+            t = el["type"]
+            if t == "node":
+                self.nodes[el["id"]] = el
+                continue
+            geoms = [el["geometry"]] if t == "way" else [m["geometry"] for m in el.get("members", [])]
+            lats = [g["lat"] for gs in geoms for g in gs]
+            lons = [g["lon"] for gs in geoms for g in gs]
+            if not lats:
+                continue
+            env = (min(lats), min(lons), max(lats), max(lons))
+            idx = len(self.items)
+            self.items.append((el, env))
+            for i in range(int(env[0] // c), int(env[2] // c) + 1):
+                for j in range(int(env[1] // c), int(env[3] // c) + 1):
+                    self.grid.setdefault((i, j), []).append(idx)
+
+    def slice(self, bbox):
+        s, w, n, e = bbox
+        c = self.CELL
+        hits = set()
+        for i in range(int(s // c), int(n // c) + 1):
+            for j in range(int(w // c), int(e // c) + 1):
+                hits.update(self.grid.get((i, j), ()))
+        out, keep = [], []
+        for idx in sorted(hits):
+            el, (la0, lo0, la1, lo1) = self.items[idx]
+            if la1 < s or la0 > n or lo1 < w or lo0 > e:
+                continue
+            out.append(el)
+            if el["type"] == "way":
+                keep.extend(el.get("nodes", ()))
+        seen = set()
+        nodes = []
+        for nid in keep:
+            if nid not in seen and nid in self.nodes:
+                seen.add(nid)
+                nodes.append(self.nodes[nid])
+        return {"elements": nodes + out}
+
+
+_SLICERS = {}
+
+
 def slice_elements(data, bbox):
     """Elements of a bigger query() result that overlap a sub-box (ways and
     relations by envelope; nodes kept when a kept way references them)."""
-    s, w, n, e = bbox
-    keep_nodes = set()
-    out = []
-    for el in data["elements"]:
-        t = el["type"]
-        if t == "node":
-            continue
-        geoms = [el["geometry"]] if t == "way" else [m["geometry"] for m in el.get("members", [])]
-        lats = [g["lat"] for gs in geoms for g in gs]
-        lons = [g["lon"] for gs in geoms for g in gs]
-        if not lats or max(lats) < s or min(lats) > n or max(lons) < w or min(lons) > e:
-            continue
-        out.append(el)
-        if t == "way":
-            keep_nodes.update(el.get("nodes", ()))
-    nodes = [el for el in data["elements"] if el["type"] == "node" and el["id"] in keep_nodes]
-    return {"elements": nodes + out}
+    sl = _SLICERS.get(id(data))
+    if sl is None or sl[0] is not data:
+        sl = (data, _Slicer(data))
+        _SLICERS[id(data)] = sl
+    return sl[1].slice(bbox)
 
 
 if __name__ == "__main__":

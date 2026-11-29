@@ -1,0 +1,16 @@
+{
+  "id": "vipava",
+  "stage": "landuse",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:41:17+00:00",
+  "elapsedS": 28.31,
+  "commands": [
+    "python3 scripts/bake_landuse.py"
+  ],
+  "outputs": [
+    "public/media/vipava_landuse.png",
+    "public/media/vipava_landuse_hd.png",
+    "public/media/vipava_landuse_meta.json"
+  ]
+}

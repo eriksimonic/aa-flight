@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bake the Northern Adriatic sea map for the Vipava theatre.
 
-Produces ``public/media/vipava_sea.png``: a 1024 x 1024 RGBA texture covering
-the exact 100 x 100 km regional box (x/z in [-50000, +50000] m).
+Produces ``public/media/vipava_sea.png``: an RGBA texture (~98 m texels, see
+scripts/theatre_cfg.py) covering the regional square of the theatre config.
 
 Channels
     R  depth / 35 m                    (0 = shore, 255 = 35 m deep)
@@ -32,6 +32,9 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bake_cache import cache_path, cached_get  # noqa: E402  download-once disk cache
+import theatre_cfg  # noqa: E402  bake area + grids (theaters/<id>.json)
+
+THEATRE = theatre_cfg.load()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEDIA = os.path.join(ROOT, "public", "media")
@@ -42,7 +45,7 @@ DEM_OFFSET = -200.0
 DEM_SCALE = 16.0
 
 # --- Output texture ---------------------------------------------------------
-W = H = 1024
+W = H = THEATRE.grid("sea")   # ~98 m texels over the regional square
 DEPTH_MAX_M = 35.0
 SHORE_DIST_MAX_M = 250.0
 SEA_LEVEL = 0.05          # same threshold as terrainview.js
@@ -309,12 +312,9 @@ def main():
     lon0 = float(meta["lon0"])
     m_per_deg_lon = 111412.84 * math.cos(math.radians(lat0))
 
-    reg = ortho["regional"]
+    reg = THEATRE.regional   # the regional square every regional tier shares
     x_min, x_max = float(reg["xMin"]), float(reg["xMax"])
     z_min, z_max = float(reg["zMin"]), float(reg["zMax"])
-    if abs((x_max - x_min) - 100000.0) > 1e-6 or abs((z_max - z_min) - 100000.0) > 1e-6:
-        print(f"[sea] WARNING: regional box is {(x_max - x_min)/1000:.1f} x "
-              f"{(z_max - z_min)/1000:.1f} km")
 
     lat_min = lat0 - z_max / M_PER_DEG_LAT
     lat_max = lat0 - z_min / M_PER_DEG_LAT

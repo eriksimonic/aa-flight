@@ -1,0 +1,17 @@
+{
+  "id": "vipava",
+  "stage": "coast",
+  "config": "theaters/vipava.json",
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:42:27+00:00",
+  "elapsedS": 55.75,
+  "commands": [
+    "python3 scripts/bake_coast_sdf.py",
+    "python3 scripts/condition_coast_dem.py"
+  ],
+  "outputs": [
+    "public/media/vipava_coast_sdf.png",
+    "public/media/vipava_dem.png",
+    "public/media/vipava_dem_hd.png"
+  ]
+}

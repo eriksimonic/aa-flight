@@ -3,7 +3,7 @@
   "name": "Vipava Valley (100x100 km)",
   "lat0": 45.8878,
   "lon0": 13.8869,
-  "sizeM": 100000.0,
+  "sizeM": 140000.0,
   "macroSizeM": 500000.0,
   "hdBox": {
     "xMin": -25000,
@@ -79,5 +79,11 @@
     "roadSdfRangeM": 60,
     "cityHeightMaxM": 30,
     "allLakesBaked": true
+  },
+  "area": {
+    "south": 45.29392,
+    "west": 13.24216,
+    "north": 46.51768,
+    "east": 14.68638
   }
 }

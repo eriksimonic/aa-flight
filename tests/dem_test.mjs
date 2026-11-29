@@ -812,8 +812,16 @@ if (macroMeta) {
 check(bakedMeta.hd && bakedMeta.hd.grid === 2048, 'hd metadata was damaged by the macro bake');
 check(Array.isArray(bakedMeta.airports) && bakedMeta.airports.length === 5,
   'airport metadata was damaged by the macro bake');
-check(bakedMeta.grid === 2048 && bakedMeta.sizeM === 100000,
-  'regional DEM metadata was damaged by the macro bake');
+// Regional tier follows the bake area (theaters/vipava.json sizeM, grid from
+// scripts/theatre_cfg.py): the meta must agree with the config and the PNG.
+{
+  const cfg = JSON.parse(fs.readFileSync(path.join(MEDIA, '..', '..', 'theaters', 'vipava.json'), 'utf8'));
+  const regHead = fs.readFileSync(path.join(MEDIA, 'vipava_dem.png')).subarray(0, 24);
+  const regW = regHead.readUInt32BE(16);
+  const regH = regHead.readUInt32BE(20);
+  check(bakedMeta.sizeM === cfg.sizeM && bakedMeta.grid === regW && regW === regH,
+    `regional DEM metadata was damaged by the macro bake (sizeM ${bakedMeta.sizeM} vs config ${cfg.sizeM}, grid ${bakedMeta.grid} vs png ${regW}x${regH})`);
+}
 
 // ---------------------------------------------------------------------------
 // Summary

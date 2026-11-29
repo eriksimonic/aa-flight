@@ -8,14 +8,14 @@
   },
   "sea": {
     "url": "./media/vipava_sea.png",
-    "width": 1024,
-    "height": 1024,
-    "xMin": -50000.0,
-    "xMax": 50000.0,
-    "zMin": -50000.0,
-    "zMax": 50000.0,
-    "pxSizeX": 97.7517,
-    "pxSizeZ": 97.7517,
+    "width": 1536,
+    "height": 1536,
+    "xMin": -70000.0,
+    "xMax": 70000.0,
+    "zMin": -70000.0,
+    "zMax": 70000.0,
+    "pxSizeX": 91.2052,
+    "pxSizeZ": 91.2052,
     "depthMaxM": 35.0,
     "shoreDistMaxM": 250.0,
     "channels": {
@@ -24,6 +24,34 @@
       "b": "sediment",
       "a": "seaMask"
     }
+  },
+  "coast": {
+    "url": "./media/vipava_coast_sdf.png",
+    "width": 4096,
+    "height": 4096,
+    "xMin": -51000.0,
+    "xMax": -4000.0,
+    "zMin": 8000.0,
+    "zMax": 48000.0,
+    "pxSizeX": 11.4746,
+    "pxSizeZ": 9.7656,
+    "rangeM": 400.0,
+    "encoding": {
+      "distance": "d metres, positive land, negative sea, clamped to +-rangeM",
+      "v16": "v = round((d + rangeM) / (2 * rangeM) * 65535)",
+      "R": "v >> 8",
+      "G": "v & 255",
+      "B": "255 land, 0 sea (full resolution sign)",
+      "A": 255,
+      "decode": "d = (R * 256 + G) / 65535 * (2 * rangeM) - rangeM"
+    },
+    "rowOrder": "row 0 = zMin (north), column 0 = xMin; flipY = false; uv = ((x - xMin) / (xMax - xMin), (z - zMin) / (zMax - zMin))",
+    "landSide": "OSM land-left rule; stored-frame land normal is (dz, -dx)",
+    "source": {
+      "coastline": "OpenStreetMap natural=coastline via Geofabrik slovenia-latest + nord-est-latest PBF",
+      "projection": "scripts/osm_pbf.py project(), lat0 45.8878, lon0 13.8869"
+    },
+    "generatedAt": "2026-11-29T23:42:11+00:00"
   },
   "riversHd": {
     "url": "./media/vipava_rivers_sdf_hd.png",
@@ -74,14 +102,14 @@
   },
   "riversReg": {
     "url": "./media/vipava_rivers_sdf.png",
-    "width": 1024,
-    "height": 1024,
-    "xMin": -50000.0,
-    "xMax": 50000.0,
-    "zMin": -50000.0,
-    "zMax": 50000.0,
-    "pxSizeX": 97.7517,
-    "pxSizeZ": 97.7517,
+    "width": 1536,
+    "height": 1536,
+    "xMin": -70000.0,
+    "xMax": 70000.0,
+    "zMin": -70000.0,
+    "zMax": 70000.0,
+    "pxSizeX": 91.2052,
+    "pxSizeZ": 91.2052,
     "sdfRangeM": 120.0,
     "largeLakeMinAreaM2": 25000.0,
     "largeLakeMinCompactness": 0.18,
@@ -129,20 +157,20 @@
     "minWaterlineY": 2.0,
     "dem": {
       "regional": {
-        "flattened": 107,
-        "skippedBelowSeaLevel": 1,
-        "skippedElongated": 74,
-        "skippedAlreadyFlat": 9,
-        "interiorPixels": 13114,
-        "shoreRingPixels": 3067
+        "flattened": 220,
+        "skippedBelowSeaLevel": 119,
+        "skippedElongated": 208,
+        "skippedAlreadyFlat": 10,
+        "interiorPixels": 39015,
+        "shoreRingPixels": 11150
       },
       "hd": {
         "flattened": 11,
-        "skippedBelowSeaLevel": 1,
-        "skippedElongated": 74,
+        "skippedBelowSeaLevel": 2,
+        "skippedElongated": 208,
         "skippedAlreadyFlat": 0,
-        "interiorPixels": 7335,
-        "shoreRingPixels": 3469
+        "interiorPixels": 7340,
+        "shoreRingPixels": 3451
       }
     }
   },
@@ -152,33 +180,5 @@
     "bathymetry": "EMODnet Bathymetry WCS emodnet:mean (EPSG:4326)",
     "dem": "./media/vipava_dem.png",
     "water": "./media/vipava_water.json"
-  },
-  "coast": {
-    "url": "./media/vipava_coast_sdf.png",
-    "width": 4096,
-    "height": 4096,
-    "xMin": -51000.0,
-    "xMax": -4000.0,
-    "zMin": 8000.0,
-    "zMax": 48000.0,
-    "pxSizeX": 11.4746,
-    "pxSizeZ": 9.7656,
-    "rangeM": 400.0,
-    "encoding": {
-      "distance": "d metres, positive land, negative sea, clamped to +-rangeM",
-      "v16": "v = round((d + rangeM) / (2 * rangeM) * 65535)",
-      "R": "v >> 8",
-      "G": "v & 255",
-      "B": "255 land, 0 sea (full resolution sign)",
-      "A": 255,
-      "decode": "d = (R * 256 + G) / 65535 * (2 * rangeM) - rangeM"
-    },
-    "rowOrder": "row 0 = zMin (north), column 0 = xMin; flipY = false; uv = ((x - xMin) / (xMax - xMin), (z - zMin) / (zMax - zMin))",
-    "landSide": "OSM land-left rule; stored-frame land normal is (dz, -dx)",
-    "source": {
-      "coastline": "OpenStreetMap natural=coastline via Geofabrik slovenia-latest + nord-est-latest PBF",
-      "projection": "scripts/osm_pbf.py project(), lat0 45.8878, lon0 13.8869"
-    },
-    "generatedAt": "2026-11-29T17:17:34+00:00"
   }
 }

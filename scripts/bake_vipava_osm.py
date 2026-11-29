@@ -80,6 +80,51 @@ REGIONAL_BOXES = {
 BRIDGE_BBOX = (45.50, 13.37, 46.20, 14.24)
 ROADS_BBOX = BRIDGE_BBOX     # base road network extent (widened by --area)
 
+
+def _extend_from_theatre():
+    """Grow the hand-tuned Vipava set to the configured bake area.
+
+    Roads + bridges cover the whole area; every OSM city / town of the area
+    (public/media/vipava_places.json, scripts/bake_places.py) without a box
+    yet gets one, so buildings (FBLD + footprints) and streets follow the area
+    too. Silent no-op when the config has no "area" or places are not baked.
+    """
+    global BRIDGE_BBOX, ROADS_BBOX
+    try:
+        import theatre_cfg
+        th = theatre_cfg.load()
+    except Exception:  # noqa: BLE001 - keep the shipped Vipava boxes
+        return
+    if not th.cfg.get("area"):
+        return
+    BRIDGE_BBOX = ROADS_BBOX = tuple(th.area_ll)
+    path = ROOT / "public" / "media" / "vipava_places.json"
+    if not path.exists():
+        return
+    places = json.loads(path.read_text()).get("places", [])
+    s0, w0, n0, e0 = th.area_ll
+
+    def covered(lat, lon):
+        for s, w, n, e in [CORE_BBOX, *REGIONAL_BOXES.values()]:
+            if s <= lat <= n and w <= lon <= e:
+                return True
+        return False
+
+    for p in places:
+        if p["kind"] not in ("city", "town"):
+            continue
+        lat, lon = th.to_latlon(p["x"], p["z"])
+        if not (s0 <= lat <= n0 and w0 <= lon <= e0) or covered(lat, lon):
+            continue
+        big = p["kind"] == "city" and p.get("pop", 0) >= 100000
+        dlat, dlon = (0.065, 0.095) if big else (0.035, 0.05) if p["kind"] == "city" else (0.016, 0.023)
+        REGIONAL_BOXES[p["name"]] = (round(lat - dlat, 4), round(lon - dlon, 4),
+                                     round(lat + dlat, 4), round(lon + dlon, 4))
+        REGIONAL_CAPS[p["name"]] = 6000 if big else 2500 if p["kind"] == "city" else 600
+
+
+_extend_from_theatre()
+
 FALLBACK_BUILDINGS = 1500
 
 # Towns the bake must cover (lat, lon) -- used for the coverage report and by

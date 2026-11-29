@@ -22,20 +22,25 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bake_cache import cache_path, cached_get  # noqa: E402  download-once disk cache
+import theatre_cfg  # noqa: E402  bake area + grids (theaters/<id>.json)
+
+THEATRE = theatre_cfg.load()
 
 # Center: Ajdovscina Airfield (LJAJ), Vipava Valley, Slovenia
-LAT0 = 45.8878
-LON0 = 13.8869
+LAT0 = THEATRE.lat0
+LON0 = THEATRE.lon0
 
-# --- Outer regional DEM: 100 x 100 km, zoom 12 (~26.6 m/px at 45.9 deg N) ----
-SIZE_M = 100000.0
-GRID = 2048
-ZOOM = 12
+# --- Outer regional DEM: origin-centred square covering the bake area --------
+# Grid from the configured texel size (theatre_cfg.RES_M["dem"], ~34 m); the
+# source zoom follows it: z13 (~13 m/px) once the grid is finer than ~40 m.
+SIZE_M = THEATRE.size_m
+GRID = THEATRE.grid("dem")
+ZOOM = 13 if SIZE_M / GRID < 40.0 else 12
 
 # --- Feature 37 HD inset: Vipava Valley + Soca gorge + Nanos + Stanjel -------
 # 40 km East-West x 30 km North-South at 2048^2 -> ~19.5 m x 14.6 m per sample.
-HD_XMIN, HD_XMAX = -25000.0, 15000.0
-HD_ZMIN, HD_ZMAX = -15000.0, 15000.0
+HD_XMIN, HD_XMAX = THEATRE.hd["xMin"], THEATRE.hd["xMax"]
+HD_ZMIN, HD_ZMAX = THEATRE.hd["zMin"], THEATRE.hd["zMax"]
 HD_GRID = 2048
 HD_ZOOM = 13
 
@@ -169,6 +174,38 @@ class TerrariumSampler:
         return a + (b - a) * fy
 
     # -- baked grid ----------------------------------------------------------
+    def _bake_rows(self, j0, j1, cols, z_min, z_max, grid):
+        """Encoded RG rows j0..j1-1 plus (min, max, sea count)."""
+        row_bytes = grid * 3
+        out = bytearray(row_bytes * (j1 - j0))
+        min_h, max_h, sea_cells = 1e9, -1e9, 0
+        for j in range(j0, j1):
+            z = z_min + (j / (grid - 1)) * (z_max - z_min)
+            py = self.lat_to_py(LAT0 - z / M_PER_DEG_LAT)
+            iy = max(0, min(self.th - 2, int(math.floor(py))))
+            fy = max(0.0, min(1.0, py - iy))
+            top, bot = self._row_heights(iy)
+            base = (j - j0) * row_bytes
+            for i, (ix, fx) in enumerate(cols):
+                a = top[ix] + (top[ix + 1] - top[ix]) * fx
+                b = bot[ix] + (bot[ix + 1] - bot[ix]) * fx
+                h = a + (b - a) * fy
+                if h < min_h:
+                    min_h = h
+                if h > max_h:
+                    max_h = h
+                if h <= 0.5:
+                    sea_cells += 1
+                v = int(round((h - OFFSET) * SCALE))
+                if v < 0:
+                    v = 0
+                elif v > 65535:
+                    v = 65535
+                o = base + i * 3
+                out[o] = v >> 8
+                out[o + 1] = v & 255
+        return bytes(out), min_h, max_h, sea_cells
+
     def bake(self, x_min, x_max, z_min, z_max, grid, label=""):
         """Resample the mosaic into a `grid` x `grid` 16-bit RG PNG."""
         t0 = time.time()
@@ -180,49 +217,29 @@ class TerrariumSampler:
             fx = max(0.0, min(1.0, px - ix))
             cols.append((ix, fx))
 
-        buf = bytearray(grid * grid * 3)
-        row_bytes = grid * 3
-        min_h, max_h, sea_cells = 1e9, -1e9, 0
-
-        for j in range(grid):
-            z = z_min + (j / (grid - 1)) * (z_max - z_min)
-            py = self.lat_to_py(LAT0 - z / M_PER_DEG_LAT)
-            iy = max(0, min(self.th - 2, int(math.floor(py))))
-            fy = max(0.0, min(1.0, py - iy))
-            top, bot = self._row_heights(iy)
-
-            ti = [top[ix] + (top[ix + 1] - top[ix]) * fx for ix, fx in cols]
-            bi = [bot[ix] + (bot[ix + 1] - bot[ix]) * fx for ix, fx in cols]
-
-            row = bytearray(row_bytes)
-            lo_h, hi_h, sea_row = 1e9, -1e9, 0
-            for i, (a, b) in enumerate(zip(ti, bi)):
-                h = a + (b - a) * fy
-                if h < lo_h:
-                    lo_h = h
-                if h > hi_h:
-                    hi_h = h
-                if h <= 0.5:
-                    sea_row += 1
-                v = int(round((h - OFFSET) * SCALE))
-                if v < 0:
-                    v = 0
-                elif v > 65535:
-                    v = 65535
-                o = i * 3
-                row[o] = v >> 8
-                row[o + 1] = v & 255
-
-            base = j * row_bytes
-            buf[base:base + row_bytes] = row
-            if lo_h < min_h:
-                min_h = lo_h
-            if hi_h > max_h:
-                max_h = hi_h
-            sea_cells += sea_row
-
-            if grid >= 1024 and j % 256 == 0:
-                print(f"[{label}] row {j:4d}/{grid}  h {lo_h:8.1f} .. {hi_h:8.1f} m")
+        # Rows are independent: split them over fork workers (pure-Python
+        # inner loop; one core took ~2 min for a 4096^2 tier).
+        args = (cols, z_min, z_max, grid)
+        workers = max(1, min(16, (os.cpu_count() or 2) - 1))
+        step = 64
+        chunks = [(j, min(grid, j + step)) for j in range(0, grid, step)]
+        if grid >= 512 and workers > 1:
+            import multiprocessing
+            global _BAKE_CTX
+            _BAKE_CTX = (self, args)
+            try:
+                with multiprocessing.get_context("fork").Pool(workers) as pool:
+                    parts = pool.map(_bake_rows_worker, chunks)
+            finally:
+                _BAKE_CTX = None
+        else:
+            parts = [self._bake_rows(j0, j1, *args) for j0, j1 in chunks]
+        buf = b"".join(p[0] for p in parts)
+        min_h = min(p[1] for p in parts)
+        max_h = max(p[2] for p in parts)
+        sea_cells = sum(p[3] for p in parts)
+        print(f"[{label}] {grid}x{grid} resampled on {workers} workers "
+              f"in {time.time() - t0:.1f}s  h {min_h:.1f} .. {max_h:.1f} m")
 
         img = Image.frombytes("RGB", (grid, grid), bytes(buf))
         stats = {
@@ -232,6 +249,14 @@ class TerrariumSampler:
             "seconds": time.time() - t0,
         }
         return img, stats
+
+
+_BAKE_CTX = None
+
+
+def _bake_rows_worker(bounds):
+    sampler, args = _BAKE_CTX
+    return sampler._bake_rows(bounds[0], bounds[1], *args)
 
 
 # ---------------------------------------------------------------------------
@@ -285,7 +310,7 @@ for ap in airports:
     del ap["ll"]
 
 meta = {
-    "name": "Vipava Valley (100x100 km)",
+    "name": f"Vipava Valley ({SIZE_M / 1000:.0f}x{SIZE_M / 1000:.0f} km)",
     "lat0": LAT0,
     "lon0": LON0,
     "sizeM": SIZE_M,

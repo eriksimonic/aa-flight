@@ -2,9 +2,9 @@
   "id": "vipava",
   "stage": "roads_sdf",
   "config": "theaters/vipava.json",
-  "configSha": "b61fefb217813a41",
-  "finishedAt": "2026-11-29T15:32:48+00:00",
-  "elapsedS": 79.0,
+  "configSha": "3720033cae6a958c",
+  "finishedAt": "2026-11-29T23:44:45+00:00",
+  "elapsedS": 99.86,
   "commands": [
     "python3 scripts/bake_road_sdf.py --config theaters/vipava.json"
   ],
