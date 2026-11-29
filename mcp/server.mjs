@@ -170,7 +170,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         quality: { type: 'string', enum: ['low', 'medium', 'high'] },
-        weather: { type: 'string', enum: ['clear', 'few', 'scattered', 'overcast', 'storm'] },
+        weather: { type: 'string', enum: ['clear', 'few', 'scattered', 'overcast', 'storm', 'thunderstorm'] },
         wind: { type: 'string', enum: ['auto', 'calm', 'breeze', 'windy', 'gale'] },
         theater: { type: 'string', enum: ['temperate', 'desert', 'vipava'] },
         hour: { type: 'number', minimum: 0, maximum: 24, description: 'Simulated local hour; 24 wraps to 0.' },

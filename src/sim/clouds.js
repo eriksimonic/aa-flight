@@ -15,6 +15,7 @@ import { VolumetricCloudPass } from './clouds/volumetric_pass.js';
 import { makeRain, makeWindStreaks } from './clouds/precip.js';
 import { blendClimatology, climatologyFor } from './clouds/climatology.js';
 import { Orography, ORO_N } from './clouds/orography.js';
+import { StormCell } from './clouds/storm_cell.js';
 
 const WEATHER_PERIOD = 36000; // metres per weather-map tile
 const SHAPE_PERIOD = 2600;
@@ -71,6 +72,9 @@ export class CloudSystem {
     // Burja cap cloud: strength eases in/out with the wind preset.
     this._cap = 0;
     this._capFlow = 0;
+    // Isolated cumulonimbus over Lokavec (THUNDERSTORM preset).
+    this.storm = new StormCell(scene);
+    this._rainFall = 0;
     // Look-dev multipliers (1 = shipped look).
     this.tune = { densMul: 1, ambient: 1, ms: 1, detail: 1, erode: 1 };
 
@@ -120,6 +124,15 @@ export class CloudSystem {
       uCapFlow: { value: 0 },
       uCapDir: { value: new THREE.Vector2(1, 0) },
       uShellTop: { value: 3000 },
+      uCell: { value: new THREE.Vector4(0, 0, 3000, 0) },
+      uCellV: { value: new THREE.Vector4(1150, 10500, 0, 0) },
+      uCellW: { value: new THREE.Vector4(1, 0, 1, 1) },
+      uRainFall: { value: 0 },
+      uFlashPos: { value: new THREE.Vector3() },
+      uFlashLocal: { value: 0 },
+      uRainbowK: { value: 0.3 },
+      uShowers: { value: 0 },
+      uRainDir: { value: new THREE.Vector2(1, 0) },
       uLifeAmp: { value: 1 },
       uRise: { value: 0 },
       uRiseDetail: { value: 0 },
@@ -259,6 +272,7 @@ export class CloudSystem {
     L.rise = c.rise;
     L.conv = c.conv;
     L.detailPeriod = c.detail || DETAIL_PERIOD;
+    L.showers = Math.max(0, c.showers || 0) * (1 - (this._cap || 0));
     return L;
   }
 
@@ -312,6 +326,29 @@ export class CloudSystem {
     return Math.max(cap, this._cpuDensity(pos.x || 0, pos.y || 0, pos.z || 0));
   }
 
+  // CPU twin of showerDensity(): 0..1 rain intensity under a raining tower.
+  _showerCpu(x, y, z) {
+    const L = this.layer;
+    if (!(L.showers > 0) || y > L.bottom) return 0;
+    const d = this.uniforms.uRainDir.value;
+    const qx = x - d.x * (L.bottom - y) * 0.35, qz = z - d.y * (L.bottom - y) * 0.35;
+    const period = L.period || WEATHER_PERIOD;
+    const u = (qx - this._driftX) / period, v = (qz - this._driftZ) / period;
+    let r = sampleWeather(this.map, u, v, 0)
+      + (sampleWeather(this.map, u * 0.23 + 0.37, v * 0.23 + 0.71, 2) - 0.5) * 0.18;
+    const o = this.oro.sample(qx, qz, _oro);
+    const U = this.uniforms;
+    r += o[0] * U.uOroConv.value + o[1] * (o[1] > 0 ? U.uOroLiftUp.value : U.uOroLift.value);
+    const ph = fract(this._life + sampleWeather(this.map, u, v, 3) * 2);
+    const amp = L.lifeAmp ?? 0;
+    const env = 1 + (smoothstep(0, 0.35, ph) * (1 - smoothstep(0.6, 1, ph)) - 1) * amp;
+    const cov = clamp(smoothstep(L.thresh, L.thresh + L.soft, r) * L.boost * env, 0, 1.6);
+    const tower = sampleWeather(this.map, u, v, 1) * (1 + (0.35 + 0.65 * smoothstep(0, 0.55, ph) - 1) * amp);
+    const decay = smoothstep(0.6, 1, ph) * amp;
+    const rainy = smoothstep(0.72, 1, cov) * smoothstep(0.45, 0.8, tower) * (1 - decay) * L.showers;
+    return clamp(rainy, 0, 1) * smoothstep(L.bottom, L.bottom - 220, y);
+  }
+
   // CPU twin of the cap cloud's vertical profile (no noise).
   _capCpu(x, y, z) {
     if (!(this._cap > 0.002) || !this.oro.cap) return 0;
@@ -347,6 +384,7 @@ export class CloudSystem {
     const L = this._layerFromWeather(st, weather, dt);
     this._updateMotion(dt, camera, weather, L);
     this._updateCap(dt, weather, L);
+    this._updateStorm(dt, camera, weather);
     this._updateOrography(camera, sky, L);
 
     const u = this.uniforms;
@@ -371,6 +409,11 @@ export class CloudSystem {
     u.uShapeScale.value = 1 / L.shapePeriod;
     u.uWind.value.set(-this._driftX, -this._driftZ);
     u.uLifeAmp.value = L.lifeAmp;
+    u.uShowers.value = L.showers;
+    if (this._windLo) {
+      const ws = Math.hypot(this._windLo.x, this._windLo.z);
+      if (ws > 0.3) u.uRainDir.value.set(this._windLo.x / ws, this._windLo.z / ws);
+    }
     const T = this.tune;
     // Real cumulus have hard boundaries: the density field ramps up within a
     // few tens of metres, so the edge is crisp and the turrets self-shadow.
@@ -388,7 +431,7 @@ export class CloudSystem {
 
     const live = !!(this.pass && this.pass.live);
     this._routeOverlay(live);
-    const visible = st.coverage > 0.015 || this.uniforms.uCap.value > 0.001;
+    const visible = st.coverage > 0.015 || this.uniforms.uCap.value > 0.001 || this.storm.active;
     if (this.pass) this.pass.active = visible;
 
     if (camera && camera.position && sky && sky.sunDir) {
@@ -399,9 +442,12 @@ export class CloudSystem {
     const rainU = this.rain.mat.uniforms;
     rainU.uTime.value = this._time;
     rainU.uCamPos.value.copy(camera.position);
-    rainU.uRain.value = st.rain;
+    // Under the Lokavec cell it rains locally, whatever the global state.
+    const cp = camera.position;
+    const localRain = Math.max(this.storm.rainAt(cp.x, cp.y, cp.z), this._showerCpu(cp.x, cp.y, cp.z));
+    rainU.uRain.value = Math.max(st.rain, localRain);
     rainU.uWind.value.set(st.windX, st.windZ);
-    this.rain.points.visible = st.rain > 0.02;
+    this.rain.points.visible = rainU.uRain.value > 0.02;
 
     this._inCloud = this.getCloudDensity(camera.position, weather);
 
@@ -500,6 +546,29 @@ export class CloudSystem {
     if (spd > 0.1) u.uCapDir.value.set(wx / spd, wz / spd);
     this._capFlow = (this._capFlow + spd * 1.3 * dt) % 3200;
     u.uCapFlow.value = this._capFlow;
+  }
+
+  _updateStorm(dt, camera, weather) {
+    const sc = this.storm;
+    if (!sc.heightFn) sc.heightFn = this.oro.heightFn;
+    sc.update(dt, weather, camera, this._windLo);
+    const u = this.uniforms;
+    if (!sc.active) {
+      u.uCell.value.w = 0;
+      u.uFlashLocal.value = 0;
+      return;
+    }
+    const wd = sc.windDir || { x: 1, z: 0 };
+    u.uCell.value.set(sc.x, sc.z, sc.R, sc.strength);
+    u.uCellV.value.set(sc.base, sc.top, sc.anvil, sc.rain);
+    // Bounding radius: tower + anvil blown downwind + rain slant.
+    u.uCellW.value.set(wd.x, wd.z, sc.tower, sc.R * (1 + 1.7 * sc.anvil + 2.3 * sc.anvil) + 2600);
+    this._rainFall = (this._rainFall + 9 * dt) % 9600;
+    u.uRainFall.value = this._rainFall;
+    u.uFlashPos.value.copy(sc.flashPos);
+    u.uFlashLocal.value = sc.flash;
+    // Lightning lights the sky and scene too (distance-attenuated).
+    weather.flash = Math.max(weather.flash || 0, sc.sceneFlash);
   }
 
   _updateOrography(camera, sky, L) {

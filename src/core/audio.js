@@ -754,6 +754,59 @@ export class SimAudio {
     scrub.start(now, Math.random() * 2.0, 0.18);
   }
 
+  /**
+   * Thunder from a lightning flash `distanceM` away. Sound travels 343 m/s,
+   * so it arrives seconds after the flash; air absorbs the highs over
+   * distance (a close strike cracks, a distant one only rumbles) and the
+   * rumble lasts longer the longer the channel's path difference.
+   */
+  thunder(distanceM, cloudToGround = false) {
+    if (!this.ready || !this.ctx) return;
+    const d = Math.max(50, distanceM || 0);
+    if (d > 25000) return; // beyond audibility
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + d / 343;
+    const dest = this.nodes.sfxBus;
+    const near = clamp(1 - d / 12000, 0, 1);
+    const loud = clamp(1.2 / (1 + d / 2500), 0.04, 1) * (cloudToGround ? 1 : 0.6);
+    const dur = 2.5 + (1 - near) * 5 + Math.random() * 2;
+
+    // Rumble: pink noise through a low-pass that falls with distance, with
+    // a few swelling rolls.
+    const src = ctx.createBufferSource();
+    src.buffer = this.nodes.pinkBuf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 120 + near * 700;
+    lp.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.9 * loud, t0 + 0.08 + (1 - near) * 0.5);
+    let t = t0 + 0.4;
+    while (t < t0 + dur) {
+      g.gain.exponentialRampToValueAtTime((0.25 + Math.random() * 0.6) * loud, t);
+      t += 0.35 + Math.random() * 0.8;
+    }
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + 0.6);
+    src.connect(lp).connect(g).connect(dest);
+    src.start(t0, Math.random() * 1.5, dur + 0.7);
+
+    // Close strikes open with a sharp crack.
+    if (cloudToGround && near > 0.55) {
+      const cr = ctx.createBufferSource();
+      cr.buffer = this.nodes.whiteBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 900;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.0001, t0);
+      cg.gain.exponentialRampToValueAtTime(0.7 * near * loud, t0 + 0.01);
+      cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+      cr.connect(hp).connect(cg).connect(dest);
+      cr.start(t0, Math.random() * 2, 0.4);
+    }
+  }
+
   crash() {
     if (!this.ready || !this.ctx) return;
     const ctx = this.ctx;

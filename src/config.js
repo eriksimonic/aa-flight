@@ -133,6 +133,14 @@ export const WEATHER = {
     wind: [14, 7], turbulence: 1.4, visibility: 0.62, cloudBase: 1200,
     windSpeed: 18,
   },
+  // Summer afternoon over the Vipava valley: humid cumulus congestus with one
+  // cumulonimbus building over Caven and raining on Lokavec (see
+  // src/sim/clouds/storm_cell.js). Rain is local to the cell, so 0 here.
+  thunderstorm: {
+    label: 'THUNDERSTORM · LOKAVEC', coverage: 0.42, density: 0.4, rain: 0, fog: 0.000016,
+    wind: [6, 3], turbulence: 0.6, visibility: 0.93, cloudBase: 1300,
+    windSpeed: 7,
+  },
 };
 
 export const WIND = {

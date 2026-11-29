@@ -60,6 +60,22 @@ const COMMON = /* glsl */`
   uniform float uCap, uCapLo, uCapHi, uCapFlow;
   uniform vec2 uCapDir;
   uniform float uShellTop;  // max(main top, cap top)
+  // Isolated cumulonimbus (clouds/storm_cell.js): uCell = (x, z, tower
+  // radius, strength); uCellV = (base, top, anvil 0..1, rain 0..1);
+  // uCellW = (downwind unit x, z, tower 0..1, bounding radius).
+  uniform vec4 uCell, uCellV, uCellW;
+  uniform float uRainFall;  // m the rain streaks have fallen (wrapped)
+  // Set by density(): the last sample is rain (rainbow) / belongs to the
+  // storm cell (needs the long shadow march through the tower).
+  float gRain;
+  float gCell;
+  // March step (m) at the current sample, set by the march (0 elsewhere):
+  // fine erosion fades where the step is longer than the billows, so dense
+  // small turrets never hit-or-miss between frames (blocky speckle).
+  float gStep = 0.0;
+  // Showers: mature, tall cumulus rain below their base (0 = none).
+  uniform float uShowers;
+  uniform vec2 uRainDir;    // unit downwind direction (rain slants with it)
   uniform vec2 uLean, uShear;
   // Ground-fixed orographic forcing (clouds/orography.js).
   uniform sampler2D uOro;
@@ -212,17 +228,105 @@ const COMMON = /* glsl */`
     return max(dens, 0.0) * k;
   }
 
+  // Rain shaft under the cell base: a grey curtain slanting downwind, with
+  // vertical streaks and uneven sub-curtains. Rain extinction ~0.0009 /m in
+  // the core (visibility a couple of km), far below cloud.
+  float rainDensity(vec3 p, float alt) {
+    float B = uCellV.x;
+    float drift = (B - alt) * 0.35;
+    vec2 c = uCell.xy + uCellW.xy * drift;
+    float rr = uCell.z * 0.7 * (1.0 + 0.15 * (1.0 - alt / B));
+    float d = length(p.xz - c);
+    if (d > rr) return 0.0;
+    float prof = 1.0 - smoothstep(rr * 0.3, rr, d);
+    float curtains = texture(uShape, vec3(p.x / 5200.0, 0.31, p.z / 5200.0)).r;
+    // Streaks: ~100-200 m wide, kilometres tall (falling), so they survive
+    // at a distance as vertical curtains.
+    float streak = texture(uDetail, vec3(p.x / 2600.0, (alt + uRainFall) / 9600.0, p.z / 2600.0)).r;
+    float top = smoothstep(B, B - 250.0, alt);   // merges into the base
+    float dens = prof * top * mix(0.35, 1.0, curtains) * mix(0.55, 1.0, streak);
+    return dens * uCellV.w * uCell.w * 0.016;
+  }
+
+  // Shower under a mature cumulus tower: same curtain look as the cell's
+  // shaft, located under columns that are cloud cores (high coverage), tall
+  // (tower index) and not decaying. Falls slanting downwind.
+  float showerDensity(vec3 p, float alt) {
+    if (uShowers <= 0.0 || alt > uBottom) return 0.0;
+    vec2 q = p.xz - uRainDir * (uBottom - alt) * 0.35;
+    vec4 w = weather(q);
+    float rainy = smoothstep(0.72, 1.0, w.x) * smoothstep(0.45, 0.8, w.y) * (1.0 - w.w) * uShowers;
+    if (rainy <= 0.0) return 0.0;
+    float curtains = texture(uShape, vec3(q.x / 4200.0, 0.57, q.y / 4200.0)).r;
+    float streak = texture(uDetail, vec3(q.x / 2600.0, (alt + uRainFall) / 9600.0, q.y / 2600.0)).r;
+    float top = smoothstep(uBottom, uBottom - 220.0, alt);
+    return min(rainy, 1.0) * top * mix(0.3, 1.0, curtains) * mix(0.55, 1.0, streak) * 0.0115;
+  }
+
+  // Cumulonimbus: tower narrow at the base, bulging mid-level, anvil
+  // spreading kilometres downwind at the tropopause; turrets boil upward.
+  float cellDensity(vec3 p, float alt, bool cheap, out float hl) {
+    hl = 0.5;
+    float B = uCellV.x, T = uCellV.y;
+    if (alt > T) return 0.0;
+    if (alt < B) {
+      float r = rainDensity(p, alt);
+      if (r > 0.0) { gRain = 1.0; hl = 0.12; }
+      return r;
+    }
+    float hf = (alt - B) / (T - B);
+    vec2 wd = uCellW.xy;
+    vec2 c = uCell.xy + wd * (hf * hf * 0.24 * (T - B));
+    vec2 dv = p.xz - c;
+    float R = uCell.z;
+    float rT = R * (0.72 + 0.35 * smoothstep(0.0, 0.35, hf) - 0.2 * smoothstep(0.55, 0.85, hf));
+    float dimT = (1.0 - smoothstep(rT * 0.5, rT, length(dv))) * uCellW.z
+      * (1.0 - smoothstep(0.9, 1.0, hf));
+    float anv = uCellV.z * smoothstep(0.76, 0.84, hf) * (1.0 - smoothstep(0.94, 0.99, hf));
+    vec2 da = dv - wd * R * 1.7 * anv;
+    float dA = length(vec2(dot(da, wd) / 2.4, dot(da, vec2(-wd.y, wd.x)) / 2.0));
+    float dimA = (1.0 - smoothstep(R * 0.45, R, dA)) * anv;
+    float dim = max(dimT, dimA) * uCell.w;
+    if (dim <= 0.0) return 0.0;
+    hl = hf;
+    vec4 s = texture(uShape, vec3(p.x, alt - uRise * 2.5, p.z) / 3600.0);
+    float lowFbm = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
+    float n = remap(s.r, lowFbm - 1.0, 1.0, 0.0, 1.0);
+    // The anvil is a smooth sheet; the tower is lumpy.
+    n = mix(n, mix(0.62, n, 0.35), dimA > dimT ? 1.0 : 0.0);
+    float dens = clamp(remap(n, 1.0 - dim * 1.1, 1.0, 0.0, 1.0), 0.0, 1.0);
+    if (dens <= 0.0) return 0.0;
+    if (cheap) return dens * uDensMul;
+    vec3 d = texture(uDetail, vec3(p.x, alt - uRiseDetail * 2.0, p.z) / 420.0).rgb;
+    float dF = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
+    float dMod = mix(dF, 1.0 - dF, clamp(hf * 4.0, 0.0, 1.0));
+    dens = remap(dens, dMod * uErode * 0.8 * (1.0 - 0.6 * smoothstep(60.0, 260.0, gStep)), 1.0, 0.0, 1.0);
+    return max(dens, 0.0) * uDensMul;
+  }
+
   float mainDensity(vec3 p, bool cheap, out float hLocal);
 
   float density(vec3 p, bool cheap, out float hLocal) {
+    gRain = 0.0;
+    gCell = 0.0;
     float d = mainDensity(p, cheap, hLocal);
+    float rMain = gRain;
+    if (uCell.w > 0.001) {
+      vec2 dc = p.xz - uCell.xy;
+      if (dot(dc, dc) < uCellW.w * uCellW.w) {
+        float hc;
+        gRain = 0.0;
+        float c = cellDensity(p, altitude(p), cheap, hc);
+        if (c > d) { hLocal = hc; d = c; gCell = 1.0; rMain = gRain; }
+        gRain = rMain;
+      }
+    }
     if (uCap > 0.001) {
       float alt = altitude(p);
       if (alt > uCapLo && alt < uCapHi) {
         float hc;
         float c = capDensity(p, alt, cheap, hc);
-        if (c > d) hLocal = hc;
-        d = max(d, c);
+        if (c > d) { hLocal = hc; d = c; gRain = 0.0; gCell = 0.0; }
       }
     }
     return d;
@@ -235,7 +339,10 @@ const COMMON = /* glsl */`
       // Scud is lit like the mid-body of a cloud (open sky around it), not
       // like the deep shadowed base of the deck.
       hLocal = 0.35;
-      return scudDensity(p, alt, cheap);
+      float sc = scudDensity(p, alt, cheap);
+      float sh = showerDensity(p, alt);
+      if (sh > sc) { gRain = 1.0; hLocal = 0.12; return sh; }
+      return sc;
     }
     float hf = (alt - uBottom) / uThick;
     if (hf < 0.0 || hf > 1.0) return 0.0;
@@ -268,7 +375,11 @@ const COMMON = /* glsl */`
     float n = remap(s.r, lowFbm - 1.0, 1.0, 0.0, 1.0);
     float dens = clamp(remap(n, 1.0 - dim, 1.0, 0.0, 1.0), 0.0, 1.0);
     if (dens <= 0.0) return 0.0;
-    if (cheap) return dens * uDensMul;
+    // Hard boundaries only in the cloud body: where the envelope is thin
+    // (dome top, fringes) only noise peaks survive as tiny islands, and at
+    // full contrast each would be an opaque speck flickering between frames.
+    float contrast = mix(1.2, uDensMul, smoothstep(0.12, 0.5, dim));
+    if (cheap) return dens * contrast;
 
     // Detail erosion: wispy, torn base; billowy cauliflower near the top.
     vec3 dp = vec3(q.x + uWind.x * 1.15 + sh.x, alt - uRiseDetail, q.y + uWind.y * 1.15 + sh.y) * uDetailScale;
@@ -278,9 +389,10 @@ const COMMON = /* glsl */`
     // A decaying cloud frays a little and mostly thins out (evaporating
     // cloud goes translucent; heavy erosion would break it into specks).
     // Distant clouds keep smoother edges for the same reason.
-    float erode = uErode * (0.75 + 0.5 * w.z + 0.3 * w.w) * (1.0 - 0.45 * farLod(p.xz));
+    float stepLod = smoothstep(35.0, 170.0, gStep);
+    float erode = uErode * (0.75 + 0.5 * w.z + 0.3 * w.w) * (1.0 - 0.45 * farLod(p.xz)) * (1.0 - 0.65 * stepLod);
     dens = remap(dens, dMod * erode, 1.0, 0.0, 1.0);
-    return max(dens, 0.0) * (1.0 - 0.6 * w.w) * uDensMul;
+    return max(dens, 0.0) * (1.0 - 0.6 * w.w) * contrast;
   }
 `;
 
@@ -308,15 +420,33 @@ export const MARCH_FRAG = /* glsl */`
   uniform float uFrame;
   uniform float uDebug;
 
+  uniform vec3 uFlashPos;
+  uniform float uFlashLocal;
+  uniform float uRainbowK;
+
+  float gauss(float x, float m, float s) { float u = (x - m) / s; return exp(-u * u); }
+  vec3 rainbow(float th) {
+    vec3 c1 = vec3(gauss(th, 42.0, 0.55), gauss(th, 41.25, 0.5), gauss(th, 40.6, 0.45));
+    vec3 c2 = vec3(gauss(th, 50.9, 0.75), gauss(th, 51.9, 0.75), gauss(th, 52.9, 0.75)) * 0.42;
+    float inner = smoothstep(25.0, 40.5, th) * (1.0 - smoothstep(40.3, 40.9, th)) * 0.18;
+    return c1 + c2 + vec3(inner);
+  }
+
   float hg(float c, float g) {
     float g2 = g * g;
     return (1.0 - g2) / (4.0 * PI * pow(max(1e-4, 1.0 + g2 - 2.0 * g * c), 1.5));
   }
 
+  // Per-pixel, per-frame jitter of the light marches: with a handful of
+  // taps spread over kilometres, fixed taps flip in and out of a flat cloud
+  // base / the storm tower as the sample altitude changes (horizontal bands
+  // in rain and on smooth domes); jittered, the history averages them out.
+  float gJit = 0.5;
+
   float lightMarch(vec3 p) {
     float od = 0.0;
     float ds = max(30.0, uThick * 0.028);
-    float t = ds * 0.5;
+    float t = ds * gJit;
     float hl;
     for (int i = 0; i < 6; i++) {
       od += density(p + uLightDir * t, i > 2, hl) * ds;
@@ -328,6 +458,110 @@ export const MARCH_FRAG = /* glsl */`
 
   float ign(vec2 px) {
     return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+  }
+
+  // Light from the sun reaching a point under / inside the cumulonimbus: the
+  // short light march sees only ~2 km, the tower is 9 km tall.
+
+  float cellShadowOD(vec3 p) {
+    float ly = max(uLightDir.y, 0.05);
+    float tTop = min((uCellV.y - p.y) / ly, 18000.0);
+    if (tTop <= 0.0) return 0.0;
+    float ds = tTop / 8.0, od = 0.0, hl;
+    for (int i = 0; i < 8; i++) {
+      vec3 q = p + uLightDir * (ds * (float(i) + gJit));
+      vec2 dc = q.xz - uCell.xy;
+      if (dot(dc, dc) > uCellW.w * uCellW.w) continue;
+      od += cellDensity(q, altitude(q), true, hl) * ds;
+    }
+    return od;
+  }
+
+  // Accumulated march state (shared by the segments of one ray).
+  float gT, gWSum, gTSum;
+  vec3 gL;
+
+  void marchSeg(vec3 ro, vec3 rd, float ta, float tb, int nmax, float jitter,
+                float cosT, float phase, float phaseMs) {
+    float seg = tb - ta;
+    if (seg <= 0.0 || gT < 0.01) return;
+    // Short segments (cloud between the camera and a nearby jet) get fine
+    // steps, so the airframe fades smoothly into the cloud without noise.
+    float minStep = clamp(seg / 12.0, 1.0, 10.0);
+    float baseStep = clamp(seg / float(nmax) * 1.6, minStep, 900.0);
+    float dt = max(minStep, min(baseStep, 12.0 + ta * 0.012));
+    float t = ta + dt * jitter;
+    float empty = 0.0;
+    for (int i = 0; i < STEPS * 2; i++) {
+      if (i >= nmax || t >= tb || gT < 0.01) break;
+      dt = max(minStep, min(baseStep, 12.0 + t * 0.012));
+      vec3 p = ro + rd * t;
+      float hl;
+      gStep = dt * (empty > 2.0 ? 2.0 : 1.0);
+      float dens = density(p, false, hl);
+      float isRain = gRain;   // lightMarch() below overwrites these
+      float inCell = gCell;
+      // Rain is ~0.001-0.012 in these units: the threshold must sit well
+      // below it or thin curtains toggle between "empty" (long strides) and
+      // "cloud", leaving horizontal steps.
+      if (dens > 1e-5) {
+        if (empty > 2.0) {
+          // Came in on a long stride: back up and re-enter at fine steps.
+          t -= dt * 1.2 * (1.0 - jitter * 0.5);
+          empty = 0.0;
+          continue;
+        }
+        empty = 0.0;
+        gStep = 0.0;
+        float od = lightMarch(p);
+        if (inCell > 0.5 || (isRain > 0.5 && uCell.w > 0.001)) od += cellShadowOD(p);
+        float sig = uSigma * dens;
+        float tsun = exp(-uSigma * od);
+
+        float tau = uSigma * od;
+        // Multiple scattering: short exponential tail plus a diffusion-like
+        // 1/(1+tau) falloff, so light still seeps through a thick deck and its
+        // base brightens where the deck is thinner.
+        float tms = 0.55 * exp(-tau * 0.25) + 0.45 / (1.0 + tau * 0.12);
+        // Powder: dark rim on the side facing away from the light.
+        float powder = 1.0 - exp(-sig * 60.0);
+        float powderMix = mix(1.0, powder, 0.5 * (1.0 - cosT) * 0.5 + 0.25);
+        vec3 sunL = uLightE * (phase * tsun + uMs * phaseMs * tms) * mix(0.6, 1.0, powderMix);
+        float up = clamp(hl, 0.0, 1.0);
+        vec3 amb = mix(uAmbBottom, uAmbTop, smoothstep(0.0, 0.85, up)) * mix(0.45, 1.0, up);
+        // Rain sees the dark cloud base overhead, not open sky.
+        if (isRain > 0.5) amb *= 0.45;
+        vec3 S = sunL + amb;
+        S += vec3(0.8, 0.86, 1.0) * uFlash * 6.0 * uStorm * (1.0 - up * 0.5);
+        if (uFlashLocal > 0.0) {
+          // In-cloud lightning lights up the cell around the channel.
+          vec3 fd = (p - uFlashPos) / 1800.0;
+          S += vec3(0.8, 0.86, 1.0) * uFlashLocal * 14.0 * exp(-dot(fd, fd));
+        }
+        if (isRain > 0.5) {
+          // Sunlit raindrops: refraction + internal reflection concentrate
+          // the light at 42 deg (primary) / 51 deg (secondary, reversed
+          // colours) around the antisolar point; Alexander's dark band
+          // between and a brighter sky inside the primary.
+          float th = degrees(acos(clamp(dot(rd, -uLightDir), -1.0, 1.0)));
+          S += uLightE * tsun * rainbow(th) * uRainbowK;
+        }
+        // Adaptive step: never let one step absorb more than ~40 %, so hard
+        // cumulus surfaces are sampled finely (no contour stripes) while
+        // thin cloud and empty air keep long steps.
+        float dtUse = max(dt * clamp(0.5 / (sig * dt + 1e-5), 0.2, 1.0), minStep * 0.5);
+        float Tr = exp(-sig * dtUse);
+        float w = gT * (1.0 - Tr);
+        gL += S * w;
+        gWSum += w;
+        gTSum += w * t;
+        gT *= Tr;
+        t += dtUse;
+      } else {
+        empty += 1.0;
+        t += dt * (empty > 2.0 ? 2.0 : 1.0);
+      }
+    }
   }
 
   vec4 blendHistory(vec4 cur, vec3 P, float sceneT) {
@@ -370,11 +604,14 @@ export const MARCH_FRAG = /* glsl */`
       sceneT = viewZ / rdV.z;
     }
 
+    float lim = min(sceneT, uMaxDist);
     float hc = uCamPos.y;
     float top = uShellTop;
+
+    // Interval A: the cloud shell (main layer, scud, cap).
     vec2 inner = shell(ro, rd, uShellBottom);
     vec2 outer = shell(ro, rd, top);
-    float t0, t1;
+    float t0 = -1.0, t1 = -1.0;
     if (hc < uShellBottom) {
       t0 = inner.y;
       t1 = outer.y;
@@ -382,15 +619,57 @@ export const MARCH_FRAG = /* glsl */`
       t0 = 0.0;
       t1 = outer.y;
       if (inner.x > 0.0) t1 = min(t1, inner.x);
-    } else {
-      if (outer.x < 0.0) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    } else if (outer.x >= 0.0) {
       t0 = outer.x;
       t1 = inner.x > 0.0 ? inner.x : outer.y;
     }
-    t1 = min(t1, min(sceneT, uMaxDist));
-    if (t1 <= t0) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    t1 = min(t1, lim);
+
+    // Interval B: the rain layer under the clouds (showers, the cell's
+    // shaft), out to 22 km. Flat slab 0 .. slabTop.
+    float r0 = -1.0, r1 = -1.0;
+    bool rainOn = uShowers > 0.0 || (uCell.w > 0.001 && uCellV.w > 0.001);
+    if (rainOn && abs(rd.y) > 1e-5) {
+      float slabTop = max(uShellBottom, uCell.w > 0.001 ? uCellV.x : 0.0);
+      float ya = (0.0 - ro.y) / rd.y, yb = (slabTop - ro.y) / rd.y;
+      r0 = max(min(ya, yb), 0.0);
+      r1 = min(max(ya, yb), min(lim, 16000.0));
+      // The slab lies under the shell: keep the two disjoint (a flat slab vs
+      // the curved shell overlap slightly far away), so the rain layer never
+      // drags the cloud march's start back to the camera.
+      if (t1 > t0) {
+        if (hc < uShellBottom) r1 = min(r1, t0);
+        else r0 = max(r0, t1);
+      }
+    }
+
+    // Interval C: the storm cell's bounding cylinder (ground .. top), so a
+    // cumulonimbus is reached even 50 km away.
+    float c0 = -1.0, c1 = -1.0;
+    if (uCell.w > 0.001) {
+      vec2 oc = ro.xz - uCell.xy;
+      vec2 d2 = rd.xz;
+      float a = dot(d2, d2), b = dot(oc, d2), c = dot(oc, oc) - uCellW.w * uCellW.w;
+      float disc = b * b - a * c;
+      if (disc > 0.0 && a > 1e-6) {
+        float sq = sqrt(disc);
+        c0 = max(0.0, (-b - sq) / a);
+        c1 = (-b + sq) / a;
+        if (abs(rd.y) > 1e-5) {
+          float ya = (0.0 - ro.y) / rd.y, yb = (uCellV.y - ro.y) / rd.y;
+          c0 = max(c0, max(min(ya, yb), 0.0));
+          c1 = min(c1, max(ya, yb));
+        } else if (ro.y > uCellV.y) {
+          c1 = -1.0;
+        }
+        c1 = min(c1, lim);
+      }
+    }
+
+    bool hit = t1 > t0 || r1 > r0 || c1 > c0;
+    if (!hit) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
     if (uDebug > 0.5) {
-      vec3 pd = ro + rd * t0;
+      vec3 pd = ro + rd * max(t0, 0.0);
       vec3 sp = vec3(pd.x, uBottom + uThick * 0.3, pd.z) * uShapeScale;
       vec3 dbg = uDebug < 1.5 ? weather(pd.xz).xyz
         : uDebug < 2.5 ? texture(uShape, sp).rgb
@@ -399,68 +678,40 @@ export const MARCH_FRAG = /* glsl */`
       return;
     }
 
-    float seg = t1 - t0;
-    // Short segments (cloud between the camera and a nearby jet) get fine
-    // steps, so the airframe fades smoothly into the cloud without noise.
-    float minStep = clamp(seg / 12.0, 1.0, 10.0);
-    float baseStep = clamp(seg / float(STEPS) * 1.6, minStep, 600.0);
     float jitter = fract(ign(gl_FragCoord.xy) + uFrame * 0.61803399);
-
+    gJit = fract(jitter * 7.31 + 0.37);
     float cosT = dot(rd, uLightDir);
     float phase = mix(hg(cosT, 0.80), hg(cosT, -0.20), 0.30);
     float phaseMs = mix(hg(cosT, 0.30), 1.0 / (4.0 * PI), 0.6);
+    gT = 1.0; gL = vec3(0.0); gWSum = 0.0; gTSum = 0.0;
 
-    float T = 1.0;
-    vec3 L = vec3(0.0);
-    float wSum = 0.0, tSum = 0.0;
-    float dt = max(minStep, min(baseStep, 12.0 + t0 * 0.012));
-    float t = t0 + dt * jitter;
-    float empty = 0.0;
-
-    for (int i = 0; i < STEPS; i++) {
-      if (t >= t1 || T < 0.01) break;
-      dt = max(minStep, min(baseStep, 12.0 + t * 0.012));
-      vec3 p = ro + rd * t;
-      float hl;
-      float dens = density(p, false, hl);
-      if (dens > 0.001) {
-        if (empty > 2.0) {
-          // Came in on a long stride: back up and re-enter at fine steps.
-          t -= dt * 1.2 * (1.0 - jitter * 0.5);
-          empty = 0.0;
-          continue;
-        }
-        empty = 0.0;
-        float od = lightMarch(p);
-        float sig = uSigma * dens;
-        float tsun = exp(-uSigma * od);
-
-        float tau = uSigma * od;
-        // Multiple scattering: short exponential tail plus a diffusion-like
-        // 1/(1+tau) falloff, so light still seeps through a thick deck and its
-        // base brightens where the deck is thinner.
-        float tms = 0.55 * exp(-tau * 0.25) + 0.45 / (1.0 + tau * 0.12);
-        // Powder: dark rim on the side facing away from the light.
-        float powder = 1.0 - exp(-sig * 60.0);
-        float powderMix = mix(1.0, powder, 0.5 * (1.0 - cosT) * 0.5 + 0.25);
-        vec3 sunL = uLightE * (phase * tsun + uMs * phaseMs * tms) * mix(0.6, 1.0, powderMix);
-        float up = clamp(hl, 0.0, 1.0);
-        vec3 amb = mix(uAmbBottom, uAmbTop, smoothstep(0.0, 0.85, up)) * mix(0.45, 1.0, up);
-        vec3 S = sunL + amb;
-        S += vec3(0.8, 0.86, 1.0) * uFlash * 6.0 * uStorm * (1.0 - up * 0.5);
-        float Tr = exp(-sig * dt);
-        float w = T * (1.0 - Tr);
-        L += S * w;
-        wSum += w;
-        tSum += w * t;
-        T *= Tr;
-        t += dt;
-      } else {
-        empty += 1.0;
-        t += dt * (empty > 2.0 ? 2.0 : 1.0);
-      }
+    // Sort the (up to three) intervals by start, merge overlaps (budgets
+    // add up), march each in front-to-back order.
+    vec3 iv0 = vec3(t0, t1, float(STEPS));
+    vec3 iv1 = vec3(r0, r1, 72.0);
+    vec3 iv2 = vec3(c0, c1, 64.0);
+    if (iv0.y <= iv0.x) iv0 = vec3(1e20, 1e20, 0.0);
+    if (iv1.y <= iv1.x) iv1 = vec3(1e20, 1e20, 0.0);
+    if (iv2.y <= iv2.x) iv2 = vec3(1e20, 1e20, 0.0);
+    vec3 tmp;
+    if (iv1.x < iv0.x) { tmp = iv0; iv0 = iv1; iv1 = tmp; }
+    if (iv2.x < iv1.x) { tmp = iv1; iv1 = iv2; iv2 = tmp; }
+    if (iv1.x < iv0.x) { tmp = iv0; iv0 = iv1; iv1 = tmp; }
+    vec3 ivc = iv0;
+    if (iv1.x < 1e19) {
+      if (iv1.x < ivc.y - 1.0) { ivc.y = max(ivc.y, iv1.y); ivc.z += iv1.z; }
+      else { marchSeg(ro, rd, ivc.x, ivc.y, int(ivc.z), jitter, cosT, phase, phaseMs); ivc = iv1; }
     }
+    if (iv2.x < 1e19) {
+      if (iv2.x < ivc.y - 1.0) { ivc.y = max(ivc.y, iv2.y); ivc.z += iv2.z; }
+      else { marchSeg(ro, rd, ivc.x, ivc.y, int(ivc.z), jitter, cosT, phase, phaseMs); ivc = iv2; }
+    }
+    if (ivc.x < 1e19) marchSeg(ro, rd, ivc.x, ivc.y, int(ivc.z), jitter, cosT, phase, phaseMs);
 
+    float T = gT;
+    vec3 L = gL;
+    float wSum = gWSum, tSum = gTSum;
+    if (t1 <= t0) { t0 = max(r0, c0); t1 = max(r1, c1); }
     float alpha = 1.0 - T;
     float tMean = wSum > 0.0 ? tSum / wSum : 0.5 * (t0 + t1);
     if (alpha > 1e-4) {
@@ -517,6 +768,18 @@ export const COMPOSITE_FRAG = /* glsl */`
     for (int i = 0; i < 8; i++) {
       vec3 q = P + uLightDir * (tA + (float(i) + 0.5) * ds);
       od += density(q, true, hl) * ds;
+    }
+    if (uCell.w > 0.001) {
+      // The cumulonimbus towers far above the layer: its own shadow march.
+      float cA = max(0.0, (uCellV.x - altP) / uLightDir.y);
+      float cB = (uCellV.y - altP) / uLightDir.y;
+      float cs = (cB - cA) / 6.0;
+      for (int i = 0; i < 6; i++) {
+        vec3 q = P + uLightDir * (cA + (float(i) + 0.5) * cs);
+        vec2 dc = q.xz - uCell.xy;
+        if (dot(dc, dc) > uCellW.w * uCellW.w) continue;
+        od += cellDensity(q, q.y, true, hl) * cs;
+      }
     }
     return exp(-uSigma * od * 0.6);
   }

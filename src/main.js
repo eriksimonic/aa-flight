@@ -269,6 +269,8 @@ class App {
     });
     if (this.clouds.pass) this.postfx.setCloudPass(this.clouds.pass);
     this.clouds.setTerrain((x, z) => this.world.heightAt(x, z));
+    // Thunder follows each Lokavec lightning flash at the speed of sound.
+    this.clouds.storm.onStrike = (d, cg) => this.audio?.thunder?.(d, cg);
     // The player's afterburner and nav-light halos draw after the clouds.
     const ud = this.aircraft?.model?.userData;
     if (ud?.burnerGroup) this.clouds.addLateObject(ud.burnerGroup);

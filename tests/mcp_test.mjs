@@ -920,7 +920,7 @@ try {
     ok(tool.inputSchema && tool.inputSchema.type === 'object', tool.name + ' has an object inputSchema');
   }
   const setEnvSchema = tools.find((t) => t.name === 'set_environment').inputSchema;
-  ok(deepEqual(setEnvSchema.properties.weather.enum, ['clear', 'few', 'scattered', 'overcast', 'storm']),
+  ok(deepEqual(setEnvSchema.properties.weather.enum, ['clear', 'few', 'scattered', 'overcast', 'storm', 'thunderstorm']),
     'weather enum documented');
   ok(setEnvSchema.properties.timeScale.enum.includes(20), 'time scale enum documented');
 
