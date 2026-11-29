@@ -1,0 +1,5 @@
+[
+  { "name": "river_soca_solkan_bridge", "x": -19500.0, "z": -9350.0, "agl": 45, "heading": 200, "pitch": -18, "fov": 60, "hour": 13.0, "weather": "few", "quality": "high" },
+  { "name": "river_soca_gorizia", "x": -22150.0, "z": -5680.0, "agl": 70, "heading": 70, "pitch": -24, "fov": 60, "hour": 13.0, "weather": "few", "quality": "high" },
+  { "name": "river_vipava_fields", "x": -6200.0, "z": 1600.0, "agl": 55, "heading": 110, "pitch": -22, "fov": 60, "hour": 13.0, "weather": "few", "quality": "high" }
+]

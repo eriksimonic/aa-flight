@@ -20,16 +20,15 @@ downhill).  Its length is the slope-driven speed: ~0.25 on the flat valley
 floor, ~0.55-0.75 on a 0.5-2 % reach, 1.0 in a gorge.  Lakes bake (128, 128).
 
 The signed distance is exact Euclidean point-to-segment distance minus the
-river half width, evaluated only inside each segment's local bounding box
-(radius MAX_DIST + halfWidth).  The half width of every segment is clamped up
-to ``MIN_HALF_TEXELS * max(pxSizeX, pxSizeZ)``: a channel narrower than about
-one texel bilinearly samples back above the 0.5 bank threshold between texel
-centres -- most visibly on diagonal reaches, where the nearest texel centre can
-sit ~0.707 texels off the centreline -- and a thin stream then bakes into a
-dotted trail of puddles instead of one continuous river.  **Every** inland
-water polygon is rasterised
-here -- every lake, every reservoir, every pond and every elongated OSM
-``natural=water`` river-channel polygon.  There is no area/compactness skip:
+REAL river half width (floored only at ``MIN_HALF_M``), evaluated only inside
+each segment's local bounding box (radius MAX_DIST + halfWidth).  Channels
+narrower than a texel are NOT widened in the bake: the shader reconstructs
+them from the stored centreline distance and width as a thin, energy-conserving
+line.  **Every** inland water polygon is rasterised here -- every lake, every
+reservoir, every pond and every elongated OSM ``natural=water`` river-channel
+polygon.  Channel polygons are then gated by the HD ortho (see WaterGate) and
+OSM shingle/sand, so ribbon-mapped gravel bars do not bake as water.  There is
+no area/compactness skip:
 the runtime ``InlandWaterSystem`` runs with ``bakedInTerrain: true`` and builds
 zero overlapping 3D water triangles, so the baked SDF is the single source of
 truth for all inland water.
@@ -48,10 +47,15 @@ import argparse
 import json
 import math
 import os
+import sys
 import time
 from array import array
 
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Same photo water test the width measurement uses (one definition, not two).
+from measure_river_widths import classify_water  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEDIA = os.path.join(ROOT, "public", "media")
@@ -70,14 +74,32 @@ LARGE_LAKE_MIN_AREA_M2 = 25000.0
 # rivers as long thin `natural=water` polygons; the runtime mesh filter in
 # src/world/water.js uses the same 0.18 for its legacy/hybrid modes.
 LARGE_LAKE_MIN_COMPACTNESS = 0.18
+# Named reservoirs that are still water although their outline is elongated
+# (compactness < LARGE_LAKE_MIN_COMPACTNESS).  Same anchors as the lake colour
+# bake (bake_lake_colors.LAKE_OVERRIDES): the OSM names are not in
+# vipava_water.json, so each lake is matched to the nearest polygon within
+# LAKE_NAME_MAX_M of its anchor.  Vogrscek (45.6 ha, compactness 0.085) is a
+# reservoir; without this its river crossing bakes a current into the lake.
+# Elongated polygons that are NOT listed here stay flowing river beds: the
+# outline alone cannot tell a reservoir from a braided river (an 82 ha grey
+# braided Isonzo reach has the same shape class).
+STILL_NAMED_LAKES = (
+    ("Vogrscek", -12487.0, -1990.0),   # dam
+)
+LAKE_NAME_MAX_M = 150.0
 RIVER_MIN_ELEVATION_M = 1.2
-# Minimum river half width, in texels of the tier being baked.  Bilinear
-# sampling of the packed SDF must stay below the 0.5 bank threshold along the
-# whole centreline: the worst case is a diagonal reach whose nearest texel
-# centre sits ~0.707 texels off the line, so 0.85 texels of half width keeps a
-# continuous channel instead of a dotted chain of puddles.  0.85 * 9.77 m/px
-# puts the HD inset's minimum half width at ~8.3 m (~16.6 m channel).
-MIN_HALF_TEXELS = 0.85
+# Floor on the stored river half width (metres).  Only a numerical guard: the
+# baked width is the REAL channel width.  A channel narrower than a texel is not
+# widened here any more (that inflated every 15 m default to 16.6 m on the HD
+# tier, the mistake R1 removed for roads); the shader rebuilds it as an
+# energy-conserving thin line from the stored real width (see water.glsl.js).
+MIN_HALF_M = 0.5
+# Channel polygons (OSM riverbank / natural=water ribbons) are gated by the
+# HD ortho: a pixel only becomes water where the photo reads water.  Unmapped
+# gravel bars and bare braided bed inside the ribbon become shingle instead.
+# Lakes (still) are never gated -- their baked colour comes from the photo.
+SAND_RINGS_CACHE = os.path.join(ROOT, "theaters", ".bake_state",
+                                "vipava_landuse_osm.json")
 
 # -- slope-driven flow field ------------------------------------------------
 # gb carries the downstream heading scaled by a DEM-derived speed, so the
@@ -373,11 +395,8 @@ def rasterize_rivers(sdf, flow_x, flow_z, width_m, xs, zs,
         river = rivers[ri]
         pts = river["pts"]
         profile = profiles[ri]
-        half_w = max(1.0, float(river.get("w", 15.0)) * 0.5)
-        # Sub-texel channels pinch shut between bilinear samples (worst on
-        # diagonal reaches), so every segment keeps at least MIN_HALF_TEXELS
-        # of half width for this tier's pixel size -- continuous, never dotted.
-        half_w = max(half_w, MIN_HALF_TEXELS * max(sx, sz))
+        # Real channel width: no texel-size inflation (see MIN_HALF_M).
+        half_w = max(MIN_HALF_M, float(river.get("w", 15.0)) * 0.5)
         river_w = min(WIDTH_MAX_M, half_w * 2.0)
         reach = half_w + MAX_DIST
         for si in range(len(pts) - 1):
@@ -454,7 +473,7 @@ def rasterize_rivers(sdf, flow_x, flow_z, width_m, xs, zs,
 
 def rasterize_polygon(sdf, flow_x, flow_z, width_m, xs, zs,
                       x_min, x_max, z_min, z_max, width, height,
-                      pts, water_w, still=False):
+                      pts, water_w, still=False, gate=None):
     """Rasterise one closed water polygon into the SDF layer.
 
     Two passes keep long, thin river-channel polygons (thousands of vertices,
@@ -481,17 +500,23 @@ def rasterize_polygon(sdf, flow_x, flow_z, width_m, xs, zs,
     inv_sx = 1.0 / sx
     inv_sz = 1.0 / sz
 
-    def stamp(k, signed):
+    def stamp(k, signed, interior):
         if signed < sdf[k]:
             sdf[k] = signed
             # A river already owning this pixel keeps its flow vector, so the
-            # current still advects across a braided riverbed polygon -- unless
-            # this is a still lake sheet, which owns the water it covers.
-            if still or width_m[k] == 0.0:
+            # current still advects across a braided riverbed polygon.
+            if width_m[k] == 0.0:
                 flow_x[k] = 0.0
                 flow_z[k] = 0.0
-                if width_m[k] == 0.0:
-                    width_m[k] = water_w
+                width_m[k] = water_w
+        # A still lake sheet owns every pixel INSIDE its outline, whichever
+        # distance wins: a centreline river crossing the basin leaves its
+        # current behind on the bank pixels it still owns, but never inside.
+        # Outside the polygon (band pixels) the river's flow is kept.
+        if still and interior:
+            flow_x[k] = 0.0
+            flow_z[k] = 0.0
+            width_m[k] = water_w
 
     # -- Pass 1: exact unsigned distance inside each edge's band -------------
     band = {}
@@ -580,61 +605,247 @@ def rasterize_polygon(sdf, flow_x, flow_z, width_m, xs, zs,
             for i in range(ia, ib + 1):
                 k = base + i
                 d = band.pop(k, None)
-                stamp(k, -MAX_DIST if d is None else -d)
+                dist_in = MAX_DIST if d is None else d
+                if gate is not None and not gate(i, j, xs[i], pz):
+                    # Inside the ribbon but not water in the photo (gravel bar,
+                    # bare braided bed): land on the bank side of the outline.
+                    stamp(k, dist_in, False)
+                else:
+                    stamp(k, -dist_in, True)
                 filled += 1
 
     # -- Pass 3: band pixels left over are outside the polygon --------------
     for k, d in band.items():
-        stamp(k, d)
+        stamp(k, d, False)
 
     return filled
 
 
+def _point_in_ring(x, z, pts):
+    inside = False
+    n = len(pts)
+    j = n - 1
+    for i in range(n):
+        xi, zi = pts[i]
+        xj, zj = pts[j]
+        if (zi > z) != (zj > z) and x < (xj - xi) * (z - zi) / (zj - zi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _dist_to_ring(x, z, pts):
+    best = float("inf")
+    n = len(pts)
+    for i in range(n):
+        ax, az = pts[i]
+        bx, bz = pts[(i + 1) % n]
+        dx, dz = bx - ax, bz - az
+        l2 = dx * dx + dz * dz
+        t = 0.0 if l2 <= 1e-12 else max(0.0, min(1.0, ((x - ax) * dx + (z - az) * dz) / l2))
+        best = min(best, math.hypot(x - (ax + t * dx), z - (az + t * dz)))
+    return best
+
+
+def classify_still(lakes):
+    """Still-water flag per polygon (None for degenerate rings).
+
+    Small ponds (< LARGE_LAKE_MIN_AREA_M2) are always still.  Large polygons are
+    still when compact (>= LARGE_LAKE_MIN_COMPACTNESS) or when they are a named
+    reservoir from STILL_NAMED_LAKES; every other elongated polygon is a river
+    bed and flows.
+    """
+    flags = []
+    for pl in lakes:
+        area = polygon_area(pl)
+        if area < 4.0:
+            flags.append(None)
+        elif area < LARGE_LAKE_MIN_AREA_M2:
+            flags.append(True)
+        else:
+            flags.append(polygon_compactness(pl) >= LARGE_LAKE_MIN_COMPACTNESS)
+
+    for name, ax, az in STILL_NAMED_LAKES:
+        best_i, best_d = None, float("inf")
+        for i, pl in enumerate(lakes):
+            if flags[i] is None:
+                continue
+            d = 0.0 if _point_in_ring(ax, az, pl) else _dist_to_ring(ax, az, pl)
+            if d < best_d:
+                best_i, best_d = i, d
+        if best_i is None or best_d > LAKE_NAME_MAX_M:
+            print(f"[still] '{name}': no polygon within {LAKE_NAME_MAX_M:.0f} m "
+                  f"of ({ax:.0f},{az:.0f}); not promoted")
+            continue
+        was = flags[best_i]
+        flags[best_i] = True
+        print(f"[still] '{name}' -> polygon #{best_i} ({polygon_area(lakes[best_i]) / 1e4:.1f} ha, "
+              f"d {best_d:.0f} m)" + ("" if was else " promoted from river bed"))
+
+    print(f"[still] {sum(1 for f in flags if f)} still / "
+          f"{sum(1 for f in flags if f is False)} flowing polygons")
+    return flags
+
+
 def rasterize_lakes(sdf, flow_x, flow_z, width_m, xs, zs,
                     x_min, x_max, z_min, z_max, width, height,
-                    lakes, label):
+                    lakes, label, gate=None, still_flags=None):
     """Rasterise every inland water polygon -- zero exclusions.
 
     All-water-in-terrain: the runtime builds no overlapping 3D water mesh, so
     large compact lakes/reservoirs (Vogrscek, Koseški bajer, Cerknisko
     jezero ...) must be baked here exactly like small ponds and elongated
     river-channel polygons.  Only degenerate (< 4 m^2) rings are dropped.
+    ``still_flags`` (from classify_still) decides lake vs river bed per polygon.
     """
     t0 = time.time()
     n_lakes = 0
     n_channels = 0
     n_pts = 0
 
-    for pl in lakes:
+    for idx, pl in enumerate(lakes):
         area = polygon_area(pl)
         if area < 4.0:
             continue
         perim = polygon_perimeter(pl)
-        still = True
-        if area >= LARGE_LAKE_MIN_AREA_M2:
-            compactness = (4.0 * math.pi * area) / (perim * perim + 1e-6)
-            if compactness >= LARGE_LAKE_MIN_COMPACTNESS:
-                # Compact lake / reservoir: baked like everything else.
-                water_w = min(WIDTH_MAX_M, 2.0 * math.sqrt(area / math.pi))
-                n_lakes += 1
-            else:
-                # Elongated river-channel polygon (Soča/Isonzo/Vipava bed):
-                # bake it at its true width. 2*A/P is the mean ribbon width.
-                # It is flowing water, so it keeps the river's baked current.
-                water_w = min(WIDTH_MAX_M, max(4.0, 2.0 * area / perim))
-                still = False
-                n_channels += 1
-        else:
+        still = still_flags[idx] if still_flags is not None else True
+        if still:
+            # Lake / reservoir: baked like everything else, neutral flow.
             water_w = min(WIDTH_MAX_M, 2.0 * math.sqrt(area / math.pi))
             n_lakes += 1
+        else:
+            # Elongated river-channel polygon (Soča/Isonzo/Vipava bed): bake it
+            # at its true width. 2*A/P is the mean ribbon width. It is flowing
+            # water, so it keeps the river's baked current.
+            water_w = min(WIDTH_MAX_M, max(4.0, 2.0 * area / perim))
+            n_channels += 1
         n_pts += len(pl)
         rasterize_polygon(sdf, flow_x, flow_z, width_m, xs, zs,
                           x_min, x_max, z_min, z_max, width, height,
-                          pl, water_w, still)
+                          pl, water_w, still,
+                          gate=None if still else gate)
 
     print(f"[{label}] lakes: {n_lakes} water polygons + {n_channels} elongated "
           f"river channels ({n_pts} vertices) baked, 0 excluded, "
           f"in {time.time() - t0:.1f}s")
+
+
+# ---------------------------------------------------------------------------
+# Channel gate: photo water + OSM shingle/sand
+# ---------------------------------------------------------------------------
+
+def _scan_fill_grid(mask, ring, value, width, height, x_min, x_max, z_min, z_max):
+    """Scanline-fill one closed ring into a flat byte mask on a tier grid."""
+    sx = (x_max - x_min) / (width - 1)
+    sz = (z_max - z_min) / (height - 1)
+    zmin = min(p[1] for p in ring)
+    zmax = max(p[1] for p in ring)
+    j0 = max(0, int(math.ceil((zmin - z_min) / sz)))
+    j1 = min(height - 1, int(math.floor((zmax - z_min) / sz)))
+    n = len(ring)
+    for j in range(j0, j1 + 1):
+        pz = z_min + j * sz
+        cross = []
+        for i in range(n):
+            ax, az = ring[i]
+            bx, bz = ring[(i + 1) % n]
+            if (az > pz) != (bz > pz):
+                cross.append((bx - ax) * (pz - az) / (bz - az) + ax)
+        cross.sort()
+        base = j * width
+        for c in range(0, len(cross) - 1, 2):
+            ia = max(0, int(math.ceil((cross[c] - x_min) / sx)))
+            ib = min(width - 1, int(math.floor((cross[c + 1] - x_min) / sx)))
+            for i in range(ia, ib + 1):
+                mask[base + i] = value
+
+
+def load_sand_rings():
+    """OSM natural=shingle|sand rings from the cached landuse bake (offline).
+
+    Returns ``[(outer, holes), ...]`` in world metres, or ``[]`` when the cache
+    is absent (the gate then only uses the photo).
+    """
+    if not os.path.exists(SAND_RINGS_CACHE):
+        print(f"[gate] no landuse cache at {SAND_RINGS_CACHE}; sand not gated")
+        return []
+    with open(SAND_RINGS_CACHE, "r") as fh:
+        cache = json.load(fh)
+    rings = []
+    for tile in cache.get("tiles", {}).values():
+        for e in tile:
+            if e.get("cat") == "sand" and len(e.get("outer", [])) >= 3:
+                rings.append((e["outer"], e.get("holes", [])))
+    return rings
+
+
+def sand_grid(width, height, x_min, x_max, z_min, z_max, rings):
+    """Byte mask on a tier grid: 1 where OSM maps shingle/sand (holes cut)."""
+    mask = bytearray(width * height)
+    for outer, holes in rings:
+        ring = [(float(p[0]), float(p[1])) for p in outer]
+        _scan_fill_grid(mask, ring, 1, width, height, x_min, x_max, z_min, z_max)
+        for h in holes:
+            hr = [(float(p[0]), float(p[1])) for p in h]
+            if len(hr) >= 3:
+                _scan_fill_grid(mask, hr, 0, width, height,
+                                x_min, x_max, z_min, z_max)
+    return mask
+
+
+class PhotoGate:
+    """Per-pixel water test for channel polygons on one tier.
+
+    ``photo`` is the HD ortho (9.77 m/px, the same classifier as
+    scripts/measure_river_widths.py); only the HD tier has one.  ``sand`` is a
+    tier-grid mask of OSM shingle/sand.  ``gate(i, j, x, z)`` is True where the
+    pixel stays water.
+    """
+
+    def __init__(self, width, sand, photo=None):
+        self.width = width
+        self.sand = sand
+        self.photo = photo
+        self.n_sand = 0
+        self.n_bar = 0
+
+    def __call__(self, i, j, x, z):
+        if self.sand is not None and self.sand[j * self.width + i]:
+            self.n_sand += 1
+            return False
+        if self.photo is not None:
+            px = self.photo(x, z)
+            if px is not None and not px:
+                self.n_bar += 1
+                return False
+        return True
+
+
+def load_ortho_hd():
+    """(pixels, width, height, bounds) of the HD ortho, or None when absent."""
+    meta_path = os.path.join(MEDIA, "vipava_ortho_meta.json")
+    img_path = os.path.join(MEDIA, "vipava_ortho_hd.jpg")
+    if not (os.path.exists(meta_path) and os.path.exists(img_path)):
+        return None
+    hd = json.load(open(meta_path, "r"))["hd"]
+    img = Image.open(img_path).convert("RGB")
+    return (img.tobytes(), img.size[0], img.size[1],
+            (float(hd["xMin"]), float(hd["xMax"]),
+             float(hd["zMin"]), float(hd["zMax"])))
+
+
+def make_photo_water(ortho):
+    """World (x, z) -> True/False photo water, or None outside the HD box."""
+    data, w, h, (x0, x1, z0, z1) = ortho
+
+    def test(x, z):
+        if not (x0 <= x <= x1 and z0 <= z <= z1):
+            return None
+        u = int(round((x - x0) / (x1 - x0) * (w - 1)))
+        v = int(round((z - z0) / (z1 - z0) * (h - 1)))
+        o = (v * w + u) * 3
+        return classify_water(data[o], data[o + 1], data[o + 2])
+    return test
 
 
 def pack(sdf, flow_x, flow_z, width_m, width, height, out_path):
@@ -1043,6 +1254,11 @@ def main():
     parser.add_argument(
         "--no-flatten-dem", action="store_true",
         help="skip the DEM lake-basin flattening pass")
+    parser.add_argument(
+        "--photo-gate", action="store_true",
+        help="also gate channel polygons per pixel with the HD ortho water "
+             "classifier (off by default: it misreads shadowed/dark water and "
+             "punches ragged holes into real channels, e.g. the Soca at Gorizia)")
     args = parser.parse_args()
 
     meta = json.load(open(os.path.join(MEDIA, "vipava_meta.json"), "r"))
@@ -1117,6 +1333,11 @@ def main():
         ("riversHd", "vipava_rivers_sdf_hd.png", ortho["hd"], 4096, 4096),
         ("riversReg", "vipava_rivers_sdf.png", ortho["regional"], 1024, 1024),
     ]
+    sand_rings = load_sand_rings()
+    hd_ortho = load_ortho_hd()
+    ortho_photo = make_photo_water(hd_ortho) if hd_ortho else None
+    # One still/river decision per polygon, shared by both tiers.
+    still_flags = classify_still(water["lakes"])
 
     results = {}
     for name, fname, box, width, height in tiers:
@@ -1137,9 +1358,17 @@ def main():
         rasterize_rivers(sdf, fx, fz, wn, xs, zs,
                          x_min, x_max, z_min, z_max, width, height,
                          water["rivers"], profiles, elevation, name)
+        # Channel gate: OSM shingle/sand always; the HD photo only on the HD tier
+        # (the regional ortho cannot resolve a 34 m channel at ~98 m/texel).
+        sand = (sand_grid(width, height, x_min, x_max, z_min, z_max, sand_rings)
+                if sand_rings else None)
+        gate = PhotoGate(width, sand, ortho_photo if (name == "riversHd" and args.photo_gate) else None)
         rasterize_lakes(sdf, fx, fz, wn, xs, zs,
                         x_min, x_max, z_min, z_max, width, height,
-                        water["lakes"], name)
+                        water["lakes"], name, gate=gate,
+                        still_flags=still_flags)
+        print(f"[{name}] channel gate: {gate.n_sand} ribbon px on OSM shingle/sand, "
+              f"{gate.n_bar} ribbon px not water in the photo -> bank")
 
         t0 = time.time()
         out_path = os.path.join(MEDIA, fname)
@@ -1259,8 +1488,12 @@ def main():
             "water": "./media/vipava_water.json",
         },
     }
+    # Merge, don't replace: bake_coast_sdf.py owns the "coast" section of this
+    # same file, so keep every key this bake does not write.
+    merged = dict(prev_meta)
+    merged.update(out)
     with open(meta_path, "w") as fh:
-        json.dump(out, fh, indent=2)
+        json.dump(merged, fh, indent=2)
         fh.write("\n")
     print(f"[sdf] wrote {meta_path}")
     print(f"[sdf] done in {time.time() - t_start:.1f}s")

@@ -197,19 +197,21 @@ export const DETAIL_WATER = /* glsl */`
                    * step( 0.0, swRivUvReg.y ) * step( swRivUvReg.y, 1.0 );
   vec4 swRivTex = vec4( 0.5, 0.5, 0.5, 0.0 );
   float swRivGate = 0.0;
+  float swRivHdW = 0.0;
   if ( uHasRiverMap > 0.5 && swInRivReg > 0.5 ) {
     vec4 swRivReg = texture2D( uRiverSdfReg, clamp( swRivUvReg, 0.0, 1.0 ) );
     vec4 swRivHd = texture2D( uRiverSdfHd, clamp( swRivUvHd, 0.0, 1.0 ) );
     float swHdEdge = min( min( swRivUvHd.x, 1.0 - swRivUvHd.x ),
                           min( swRivUvHd.y, 1.0 - swRivUvHd.y ) );
-    swRivTex = mix( swRivReg, swRivHd, smoothstep( 0.0, 0.045, swHdEdge ) );
+    swRivHdW = smoothstep( 0.0, 0.045, swHdEdge );
+    swRivTex = mix( swRivReg, swRivHd, swRivHdW );
     float swRegEdge = min( min( swRivUvReg.x, 1.0 - swRivUvReg.x ),
                            min( swRivUvReg.y, 1.0 - swRivUvReg.y ) );
     swRivGate = smoothstep( 0.0, 0.02, swRegEdge );
   }
 
   // Decode: r 0.5 = bank, negative inside the channel; gb = flow direction;
-  // a = width / 80 m. The SDF is warped by +/-1.5 m of world noise so the
+  // a = REAL width / 80 m. The SDF is warped by +/-1.5 m of world noise so the
   // banks meander organically instead of following the baked polygon.
   float swSdf = ( swRivTex.r - 0.5 ) * 240.0;
   vec2 swFlow = swRivTex.gb * 2.0 - 1.0;
@@ -224,18 +226,48 @@ export const DETAIL_WATER = /* glsl */`
   }
   float swSdfW = swSdf + swSdfWarp;
 
-  float swWidthGate = smoothstep( 1.0, 2.0, swRiverWidth ) * swRivGate * ( 1.0 - swSeaBlend );
-  float swRiverMask = ( 1.0 - smoothstep( -1.5, 1.2, swSdfW ) ) * swWidthGate;
-  float swBank = smoothstep( 0.0, 0.55, swSdfW )
-               * ( 1.0 - smoothstep( 1.8, 6.5, swSdfW ) )
-               * swWidthGate;
-
   // Still water vs. moving water. The baked SDF carries one flow vector per
   // texel; lakes and reservoirs (Vogršček, the Vipava impoundments) bake the
   // neutral (0.5, 0.5) which decodes to a zero-length current, while every real
   // river arrives with a unit flow direction. swHasFlow therefore reads < 0.5
   // for a calm mirror lake and >= 0.5 for a flowing channel.
   float swHasFlow = smoothstep( 0.08, 0.30, swFlowLen * swRivGate );
+
+  // -- Thin channels: energy-conserving line, never beads ------------------------
+  // The bake stores the REAL channel width (no texel inflation), so a stream
+  // narrower than the baked texel grid is rebuilt here. The centreline distance
+  // is dist = sdf + halfW; a flowing channel narrower than its footprint is drawn
+  // with an effective half width hE = max(halfW, 0.75 footprint) and its ink is
+  // halfW / hE, so the water's coverage of the pixel equals its real share of the
+  // ground: a 4 m stream on 10 m texels is a faint thread, not a fat worm, and it
+  // stays continuous on diagonals. Still water and wide channels have hE = halfW,
+  // ink = 1, so they are unchanged.
+  float swTexHdM = max( 1.0 / uRiverHdBounds.z, 1.0 / uRiverHdBounds.w ) / 4095.0;
+  float swTexRegM = max( 1.0 / uRiverRegBounds.z, 1.0 / uRiverRegBounds.w ) / 1023.0;
+  float swTexelM = mix( swTexRegM, swTexHdM, swRivHdW );
+  // Footprint the line must survive: the baked texel, or the pixel when the
+  // camera is far enough that a pixel spans more than a texel. 0.75 footprint is
+  // the bilinear-continuity floor (a texel centre sits up to 0.71 texel off a
+  // diagonal centreline), so a thin line is never broken into beads.
+  float swFoot = max( swTexelM, swPx );
+  float swHalfW = 0.5 * swRiverWidth;
+  float swEffMin = 0.75 * swFoot;
+  float swThin = swHasFlow * step( swHalfW, swEffMin );
+  float swHalfE = mix( swHalfW, max( swHalfW, swEffMin ), swThin );
+  float swInk = swHalfW / max( swHalfE, 1e-3 );
+  float swDistC = swSdfW + swHalfW;
+  float swLoEdge = max( 1.5, 0.5 * swPx * swThin );
+  float swHiEdge = max( 1.2, 0.5 * swPx * swThin );
+  // Distance to the channel's edge with the effective half width: equals swSdfW
+  // for every wide channel, and is negative (no gravel margin) inside a thin line.
+  float swDistE = swDistC - swHalfE;
+
+  float swWidthGate = smoothstep( 1.0, 2.0, swRiverWidth ) * swRivGate * ( 1.0 - swSeaBlend );
+  float swRiverMask = ( 1.0 - smoothstep( swHalfE - swLoEdge, swHalfE + swHiEdge, swDistC ) )
+                    * swInk * swWidthGate;
+  float swBank = smoothstep( 0.0, 0.55, swDistE )
+               * ( 1.0 - smoothstep( 1.8, 6.5, swDistE ) )
+               * swWidthGate;
 
   vec3 swRiverN = vec3( 0.0, 1.0, 0.0 );
   vec3 swRiverCol = terrAlb;
