@@ -1,0 +1,6 @@
+[
+  { "name": "karst_nanos_face", "place": "podnanos", "z": 1500, "agl": 900, "heading": 20, "pitch": -25, "hour": 15.97, "weather": "few", "quality": "high" },
+  { "name": "karst_nanos_face_noon", "place": "podnanos", "z": 1500, "agl": 900, "heading": 20, "pitch": -25, "hour": 13, "weather": "few", "quality": "high" },
+  { "name": "karst_nanos_low", "place": "podnanos", "x": 800, "z": -900, "agl": 250, "heading": 30, "pitch": -12, "hour": 15.97, "weather": "few", "quality": "high" },
+  { "name": "karst_stanjel_slopes", "place": "stanjel", "agl": 600, "heading": 200, "pitch": -22, "hour": 15.97, "weather": "few", "quality": "high" }
+]
