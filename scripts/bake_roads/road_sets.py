@@ -1,4 +1,4 @@
-# Road-source fetchers (offline PBF, Overpass caches) and tunnel/gravel marking.
+# Road-source fetchers (local .osm.pbf cache only) and tunnel/gravel marking.
 # Split from scripts/bake_road_sdf.py (pure move).
 
 import json
@@ -18,7 +18,6 @@ from .common import (
     LINK_ROAD_WIDTHS,
     LOCAL_CACHE_VERSION,
     LOCAL_ROAD_WIDTHS,
-    OVERPASS_TIMEOUT_S,
     REGIONAL_CACHE_VERSION,
     REGIONAL_FETCH_TIMEOUT_S,
     REGIONAL_ROAD_WIDTHS,
@@ -30,30 +29,27 @@ from .common import (
     road_class_of,
     theatre_latlon_bbox,
 )
-from .overpass import (
-    _fetch_tiled,
-    _gravel_query,
-    _link_query,
-    _local_query,
-    _post_overpass,
-    _regional_query,
-    _through_service_query,
-    _tile_boxes,
-    _tunnel_query,
-    _ways_to_roads,
-)
 
 
-# Offline road source: Geofabrik .osm.pbf extracts cached by scripts/osm_pbf.py
-# under theaters/.bake_cache/osm/. When any are present they replace the
-# Overpass fetches below entirely (seconds instead of mirror round trips).
+def _tile_boxes(bbox, nx=2, ny=2):
+    """Split a WGS84 bbox into an nx x ny grid (cache-layout compatibility)."""
+    s, w, n, e = bbox
+    lats = [s + (n - s) * i / ny for i in range(ny + 1)]
+    lons = [w + (e - w) * j / nx for j in range(nx + 1)]
+    return [(lats[i], lons[j], lats[i + 1], lons[j + 1])
+            for i in range(ny) for j in range(nx)]
+
+
+# Road source: Geofabrik .osm.pbf extracts cached by scripts/osm_pbf.py under
+# theaters/.bake_cache/osm/. There is no network fallback: without them the
+# bake stops and says how to download them.
 # scripts/ (the parent of this package), where osm_pbf.py lives.
 _SCRIPT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 try:
     import osm_pbf as _osm_pbf
-except Exception:  # noqa: BLE001 - extractor is optional; Overpass still works
+except Exception:  # noqa: BLE001 - reported by _pbf_road_sets()
     _osm_pbf = None
 
 
@@ -63,7 +59,7 @@ def _cached_pbfs(tag):
         return []
     try:
         return _osm_pbf.find_cached_pbfs()
-    except Exception as exc:  # noqa: BLE001 - a bad cache dir just means Overpass
+    except Exception as exc:  # noqa: BLE001 - reported by _pbf_road_sets()
         print(f"[roads:{tag}] .osm.pbf cache scan failed: {exc}")
         return []
 
@@ -89,14 +85,16 @@ def _pbf_road_sets(cfg):
     each need a different class set and box. Extracting them together lets the
     first call read the cached .osm.pbf files once and the other two reuse the
     result, instead of each paying a 900 MB scan. Returns None when no extract
-    is cached (or the scan failed), which sends the caller to Overpass.
+    is cached or the scan fails, the bake stops: there is no Overpass fallback.
     """
     global _PBF_SETS_CACHE
     if _osm_pbf is None:
-        return None
+        raise SystemExit("[roads:pbf] pyosmium / scripts/osm_pbf.py unavailable; "
+                         "bakes read OSM only from the local .osm.pbf cache")
     pbfs = _cached_pbfs("roads")
     if not pbfs:
-        return None
+        raise SystemExit("[roads:pbf] no cached .osm.pbf; run "
+                         "`python3 scripts/osm_pbf.py --download` first")
     lat0 = float(cfg.get("lat0", 0.0))
     lon0 = float(cfg.get("lon0", 0.0))
     hd = hd_latlon_bbox(cfg)
@@ -126,11 +124,8 @@ def _pbf_road_sets(cfg):
     started = time.time()
     try:
         sets = _osm_pbf.extract_road_sets_from_pbf(pbfs, requests, lat0, lon0)
-    except Exception as exc:  # noqa: BLE001 - fall back to the mirrors
-        print(f"[roads:pbf] extraction failed "
-              f"({type(exc).__name__}: {exc}) -> trying Overpass")
-        _PBF_SETS_CACHE = (key, None)
-        return None
+    except Exception as exc:  # noqa: BLE001 - no network fallback any more
+        raise SystemExit(f"[roads:pbf] extraction failed ({type(exc).__name__}: {exc})")
     print(f"[roads:pbf] one pass over {len(pbfs)} cached .osm.pbf -> "
           f"local {len(sets.get('local') or [])}, "
           f"regional {len(sets.get('regional') or [])}, "
@@ -148,8 +143,7 @@ def fetch_local_roads(cfg, cache_path):
     """Fetch tertiary / unclassified / residential ways over the HD box.
 
     Cached at ``theaters/.bake_state/<id>_local_roads.json`` so a re-run is
-    instant. Never fatal: on an Overpass outage the bake keeps the major
-    network from ``<id>_osm.json`` and says so.
+    instant. Read from the local .osm.pbf cache (no network).
     """
     lat0 = float(cfg.get("lat0", 0.0))
     lon0 = float(cfg.get("lon0", 0.0))
@@ -182,7 +176,7 @@ def fetch_local_roads(cfg, cache_path):
             pass
 
     sets = _pbf_road_sets(cfg)
-    if sets is not None:
+    if sets is not None:   # _pbf_road_sets() exits if no extract is cached
         roads = sets.get("local") or []
         print(f"[roads:pbf] local: {len(roads)} ways over the HD box (offline)")
         _write_roads_cache(cache_path, {
@@ -191,50 +185,6 @@ def fetch_local_roads(cfg, cache_path):
             "widths": LOCAL_ROAD_WIDTHS,
             "roads": roads}, "local")
         return roads
-
-    print(f"[roads:local] Overpass bbox lon[{bbox[1]:.4f}..{bbox[3]:.4f}] "
-          f"lat[{bbox[0]:.4f}..{bbox[2]:.4f}] classes "
-          f"{', '.join(LOCAL_ROAD_WIDTHS)} ({OVERPASS_TIMEOUT_S}s/tile)")
-    # Four tiles keep each query inside its timeout; a single 40x30 km query
-    # for residential roads reliably trips the 20 s budget on a public mirror.
-    s, w, n, e = bbox
-    mlat, mlon = (s + n) * 0.5, (w + e) * 0.5
-    tiles = [(s, w, mlat, mlon), (s, mlon, mlat, e),
-             (mlat, w, n, mlon), (mlat, mlon, n, e)]
-    roads = []
-    tiles_ok = 0
-    for ti, tile in enumerate(tiles):
-        data = _post_overpass(_local_query(tile))
-        if data is None:
-            print(f"[roads:local] tile {ti + 1}/{len(tiles)} failed")
-            continue
-        got = _ways_to_roads(data, lat0, lon0)
-        tiles_ok += 1
-        roads.extend(got)
-        print(f"[roads:local] tile {ti + 1}/{len(tiles)}: {len(got)} ways")
-
-    if tiles_ok == 0:
-        print("[roads:local] Overpass unavailable -> falling back to "
-              "vipava_osm.json only (roads stay major-network for now)")
-        return []
-    if tiles_ok < len(tiles):
-        # Partial coverage: keep the ways we got, but do not cache, so the next
-        # run retries the missing tiles instead of freezing a half bake.
-        print(f"[roads:local] WARNING: only {tiles_ok}/{len(tiles)} tiles "
-              f"fetched ({len(roads)} ways) - cache not written")
-        return roads
-
-    try:
-        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-        with open(cache_path, "w") as fh:
-            json.dump({"version": LOCAL_CACHE_VERSION,
-                       "bbox": bbox_key,
-                       "widths": LOCAL_ROAD_WIDTHS,
-                       "roads": roads}, fh)
-        print(f"[roads:local] cached {len(roads)} local ways -> {cache_path}")
-    except OSError as exc:
-        print(f"[roads:local] could not write cache: {exc}")
-    return roads
 
 
 def mark_gravel_roads(roads):
@@ -266,8 +216,7 @@ def mark_gravel_roads(roads):
 def fetch_gravel_roads(cfg, cache_path):
     """Gravel / dirt ways over the HD box, cached like the local-road set.
 
-    Never fatal: without a PBF cache and with Overpass down the bake simply
-    keeps the paved network it already had.
+    Read from the local .osm.pbf cache (no network).
     """
     lat0 = float(cfg.get("lat0", 0.0))
     lon0 = float(cfg.get("lon0", 0.0))
@@ -299,7 +248,7 @@ def fetch_gravel_roads(cfg, cache_path):
             pass
 
     sets = _pbf_road_sets(cfg)
-    if sets is not None:
+    if sets is not None:   # _pbf_road_sets() exits if no extract is cached
         raw = (list(sets.get("gravelTrack") or [])
                + list(sets.get("gravelSurface") or []))
         roads = mark_gravel_roads(raw)
@@ -314,41 +263,6 @@ def fetch_gravel_roads(cfg, cache_path):
             "surfaces": surfaces_key,
             "roads": roads}, "gravel")
         return roads
-
-    print(f"[roads:gravel] Overpass bbox lon[{bbox[1]:.4f}..{bbox[3]:.4f}] "
-          f"lat[{bbox[0]:.4f}..{bbox[2]:.4f}] tracks + unpaved surfaces")
-    s, w, n, e = bbox
-    mlat, mlon = (s + n) * 0.5, (w + e) * 0.5
-    tiles = [(s, w, mlat, mlon), (s, mlon, mlat, e),
-             (mlat, w, n, mlon), (mlat, mlon, n, e)]
-    tiles_cache = {}
-    roads = []
-    tiles_ok = 0
-    for ti, tile in enumerate(tiles):
-        data = _post_overpass(_gravel_query(tile), tag="gravel")
-        if data is None:
-            print(f"[roads:gravel] tile {ti + 1}/{len(tiles)} failed")
-            continue
-        got = mark_gravel_roads(_ways_to_roads(data, lat0, lon0,
-                                               widths=GRAVEL_ALL_WIDTHS))
-        tiles_ok += 1
-        roads.extend(got)
-        print(f"[roads:gravel] tile {ti + 1}/{len(tiles)}: {len(got)} ways")
-    if tiles_ok == 0:
-        print("[roads:gravel] Overpass unavailable -> gravel/dirt roads "
-              "stay out of this bake")
-        return []
-    if tiles_ok == len(tiles):
-        _write_roads_cache(cache_path, {
-            "version": GRAVEL_CACHE_VERSION,
-            "bbox": bbox_key,
-            "widths": GRAVEL_ALL_WIDTHS,
-            "surfaces": surfaces_key,
-            "roads": roads}, "gravel")
-    else:
-        print(f"[roads:gravel] WARNING: only {tiles_ok}/{len(tiles)} tiles "
-              f"fetched ({len(roads)} ways) - cache not written")
-    return roads
 
 
 def mark_local_tunnels(local_roads, tunnel_roads):
@@ -407,8 +321,8 @@ def fetch_link_roads(cfg, cache_path):
     ``theaters/.bake_state/<id>_link_roads.json`` so neither the (large, slow)
     ``<id>_local_roads.json`` fetch nor a converged tile is ever repeated.
     Returns ``(roads, tunnel_roads)``; ``tunnel_roads`` exists only to retag
-    the cached local network (see ``mark_local_tunnels``). Never fatal: an
-    Overpass outage just leaves the gaps the payloads had.
+    the cached local network (see ``mark_local_tunnels``). Read from the
+    local .osm.pbf cache (no network).
     """
     lat0 = float(cfg.get("lat0", 0.0))
     lon0 = float(cfg.get("lon0", 0.0))
@@ -468,7 +382,7 @@ def fetch_link_roads(cfg, cache_path):
         print(f"[roads:link] {have}/{planned} tiles cached, fetching the rest")
 
     sets = _pbf_road_sets(cfg)
-    if sets is not None:
+    if sets is not None:   # _pbf_road_sets() exits if no extract is cached
         tiles_cache = {}
         for label in labels:
             bucket = sets.get(label) or []
@@ -489,47 +403,6 @@ def fetch_link_roads(cfg, cache_path):
             "tiles": tiles_cache}, "link")
         return ramps + service, tunnels
 
-    print(f"[roads:link] ramps lon[{theatre_bbox[1]:.4f}..{theatre_bbox[3]:.4f}] "
-          f"lat[{theatre_bbox[0]:.4f}..{theatre_bbox[2]:.4f}], "
-          f"through service + tunnel tags HD box only "
-          f"({LINK_FETCH_TIMEOUT_S}s/tile)")
-    ramps, ramp_ok, ramp_tiles, ramp_dirty = _fetch_tiled(
-        theatre_bbox, _link_query, lat0, lon0, LINK_ROAD_WIDTHS, "link",
-        tiles_cache)
-    service, svc_ok, svc_tiles, svc_dirty = _fetch_tiled(
-        hd_bbox, _through_service_query, lat0, lon0, SERVICE_ROAD_WIDTHS,
-        "service", tiles_cache)
-    tunnels, tun_ok, tun_tiles, tun_dirty = _fetch_tiled(
-        hd_bbox, _tunnel_query, lat0, lon0, LOCAL_ROAD_WIDTHS, "tunnel",
-        tiles_cache)
-    roads = ramps + service
-    tiles_ok = ramp_ok + svc_ok + tun_ok
-    tiles_total = ramp_tiles + svc_tiles + tun_tiles
-    if tiles_ok == 0:
-        print("[roads:link] Overpass unavailable -> interchange ramps and "
-              "roundabout slip roads stay missing this bake")
-        return [], []
-    if tiles_ok < tiles_total:
-        print(f"[roads:link] WARNING: only {tiles_ok}/{tiles_total} tiles "
-              f"available ({len(roads)} ways, {len(ramps)} ramps); the "
-              f"missing quadrants are retried on the next bake")
-    if ramp_dirty or svc_dirty or tun_dirty or tiles_ok < tiles_total:
-        try:
-            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-            with open(cache_path, "w") as fh:
-                json.dump({"version": LINK_CACHE_VERSION,
-                           "bbox": bbox_key,
-                           "widths": {"links": LINK_ROAD_WIDTHS,
-                                      "service": SERVICE_ROAD_WIDTHS,
-                                      "tunnel": LOCAL_ROAD_WIDTHS},
-                           "tiles": tiles_cache}, fh)
-            print(f"[roads:link] cached {tiles_ok}/{tiles_total} tiles "
-                  f"({len(roads)} ramp/service ways, {len(ramps)} ramps, "
-                  f"{len(tunnels)} tunnel tags) -> {cache_path}")
-        except OSError as exc:
-            print(f"[roads:link] could not write cache: {exc}")
-    return roads, tunnels
-
 
 def fetch_regional_roads(cfg, cache_path):
     """Fetch `primary` / `secondary` through roads over the whole theatre.
@@ -537,13 +410,13 @@ def fetch_regional_roads(cfg, cache_path):
     The imported ``<id>_osm.json`` has gaps in the regional network (R2-444
     Ajdovscina-Vipava-Nova Gorica, Podnanos-Nanos, ...) and no class tag to
     spot them from, so the missing carriageways were never in either road SDF
-    and every junction on them stayed interrupted. Overpass is the only source
-    that has them; the fetch covers the full theatre square so the 100 km
+    and every junction on them stayed interrupted. The local .osm.pbf cache
+    has them; the fetch covers the full theatre square so the 100 km
     regional SDF is complete, not just the HD inset.
 
     Tile-by-tile cached at ``theaters/.bake_state/<id>_regional_roads.json``
     (class set + bbox + version keyed, so a changed request refetches) and
-    never fatal: an Overpass outage leaves the imported network as it was.
+    read from the local .osm.pbf cache (no network).
     """
     lat0 = float(cfg.get("lat0", 0.0))
     lon0 = float(cfg.get("lon0", 0.0))
@@ -589,7 +462,7 @@ def fetch_regional_roads(cfg, cache_path):
               f"fetching the rest")
 
     sets = _pbf_road_sets(cfg)
-    if sets is not None:
+    if sets is not None:   # _pbf_road_sets() exits if no extract is cached
         roads = sets.get("regional") or []
         # One PBF pass covers the whole theatre, so the 4x4 tile cache is
         # filled from a single extract; later bakes hit it as usual.
@@ -606,30 +479,4 @@ def fetch_regional_roads(cfg, cache_path):
             "tiles": tiles_cache}, "regional")
         return roads
 
-    print(f"[roads:regional] primary/secondary lon"
-          f"[{bbox[1]:.4f}..{bbox[3]:.4f}] lat[{bbox[0]:.4f}..{bbox[2]:.4f}] "
-          f"in {planned} tiles ({REGIONAL_FETCH_TIMEOUT_S}s/tile)")
-    roads, ok, total, dirty = _fetch_tiled(
-        bbox, _regional_query, lat0, lon0, REGIONAL_ROAD_WIDTHS, "regional",
-        tiles_cache, tiles=tiles, timeout_s=REGIONAL_FETCH_TIMEOUT_S)
-    if ok == 0:
-        print("[roads:regional] Overpass unavailable -> the imported network "
-              "keeps its own regional roads only")
-        return []
-    if ok < total:
-        print(f"[roads:regional] WARNING: only {ok}/{total} tiles fetched "
-              f"({len(roads)} ways); the missing tiles are retried next bake")
-    if dirty or ok < total:
-        try:
-            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-            with open(cache_path, "w") as fh:
-                json.dump({"version": REGIONAL_CACHE_VERSION,
-                           "bbox": bbox_key,
-                           "classes": classes_key,
-                           "widths": REGIONAL_ROAD_WIDTHS,
-                           "tiles": tiles_cache}, fh)
-            print(f"[roads:regional] cached {ok}/{total} tiles "
-                  f"({len(roads)} ways) -> {cache_path}")
-        except OSError as exc:
-            print(f"[roads:regional] could not write cache: {exc}")
-    return roads
+

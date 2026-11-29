@@ -30,6 +30,9 @@ from array import array
 
 from PIL import Image
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bake_cache import cache_path, cached_get  # noqa: E402  download-once disk cache
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEDIA = os.path.join(ROOT, "public", "media")
 
@@ -125,25 +128,22 @@ def fetch_emodnet(lon_min, lat_min, lon_max, lat_max, width, height):
         f"&bbox={lon_min:.6f},{lat_min:.6f},{lon_max:.6f},{lat_max:.6f}"
         f"&width={width}&height={height}&format=GeoTIFF"
     )
-    last_err = None
-    for attempt in range(1, EMODNET_RETRIES + 1):
-        try:
-            req = urllib.request.Request(
-                url, headers={"User-Agent": "falcon-infinite-sea-baker/1.0"})
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                payload = resp.read()
-            img = Image.open(io.BytesIO(payload))
-            img.load()
-            if img.size != (width, height):
-                raise ValueError(f"EMODnet returned {img.size}, expected {(width, height)}")
-            if img.mode != "F":
-                img = img.convert("F")
-            return img, len(payload)
-        except Exception as err:  # noqa: BLE001 - retry transport/parse failures
-            last_err = err
-            print(f"[sea] EMODnet attempt {attempt}/{EMODNET_RETRIES} failed: {err}")
-            time.sleep(1.0 + attempt)
-    raise RuntimeError(f"EMODnet bathymetry request failed: {last_err}")
+    def check(body):
+        im = Image.open(io.BytesIO(body))
+        im.load()
+        if im.size != (width, height):
+            raise ValueError(f"EMODnet returned {im.size}, expected {(width, height)}")
+
+    name = (f"mean_{lon_min:.6f}_{lat_min:.6f}_{lon_max:.6f}_{lat_max:.6f}"
+            f"_{width}x{height}.tif")
+    payload = cached_get(url, cache_path("emodnet", name),
+                         user_agent="falcon-infinite-sea-baker/1.0", timeout=120,
+                         retries=EMODNET_RETRIES, validate=check)
+    img = Image.open(io.BytesIO(payload))
+    img.load()
+    if img.mode != "F":
+        img = img.convert("F")
+    return img, len(payload)
 
 
 def float_image_values(img):

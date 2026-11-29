@@ -133,8 +133,10 @@ def build_stages(cfg):
         {
             "id": "ortho",
             "title": "Orthoimagery: Esri mosaic + Sentinel-2 harmonisation",
+            # The ortho bake just wrote fresh, un-harmonized tiers, so the
+            # harmonizer may adopt them as its pristine copy.
             "commands": [py("bake_vipava_ortho.py"),
-                         py("harmonize_vipava_ortho.py")],
+                         py("harmonize_vipava_ortho.py", "--adopt-current")],
             "outputs": ortho_files,
             "runs": True,
         },

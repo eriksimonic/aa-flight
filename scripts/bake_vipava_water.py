@@ -1,44 +1,39 @@
-import json, math, urllib.request, urllib.parse
+"""Bake public/media/vipava_water.json: OSM rivers/canals and inland lakes.
+
+Reads the local Geofabrik .osm.pbf cache through scripts/osm_local.py (no
+Overpass). Lakes include multipolygon relations (Vogrscek, Cerknica), which
+used to be added by hand after the Overpass bake.
+
+    python3 scripts/bake_vipava_water.py [--bbox S,W,N,E] [--max-lakes N]
+"""
+import argparse, json, math, os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osm_local  # noqa: E402
 
 LAT0 = 45.8878
 LON0 = 13.8869
 M_PER_DEG_LAT = 111132.92
 M_PER_DEG_LON = 111412.84 * math.cos(math.radians(LAT0))
 
+ap = argparse.ArgumentParser()
+# Default: the 100x100 km Vipava/Soca/Karst region the Overpass bake used.
+ap.add_argument("--bbox", default="45.45,13.30,46.30,14.50", help="south,west,north,east")
+ap.add_argument("--max-lakes", type=int, default=350)
+ap.add_argument("--out", default="public/media/vipava_water.json")
+args = ap.parse_args()
+BBOX = tuple(float(v) for v in args.bbox.split(","))
+
 def ll_to_xz(lat, lon):
     return round((lon - LON0) * M_PER_DEG_LON, 1), round(-(lat - LAT0) * M_PER_DEG_LAT, 1)
 
-# Fetch rivers, canals, and inland lakes/reservoirs across the 100x100 km Vipava/Soca/Karst region
-query = """
-[out:json][timeout:50];
-(
-  way["waterway"~"^(river|canal)$"](45.45,13.30,46.30,14.50);
-  way["natural"="water"](45.45,13.30,46.30,14.50);
-  way["waterway"="riverbank"](45.45,13.30,46.30,14.50);
-);
-out body;
->;
-out skel qt;
-"""
-
-urls = [
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-]
-data = urllib.parse.urlencode({"data": query}).encode("utf-8")
-osm = None
-for url in urls:
-    try:
-        print("Trying", url)
-        req = urllib.request.Request(url, data=data, headers={"User-Agent": "falcon-infinite-water-baker/1.0"})
-        with urllib.request.urlopen(req, timeout=55) as resp:
-            osm = json.loads(resp.read().decode("utf-8"))
-        break
-    except Exception as e:
-        print("  failed:", e)
-if osm is None:
-    raise SystemExit("All Overpass mirrors failed")
+osm = osm_local.query(
+    BBOX,
+    ways=[[("waterway", {"river", "canal"})],
+          [("natural", {"water"})],
+          [("waterway", {"riverbank"})]],
+    relations=[[("natural", {"water"})], [("waterway", {"riverbank"})]],
+    way_nodes=True, label="water")
 
 nodes = {}
 ways = []
@@ -47,6 +42,23 @@ for el in osm.get("elements", []):
         nodes[el["id"]] = (el["lat"], el["lon"])
     elif el["type"] == "way":
         ways.append(el)
+    elif el["type"] == "relation":
+        # Tidal lagoons (Laguna di Grado/Marano) are sea: the coast SDF and the
+        # sea bake own them; as a "lake" they would flood the lagoon islands.
+        rt = el.get("tags", {})
+        if rt.get("water") == "lagoon" or rt.get("tidal") == "yes":
+            continue
+        # Each outer ring of a multipolygon lake becomes one closed polygon
+        # (inner islands dropped, as for plain way lakes).
+        for k, m in enumerate(el.get("members", [])):
+            if m.get("role") != "outer":
+                continue
+            ids = []
+            for j, g in enumerate(m["geometry"]):
+                nid = ("r", el["id"], k, j)
+                nodes[nid] = (g["lat"], g["lon"])
+                ids.append(nid)
+            ways.append({"type": "way", "tags": el.get("tags", {}), "nodes": ids})
 
 rivers = []
 lakes = []
@@ -94,13 +106,13 @@ for w in ways:
             lakes.append({"pts": simp, "area": round(area)})
 
 # Keep largest 350 lakes/riverbanks so JSON stays compact and fast
-if len(lakes) > 350:
+if len(lakes) > args.max_lakes:
     lakes.sort(key=lambda l: -l["area"])
-    lakes = lakes[:350]
+    lakes = lakes[:args.max_lakes]
 lakes_out = [l["pts"] for l in lakes]
 
 out = {"rivers": rivers, "lakes": lakes_out}
-with open("public/media/vipava_water.json", "w") as f:
+with open(args.out, "w") as f:
     json.dump(out, f, separators=(",", ":"))
 
-print(f"Baked public/media/vipava_water.json: {len(rivers)} river ways, {len(lakes_out)} lakes/riverbanks!")
+print(f"Baked {args.out}: {len(rivers)} river ways, {len(lakes_out)} lakes/riverbanks!")

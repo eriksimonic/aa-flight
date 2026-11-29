@@ -2,9 +2,9 @@
 """Bake OSM land-use / cultivation masks for the Vipava theatre.
 
 Reads the projection from ``public/media/vipava_meta.json`` (``lat0``, ``lon0``,
-``sizeM`` and the ``hd`` box), queries Overpass for ``landuse`` / ``natural``
-ways and multipolygon relations over the whole theatre, caches the parsed
-polygons in ``theaters/.bake_state/vipava_landuse_osm.json`` and writes:
+``sizeM`` and the ``hd`` box), reads ``landuse`` / ``natural`` ways and
+multipolygon relations over the whole theatre from the local Geofabrik
+.osm.pbf cache (``scripts/osm_local.py``, no network) and writes:
 
   * ``public/media/vipava_landuse_hd.png``  2048x2048 RGBA over the HD box
                                             (x -25000..15000, z -15000..15000)
@@ -29,9 +29,8 @@ Rows follow the rest of the pipeline: image row 0 is ``zMin`` (north), the last
 row is ``zMax`` (south), so ``uv = (x - xMin) / spanX, (z - zMin) / spanZ``
 samples the mask directly with ``flipY = false``.
 
-The Overpass layer is tiled at 20 km, retries across mirrors and caches each
-finished tile, so a re-run is offline and an interrupted bake resumes. Re-run
-with ``--force`` to refetch everything.
+osm_local caches the query result keyed by the extracts' size/mtime, so a
+re-run is instant; ``--force`` re-reads the extracts.
 
 Attribution: (c) OpenStreetMap contributors, ODbL 1.0.
 """
@@ -42,12 +41,13 @@ import math
 import os
 import sys
 import time
-import urllib.parse
-import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osm_local  # noqa: E402  (local .osm.pbf queries)
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_META = ROOT / "public" / "media" / "vipava_meta.json"
@@ -61,12 +61,6 @@ REG_GRID = 1024
 SUPERSAMPLE = 2
 TILE_M = 20000.0            # Overpass tile edge (100x100 km -> 5x5 tiles)
 
-OVERPASS_MIRRORS = (
-    ("https://overpass-api.de/api/interpreter", 240),
-    ("https://overpass.kumi.systems/api/interpreter", 180),
-    ("https://maps.mail.ru/osm/tools/overpass/api/interpreter", 120),
-)
-USER_AGENT = "falcon-infinite-landuse-baker/1.0 (+vipava)"
 
 MIN_RING_AREA_M2 = 20.0     # drop degenerate slivers
 MIN_HOLE_AREA_M2 = 200.0    # holes below two HD pixels are noise
@@ -143,67 +137,11 @@ class Projection:
                 -(lat - self.lat0) * M_PER_DEG_LAT)
 
     def latlon_box(self, x0, x1, z0, z1):
-        """World box -> WGS84 (south, west, north, east) for Overpass."""
+        """World box -> WGS84 (south, west, north, east) query box."""
         return (self.lat0 - z1 / M_PER_DEG_LAT,
                 self.lon0 + x0 / self.m_lon,
                 self.lat0 - z0 / M_PER_DEG_LAT,
                 self.lon0 + x1 / self.m_lon)
-
-
-# ---------------------------------------------------------------------------
-# Overpass access: mirrors, retries, per-tile cache
-# ---------------------------------------------------------------------------
-
-_last_request = [0.0]
-
-
-def _polite_sleep():
-    dt = time.time() - _last_request[0]
-    if dt < 0.6:
-        time.sleep(0.6 - dt)
-    _last_request[0] = time.time()
-
-
-def _query_text(bbox):
-    s, w, n, e = bbox
-    box = f"{s:.6f},{w:.6f},{n:.6f},{e:.6f}"
-    lu = "|".join(sorted(LANDUSE_TAGS))
-    na = "|".join(sorted(NATURAL_TAGS))
-    return (
-        "[out:json][timeout:180];("
-        f'way["landuse"~"^({lu})$"]({box});'
-        f'way["natural"~"^({na})$"]({box});'
-        f'relation["landuse"~"^({lu})$"]({box});'
-        f'relation["natural"~"^({na})$"]({box});'
-        ");out body geom;"
-    )
-
-
-def _fatal_remark(data):
-    remark = str(data.get("remark", "")).lower()
-    return "timed out" in remark or "error" in remark or "out of memory" in remark
-
-
-def post_overpass(bbox):
-    """One tiled query with mirror failover; parsed JSON or None."""
-    payload = urllib.parse.urlencode({"data": _query_text(bbox)}).encode("utf-8")
-    for attempt in range(3):
-        for url, timeout in OVERPASS_MIRRORS:
-            _polite_sleep()
-            try:
-                req = urllib.request.Request(
-                    url, data=payload, headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                if "elements" not in data or _fatal_remark(data):
-                    print(f"    mirror {url.split('/')[2]}: incomplete payload")
-                    continue
-                return data
-            except Exception as exc:  # noqa: BLE001 - mirrors fail in many ways
-                print(f"    mirror {url.split('/')[2]} failed: "
-                      f"{type(exc).__name__}: {str(exc)[:120]}")
-        time.sleep(2.0 + attempt * 2.0)
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -349,7 +287,7 @@ def _classify(tags):
 
 
 def parse_elements(elements, proj, seen):
-    """Overpass elements -> list of {id, cat, outer, holes} world polygons."""
+    """Overpass-shaped elements (osm_local) -> list of {id, cat, outer, holes}."""
     out = []
     for el in elements:
         etype = el.get("type")
@@ -451,54 +389,26 @@ def _tile_key(box):
 
 
 def fetch_area(proj, x0, x1, z0, z1, cache, force):
-    """Fetch every 20 km tile, reusing cached tiles; returns merged polygons."""
-    tiles = tile_grid(x0, x1, z0, z1, TILE_M)
-    print(f"[landuse] {len(tiles)} Overpass tiles of {TILE_M / 1000:.0f} km")
-    polygons = []
-    fetched = reused = failed = 0
-    for i, (tx0, tx1, tz0, tz1) in enumerate(tiles, 1):
-        bbox = proj.latlon_box(tx0, tx1, tz0, tz1)
-        key = _tile_key(bbox)
-        label = (f"tile {i}/{len(tiles)} x[{tx0:.0f}..{tx1:.0f}] "
-                 f"z[{tz0:.0f}..{tz1:.0f}]")
-        if not force and key in cache["tiles"]:
-            polys = cache["tiles"][key]
-            reused += 1
-            print(f"[landuse] {label}: {len(polys)} cached polygons")
-        else:
-            t0 = time.time()
-            data = post_overpass(bbox)
-            if data is None:
-                failed += 1
-                print(f"[landuse] {label}: FAILED (left out of the cache)")
-                continue
-            seen = set()
-            polys = parse_elements(data["elements"], proj, seen)
-            cache["tiles"][key] = polys
-            save_cache(cache)
-            fetched += 1
-            print(f"[landuse] {label}: {len(polys)} polygons from "
-                  f"{len(data['elements'])} elements "
-                  f"({time.time() - t0:.0f}s)")
-        polygons.extend(polys)
+    """Every land-use / natural polygon over the area from the local .osm.pbf
+    cache (scripts/osm_local.py), in ONE query: the old 20 km Overpass tiling
+    only existed to keep each HTTP request under the mirrors' limits.
 
-    # Tiles overlap slightly at shared edges (ways/relations crossing a tile
-    # boundary come back from both tiles) -> dedupe by OSM id, keeping the
-    # first (lowest-priority-order) copy.
-    merged = []
-    seen_ids = set()
-    for poly in polygons:
-        pid = poly["id"]
-        if pid in seen_ids:
-            continue
-        seen_ids.add(pid)
-        merged.append(poly)
-    print(f"[landuse] merged {len(merged)} unique polygons "
-          f"({fetched} tiles fetched, {reused} cached, {failed} failed)")
-    if failed:
-        print("[landuse] WARNING: some tiles failed - the mask is incomplete "
-              "and the failing tiles stay uncached for the next run")
-    return merged
+    `cache` is unused (osm_local keeps its own keyed cache); `force` bypasses it.
+    Multipolygon relations come back as assembled rings, one member per ring.
+    """
+    bbox = proj.latlon_box(x0, x1, z0, z1)
+    lu = set(LANDUSE_TAGS)
+    na = set(NATURAL_TAGS)
+    t0 = time.time()
+    data = osm_local.query(
+        bbox,
+        ways=[[("landuse", lu)], [("natural", na)]],
+        relations=[[("landuse", lu)], [("natural", na)]],
+        use_cache=not force, label="landuse")
+    polys = parse_elements(data["elements"], proj, set())
+    print(f"[landuse] {len(polys)} polygons from {len(data['elements'])} OSM "
+          f"elements (local .osm.pbf, {time.time() - t0:.0f}s)")
+    return polys
 
 
 # ---------------------------------------------------------------------------
@@ -579,7 +489,7 @@ def main():
     ap.add_argument("--meta", default=str(DEFAULT_META),
                     help=f"theatre meta JSON (default {DEFAULT_META})")
     ap.add_argument("--force", action="store_true",
-                    help="ignore the local Overpass tile cache and refetch")
+                    help="re-read the .osm.pbf extracts instead of the osm_local cache")
     ap.add_argument("--area", default=None,
                     help="debug: bake only this world box "
                          "'xMin,xMax,zMin,zMax' (default: whole theatre)")
@@ -608,7 +518,7 @@ def main():
     cache = load_cache()
     if args.force:
         cache = {"version": CACHE_VERSION, "tiles": {}}
-        print("[landuse] --force: Overpass tile cache cleared")
+        print("[landuse] --force: re-reading the .osm.pbf extracts")
 
     polys = fetch_area(proj, ax0, ax1, az0, az1, cache, args.force)
 
@@ -686,7 +596,7 @@ def main():
             cat: counts_by_cat.get(cat, 0) for cat in CATEGORIES
         },
         "source": {
-            "type": "OpenStreetMap Overpass API",
+            "type": "OpenStreetMap (local Geofabrik .osm.pbf via scripts/osm_local.py)",
             "attribution": "(c) OpenStreetMap contributors, ODbL 1.0",
             "cache": str(CACHE_PATH.relative_to(ROOT)),
             "queriedAreaM": [ax0, ax1, az0, az1],

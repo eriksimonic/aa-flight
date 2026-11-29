@@ -37,7 +37,7 @@ survey over the Kras, so a tight clamp around 1.0 would darken the Kras as well
 as Italy). The clamp here is only a sanity guard; the real protection is the
 [0.52, 1.28] clamp on the gain map and the luminance cap.
 
-The pristine Esri tiles are cached in /tmp/vipava_ortho_orig and every run reads
+The pristine Esri tiers are cached in theaters/.bake_cache/ortho_pristine and every run reads
 from that cache, so re-running never double-darkens. A sha256 manifest notices
 a tier that was re-baked behind our back and refreshes the cache.
 
@@ -50,6 +50,7 @@ import io
 import json
 import math
 import os
+import sys
 import shutil
 import time
 import urllib.request
@@ -57,6 +58,9 @@ from array import array
 from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageChops, ImageFilter, ImageStat
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bake_cache import cache_path, cached_get  # noqa: E402  download-once disk cache
 
 # Center: Ajdovscina Airfield (LJAJ), Vipava Valley, Slovenia
 LAT0 = 45.8878
@@ -75,7 +79,10 @@ S2_URL = ("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/"
           "default/GoogleMapsCompatible/{z}/{y}/{x}.jpg")
 
 OUT_DIR = "public/media"
-ORIG_DIR = "/tmp/vipava_ortho_orig"
+# Pristine (pre-harmonize) Esri tiers. Was /tmp/vipava_ortho_orig, which a
+# reboot wiped; see prepare_sources() for the guard against adopting an
+# already-harmonized tier as "pristine".
+ORIG_DIR = cache_path("ortho_pristine")
 MANIFEST = os.path.join(ORIG_DIR, "manifest.json")
 
 # key, file, xMin, xMax, zMin, zMax, s2 zoom, work_w, work_h, jpeg quality
@@ -170,24 +177,13 @@ class S2Mosaic:
     def _fetch(self, coord):
         tx, ty = coord
         url = S2_URL.format(z=self.zoom, y=ty, x=tx)
-        last_err = None
-        for attempt in range(RETRIES):
-            try:
-                req = urllib.request.Request(
-                    url, headers={"User-Agent": UA,
-                                  "Accept": "image/jpeg,image/*"})
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    body = resp.read()
-                if not body:
-                    raise ValueError("empty response body")
-                img = Image.open(io.BytesIO(body)).convert("RGB")
-                if img.size != (TILE_SIZE, TILE_SIZE):
-                    raise ValueError(f"tile {coord} is {img.size}, expected 256x256")
-                return coord, img
-            except Exception as err:  # noqa: BLE001 - retry any transport failure
-                last_err = err
-                time.sleep(0.4 * (attempt + 1))
-        raise RuntimeError(f"failed to fetch {url}: {last_err}")
+        body = cached_get(url, cache_path("s2cloudless_2024", self.zoom, ty, f"{tx}.jpg"),
+                          user_agent=UA, accept="image/jpeg,image/*", retries=RETRIES,
+                          validate=lambda b: Image.open(io.BytesIO(b)).verify())
+        img = Image.open(io.BytesIO(body)).convert("RGB")
+        if img.size != (TILE_SIZE, TILE_SIZE):
+            raise ValueError(f"tile {coord} is {img.size}, expected 256x256")
+        return coord, img
 
     # -- coordinate helpers --------------------------------------------------
     def lon_to_px(self, lon):
@@ -338,6 +334,16 @@ def prepare_sources():
         if need:
             if not os.path.exists(cur):
                 raise SystemExit(f"missing {cur} and no cached original to use")
+            if not os.path.exists(cache) and "--adopt-current" not in sys.argv:
+                # The public tier may already be harmonized (the old /tmp
+                # pristine cache was wiped by a reboot); adopting it would
+                # darken it a second time. Re-bake it with
+                # bake_vipava_ortho.py first, or pass --adopt-current when
+                # the public file is known to be a fresh, untouched bake.
+                raise SystemExit(
+                    f"no pristine copy of {fname} in {ORIG_DIR}; re-run "
+                    "scripts/bake_vipava_ortho.py first (or pass --adopt-current "
+                    "if the public tier is a fresh, un-harmonized bake)")
             shutil.copy2(cur, cache)
             refreshed.append(fname)
         if not entry.get("orig_sha"):

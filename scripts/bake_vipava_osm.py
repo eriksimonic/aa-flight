@@ -7,9 +7,11 @@ Outputs:
                                           fallback buildings, landmarks and
                                           urban zones.
 
-The script queries Overpass across tiled regions, caches raw responses in
-/tmp/vipava_osm_cache (never committed), and is fully deterministic: reruns
-reuse the cache and produce byte-identical output.
+All OSM data comes from the local Geofabrik .osm.pbf cache
+(theaters/.bake_cache/osm, via scripts/osm_local.py and scripts/osm_pbf.py);
+no network. The road network (motorway..secondary, legacy import widths plus
+the class tag) is extracted from the same cache, so the theatre can grow:
+--area widens roads + bridges. --reuse-roads keeps the old imported roads.
 
 Geometry convention (must match Three.js `rotation.y = rot`):
   world_x = cx + u * cos(rot) + v * sin(rot)
@@ -26,16 +28,15 @@ import os
 import struct
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osm_local  # noqa: E402  (local .osm.pbf queries)
+import osm_pbf  # noqa: E402  (local .osm.pbf road extractor)
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_BIN = ROOT / "public" / "media" / "vipava_buildings.bin"
 OUT_JSON = ROOT / "public" / "media" / "vipava_osm.json"
-CACHE_DIR = Path("/tmp/vipava_osm_cache")
-CACHE_VERSION = "v4"
 
 LAT0 = 45.8878
 LON0 = 13.8869
@@ -77,13 +78,7 @@ REGIONAL_BOXES = {
     "Grado": (45.67, 13.37, 45.70, 13.42),
 }
 BRIDGE_BBOX = (45.50, 13.37, 46.20, 14.24)
-
-MIRRORS = [
-    ("https://overpass-api.de/api/interpreter", 150),
-    ("https://maps.mail.ru/osm/tools/overpass/api/interpreter", 45),
-    ("https://overpass.kumi.systems/api/interpreter", 60),
-]
-USER_AGENT = "falcon-infinite-osm-baker/3.1 (+feature-38)"
+ROADS_BBOX = BRIDGE_BBOX     # base road network extent (widened by --area)
 
 FALLBACK_BUILDINGS = 1500
 
@@ -146,102 +141,44 @@ def color_seed(cx, cz):
 
 
 # ---------------------------------------------------------------------------
-# Overpass access with cache + mirror failover
+# Local OSM access (Geofabrik .osm.pbf cache, scripts/osm_local.py)
 # ---------------------------------------------------------------------------
-_last_request = [0.0]
+BRIDGE_CLASSES = {"motorway", "trunk", "primary", "secondary"}
+# Base road network: classes and the legacy import widths (m) the runtime
+# and scripts/bake_roads/common.legacy_width_m() were tuned on. The class is
+# stored as "hw" too, so the road SDF uses real carriageway widths.
+ROAD_CLASS_W = {"motorway": 22, "trunk": 16, "primary": 13, "secondary": 10}
+
+_LOCAL_SPECS = {
+    "buildings": {"ways": [[("building", None)], [("man_made", {"tower"})]],
+                  "near_deg": 0.02},
+    "bridges": {"ways": [[("highway", BRIDGE_CLASSES), ("bridge", {"yes", "viaduct"})]]},
+}
+_LOCAL_AREAS = {}      # kind -> union bbox requested up front (see main)
+_LOCAL_MEMO = {}
 
 
-def _polite_sleep():
-    dt = time.time() - _last_request[0]
-    if dt < 0.5:
-        time.sleep(0.5 - dt)
-    _last_request[0] = time.time()
+def _union_bbox(boxes):
+    boxes = list(boxes)
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+            max(b[2] for b in boxes), max(b[3] for b in boxes))
 
 
-def query_overpass(query, cache_name, timeout=180):
-    """Return parsed Overpass JSON, using /tmp cache when available."""
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_path = CACHE_DIR / f"{cache_name}_{CACHE_VERSION}.json"
-    if cache_path.exists():
-        try:
-            with open(cache_path, "r") as f:
-                data = json.load(f)
-            if "elements" in data and not _fatal_remark(data):
-                return data
-        except Exception:
-            pass
+def fetch_ways(tag, bbox, kind, force=False):
+    """Overpass-shaped node+way elements of `kind` overlapping `bbox`.
 
-    payload = urllib.parse.urlencode({"data": query}).encode("utf-8")
-    for attempt in range(3):
-        for url in MIRRORS:
-            _polite_sleep()
-            try:
-                req = urllib.request.Request(
-                    url, data=payload, headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                if "elements" not in data or _fatal_remark(data):
-                    print(f"    mirror {url.split('/')[2]} returned incomplete data")
-                    continue
-                with open(cache_path, "w") as f:
-                    json.dump(data, f)
-                return data
-            except Exception as exc:  # noqa: BLE001 - mirrors fail in many ways
-                print(f"    mirror {url.split('/')[2]} failed: {type(exc).__name__} {exc}")
-        time.sleep(2.0 + attempt * 2.0)
-    return None
-
-
-def _fatal_remark(data):
-    remark = str(data.get("remark", "")).lower()
-    return "timed out" in remark or "error" in remark or "out of memory" in remark
-
-
-def _split_bbox(bbox):
-    s, w, n, e = bbox
-    mlat, mlon = (s + n) * 0.5, (w + e) * 0.5
-    return [
-        (s, w, mlat, mlon), (s, mlon, mlat, e),
-        (mlat, w, n, mlon), (mlat, mlon, n, e),
-    ]
-
-
-def fetch_ways(tag, bbox, query_builder, depth=0, max_depth=3):
-    """Fetch OSM ways for a bbox; subdivide the tile when Overpass struggles."""
-    cache_name = f"{tag}_{bbox[0]:.5f}_{bbox[1]:.5f}_{bbox[2]:.5f}_{bbox[3]:.5f}"
-    data = query_overpass(query_builder(bbox), cache_name)
-    if data is None:
-        if depth >= max_depth:
-            print(f"  !! giving up on {tag} {bbox} after {depth} splits")
-            return []
-        print(f"  .. splitting {tag} {bbox}")
-        out = []
-        for sub in _split_bbox(bbox):
-            out.extend(fetch_ways(tag, sub, query_builder, depth + 1, max_depth))
-        return out
-    ways = [el for el in data["elements"] if el.get("type") == "way"]
+    The first call per kind reads the whole area once from the local
+    extracts (osm_local caches the result); every tile is then a slice.
+    """
+    if kind not in _LOCAL_MEMO:
+        area = _LOCAL_AREAS.get(kind, bbox)
+        _LOCAL_MEMO[kind] = osm_local.query(area, way_nodes=True, use_cache=not force,
+                                            label=kind, **_LOCAL_SPECS[kind])
+    data = osm_local.slice_elements(_LOCAL_MEMO[kind], bbox)
+    ways = sum(1 for el in data["elements"] if el.get("type") == "way")
     print(f"  {tag} {bbox[0]:.3f},{bbox[1]:.3f}..{bbox[2]:.3f},{bbox[3]:.3f}: "
-          f"{len(ways)} ways")
+          f"{ways} ways")
     return data["elements"]
-
-
-def buildings_query(bbox):
-    s, w, n, e = bbox
-    return (
-        f'[out:json][timeout:120];'
-        f'(way["building"]({s},{w},{n},{e});way["man_made"="tower"]({s},{w},{n},{e}););'
-        f'out body;>;out skel qt;'
-    )
-
-
-def bridges_query(bbox):
-    s, w, n, e = bbox
-    return (
-        f'[out:json][timeout:120];'
-        f'way["highway"~"^(motorway|trunk|primary|secondary)$"]'
-        f'["bridge"~"^(yes|viaduct)$"]({s},{w},{n},{e});'
-        f'out body;>;out skel qt;'
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -480,14 +417,14 @@ def load_buildings(force):
 
     print(f"Core valley: {len(core_tiles)} tiles")
     for bbox in core_tiles:
-        elements = fetch_ways("bld_core", bbox, buildings_query)
+        elements = fetch_ways("bld_core", bbox, "buildings", force)
         kept, missing, nways = parse_buildings(elements, seen_ids, core_buildings, True)
         total_ways += nways
         print(f"    -> kept {kept} (nos/ways {missing}/{nways})")
 
     for name, bbox in REGIONAL_BOXES.items():
         print(f"Regional: {name} {bbox}")
-        elements = fetch_ways(f"bld_reg_{name.replace('+', '_')}", bbox, buildings_query)
+        elements = fetch_ways(f"bld_reg_{name.replace('+', '_')}", bbox, "buildings", force)
         kept, missing, nways = parse_buildings(
             elements, seen_ids, regional_buildings, False, box=name)
         total_ways += nways
@@ -575,14 +512,37 @@ def point_seg_dist(px, pz, x1, z1, x2, z2):
     return math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz))
 
 
-def load_roads(force):
-    try:
-        existing = json.loads(OUT_JSON.read_text())
-    except Exception:
-        existing = {}
+def pbf_base_roads(bbox):
+    """motorway..secondary from the local extracts, legacy widths + class tag.
+    Tunnel bores are dropped (they would put traffic and asphalt on the ridge
+    above, see TERRAIN_BAKE_DECISIONS D4)."""
+    pbfs = osm_local.require_pbfs()
+    roads = osm_pbf.extract_roads_from_pbf(pbfs, bbox, ROAD_CLASS_W, LAT0, LON0)
+    out = []
+    for r in roads:
+        if r.get("t") == 1:
+            continue
+        rec = {"w": r["w"], "hw": r["hw"], "pts": r["pts"]}
+        if r.get("b") == 1:
+            rec["b"] = 1
+        out.append(rec)
+    print(f"Roads: {len(out)} motorway..secondary ways from {len(pbfs)} cached "
+          f".osm.pbf ({len(roads) - len(out)} tunnels dropped)")
+    return out
+
+
+def load_roads(force, reuse=False):
+    if reuse:
+        try:
+            existing = json.loads(OUT_JSON.read_text())
+        except Exception:
+            existing = {}
+        source = existing.get("roads", [])
+    else:
+        source = pbf_base_roads(ROADS_BBOX)
     base = []
     kept_by_pts = {}
-    for road in existing.get("roads", []):
+    for road in source:
         clean = {k: v for k, v in road.items() if k not in ("b",)}
         pts = clean.get("pts")
         if not isinstance(pts, list) or len(pts) < 2:
@@ -592,9 +552,9 @@ def load_roads(force):
             continue
         kept_by_pts[key] = len(base)
         base.append(clean)
-    print(f"Reusing {len(base)} existing road ways")
+    print(f"{'Reusing' if reuse else 'Using'} {len(base)} road ways")
 
-    elements = fetch_ways("roads_bridges", BRIDGE_BBOX, bridges_query)
+    elements = fetch_ways("roads_bridges", BRIDGE_BBOX, "bridges", force)
     nodes = {}
     ways = []
     for el in elements:
@@ -848,12 +808,19 @@ def coverage_report(buildings):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--force", action="store_true",
-                        help="ignore the /tmp Overpass cache")
+                        help="re-read the .osm.pbf extracts (skip the osm_local cache)")
+    parser.add_argument("--area", default=None,
+                        help="south,west,north,east box for roads + bridges "
+                             "(default: the bridge box of the 100 km theatre)")
+    parser.add_argument("--reuse-roads", action="store_true",
+                        help="keep the roads already in vipava_osm.json instead of "
+                             "extracting them from the .osm.pbf cache")
     args = parser.parse_args()
-    if args.force:
-        for path in CACHE_DIR.glob(f"*_{CACHE_VERSION}.json"):
-            path.unlink()
-        print("Cache cleared")
+    global ROADS_BBOX, BRIDGE_BBOX
+    if args.area:
+        ROADS_BBOX = BRIDGE_BBOX = tuple(float(v) for v in args.area.split(","))
+    _LOCAL_AREAS["buildings"] = _union_bbox([CORE_BBOX, *REGIONAL_BOXES.values()])
+    _LOCAL_AREAS["bridges"] = BRIDGE_BBOX
 
     t0 = time.time()
     core, regional = load_buildings(args.force)
@@ -872,7 +839,7 @@ def main():
     print(f"Selected buildings: {len(buildings)} "
           f"(core {len(core_sel)}, regional {len(regional_sel)})")
 
-    roads = load_roads(args.force)
+    roads = load_roads(args.force, reuse=args.reuse_roads)
     zones = build_urban_zones(buildings)
     landmarks = build_landmarks()
 

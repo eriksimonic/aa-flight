@@ -739,6 +739,31 @@ removed.
 
 Rebake: `python3 scripts/bake_ortho_tiles.py` (`--colour` re-colours offline).
 
+## 13c. Every bake reads a local cache (2026-11-30)
+
+**Decision:** no baker talks to a live service during a bake.
+
+- **OSM** comes only from the Geofabrik extracts in `theaters/.bake_cache/osm/`
+  (Slovenia, Italy nord-est, Croatia; `scripts/osm_pbf.py --download`).
+  `scripts/osm_local.py` answers Overpass-shaped queries from them (ways,
+  multipolygon relations assembled by libosmium, `>;out skel` nodes), one
+  parallel scan per query (~20-45 s over all extracts), results cached in
+  `theaters/.bake_cache/osm_local/`. Ported: `bake_vipava_water.py`,
+  `bake_landuse.py` (one query instead of 20 km Overpass tiles),
+  `bake_vipava_osm.py` (buildings, bridges, and the base road network, which
+  used to be reused from an old import and now comes from the extracts with
+  `--area` to widen it), `bake_roads/` (Overpass fallback and
+  `bake_roads/overpass.py` removed; road caches bumped to v2). Water now
+  keeps multipolygon lakes (Bohinj) and drops tidal lagoons (sea owns them).
+- **Web tiles / coverages** (Terrarium DEM, Esri imagery, Sentinel-2,
+  EMODnet) go through `scripts/bake_cache.py`: fetched once into
+  `theaters/.bake_cache/<source>/`, atomic writes, `FALCON_BAKE_OFFLINE=1`
+  turns a cache miss into an error.
+- `harmonize_vipava_ortho.py` keeps its pristine tiers in
+  `theaters/.bake_cache/ortho_pristine` (was `/tmp`) and refuses to adopt a
+  public tier as pristine without `--adopt-current` (the DAG passes it right
+  after a fresh ortho bake), so a rerun can never double-darken.
+
 ## 14. Tools & Commands Quick Reference
 
 All commands run from the repository root. `python3` is `/usr/bin/python3`

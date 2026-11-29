@@ -101,7 +101,7 @@ LOCAL_ROAD_WIDTHS = {
     "unclassified": ROAD_CLASS_WIDTH_M["unclassified"],
     "residential": ROAD_CLASS_WIDTH_M["residential"],
 }
-LOCAL_CACHE_VERSION = 1
+LOCAL_CACHE_VERSION = 2   # v2: rebuilt from the local .osm.pbf (v1 held Overpass data)
 # The imported payload (``<id>_osm.json``) is missing long stretches of the
 # Slovenian regional network (e.g. R2-444 Ajdovscina-Vipava-Nova Gorica and
 # Podnanos-Nanos), and it carries no class tag to notice the hole from.
@@ -112,7 +112,7 @@ LOCAL_CACHE_VERSION = 1
 REGIONAL_ROAD_WIDTHS = {
     cls: ROAD_CLASS_WIDTH_M[cls] for cls in ("primary", "secondary")
 }
-REGIONAL_CACHE_VERSION = 1
+REGIONAL_CACHE_VERSION = 2   # v2: rebuilt from the local .osm.pbf (v1 held Overpass data)
 REGIONAL_TILE_N = 4          # 4x4 tiles over the 100 km theatre (~25 km each)
 REGIONAL_FETCH_TIMEOUT_S = 90  # per HTTP attempt; bounds a dead mirror's cost
 # Supplementary ramp fetch. Interchange slips (motorway_link ..) are separate
@@ -128,7 +128,7 @@ LINK_ROAD_WIDTHS = {
                 "secondary_link", "tertiary_link")
 }
 SERVICE_ROAD_WIDTHS = {"service": ROAD_CLASS_WIDTH_M["service"]}
-LINK_CACHE_VERSION = 1
+LINK_CACHE_VERSION = 2   # v2: rebuilt from the local .osm.pbf (v1 held Overpass data)
 
 # Gravel / dirt roads. Two sources, both over the HD box:
 #   * every `highway=track` (real forest / karst / vineyard / farm gravel),
@@ -152,15 +152,9 @@ UNPAVED_SURFACES = (
 )
 GRAVEL_DIR_LEN = 0.42        # tangent encoded in G/B at this length
 GRAVEL_PAVED_TOL_M = 2.0     # paved wins over gravel within this edge gap
-GRAVEL_CACHE_VERSION = 1
+GRAVEL_CACHE_VERSION = 2   # v2: rebuilt from the local .osm.pbf (v1 held Overpass data)
 LINK_FETCH_TIMEOUT_S = 120   # per HTTP attempt: a 50 km link tile takes ~30 s
 LINK_QUERY_TIMEOUT_S = 120   # server-side budget for the same tile
-OVERPASS_TIMEOUT_S = 20
-OVERPASS_MIRRORS = (
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-)
 OSM_USER_AGENT = "falcon-infinite-road-baker/1.0 (+road-sdf)"
 
 

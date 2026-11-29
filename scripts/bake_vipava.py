@@ -12,11 +12,16 @@ Both use the lossless 16-bit RG encoding consumed by src/world/dem.js:
 import io
 import json
 import math
+import os
+import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bake_cache import cache_path, cached_get  # noqa: E402  download-once disk cache
 
 # Center: Ajdovscina Airfield (LJAJ), Vipava Valley, Slovenia
 LAT0 = 45.8878
@@ -120,20 +125,13 @@ class TerrariumSampler:
         tx, ty = coord
         url = (f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"
                f"{self.zoom}/{tx}/{ty}.png")
-        last_err = None
-        for attempt in range(RETRIES):
-            try:
-                req = urllib.request.Request(
-                    url, headers={"User-Agent": "falcon-infinite-dem-baker/1.1"})
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    img = Image.open(io.BytesIO(resp.read())).convert("RGB")
-                if img.size != (TILE_SIZE, TILE_SIZE):
-                    raise ValueError(f"tile {coord} is {img.size}, expected 256x256")
-                return coord, img
-            except Exception as err:  # noqa: BLE001 - retry any transport failure
-                last_err = err
-                time.sleep(0.4 * (attempt + 1))
-        raise RuntimeError(f"failed to fetch {url}: {last_err}")
+        body = cached_get(url, cache_path("terrarium", self.zoom, tx, f"{ty}.png"),
+                          user_agent="falcon-infinite-dem-baker/1.1", retries=RETRIES,
+                          validate=lambda b: Image.open(io.BytesIO(b)).verify())
+        img = Image.open(io.BytesIO(body)).convert("RGB")
+        if img.size != (TILE_SIZE, TILE_SIZE):
+            raise ValueError(f"tile {coord} is {img.size}, expected 256x256")
+        return coord, img
 
     # -- coordinate helpers --------------------------------------------------
     def lon_to_px(self, lon):
