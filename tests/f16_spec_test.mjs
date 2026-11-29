@@ -110,13 +110,19 @@ for (const [label, flight, mode] of scenarios) {
 // ---------------------------------------------------------------------------
 step(model, flightAt({ gearPos: 1, afterburner: false, throttle: 0.45, onGround: true }), 1.2);
 model.updateMatrixWorld(true);
+// Measure the airframe only: the exhaust FX subtree (always-on dry exhaust
+// glow + afterburner plume behind the nozzle exit) is not structure.
+const exhaustFx = model.userData.burnerGroup;
+const exhaustParent = exhaustFx.parent;
+exhaustParent.remove(exhaustFx);
 const box = new THREE.Box3().setFromObject(model);
+exhaustParent.add(exhaustFx);
 const size = box.getSize(new THREE.Vector3());
 
 ok(box.min.z > -7.95 && box.min.z < -7.80,
   'pitot tip sits at z ≈ -7.86', box.min.z.toFixed(3));
 ok(box.max.z > 7.15 && box.max.z < 7.30,
-  'nozzle exit sits at z ≈ +7.20 with the burner collapsed', box.max.z.toFixed(3));
+  'nozzle exit sits at z ≈ +7.20 (exhaust FX excluded)', box.max.z.toFixed(3));
 ok(size.z >= 14.7 && size.z <= 15.4,
   'overall length incl. pitot is 14.7..15.4 m (15.06 target)', size.z.toFixed(3));
 ok(Math.abs(size.z - 15.06) < 0.15,
@@ -359,10 +365,10 @@ ok(ud.nozzlePetals.length === 2, 'nozzle iris rings are wired', String(ud.nozzle
 {
   step(model, flightAt({ afterburner: false, throttle: 0.4, gearPos: 0, onGround: false }), 1);
   const dry = ud.nozzlePetals[0].scale.x;
-  const dryPlume = ud.burnerGroup.scale.z;
+  const dryPlume = ud.abGroup.scale.z;
   step(model, flightAt({ afterburner: true, throttle: 1, gearPos: 0, onGround: false }), 1);
   const wet = ud.nozzlePetals[0].scale.x;
-  const wetPlume = ud.burnerGroup.scale.z;
+  const wetPlume = ud.abGroup.scale.z;
   ok(dry < 0.95 && wet > 1.02, 'F110 nozzle constricts dry / flares in afterburner',
     `${dry.toFixed(3)} -> ${wet.toFixed(3)}`);
   ok(wetPlume > dryPlume * 5, 'afterburner plume extends aft only when lit',

@@ -15,6 +15,11 @@ const NEUTRAL_CMD = {
 // space. Module-level so the render loop never allocates a Vector3.
 const _sunProj = new THREE.Vector3();
 const _camFwd = new THREE.Vector3();
+const _hazeA = new THREE.Vector3();
+const _hazeB = new THREE.Vector3();
+const _hazeAft = new THREE.Vector3();
+const _hazeV = new THREE.Vector3();
+const _hazeQ = new THREE.Quaternion();
 
 export class AppLoopMethods {
   update(dt) {
@@ -66,9 +71,10 @@ export class AppLoopMethods {
           this.ui.toast(apNotice);
         }
       }
-      if (this._fuelState && this._fuelState.empty) {
-        this.aircraft.flight.targetThrottle = 0;
-      }
+      const engineOut = !!(this._fuelState && this._fuelState.empty);
+      if (engineOut) this.aircraft.flight.targetThrottle = 0;
+      // Exterior exhaust (tailpipe glow, heat shimmer) goes cold on flameout.
+      this.aircraft.flight.engineOut = engineOut;
 
       // Live flight-plan strip: AUTO_LAND / AUTO_REFUEL only, rebuilt only when
       // the printed markup changes (safe to call every frame).
@@ -721,10 +727,70 @@ export class AppLoopMethods {
       }
 
       this.postfx.setOptics(this._opticsScratch);
+      this._updateHeatHaze(opt);
     }
 
     this.postfx.update(dt);
     this.postfx.render(this.scene, this.camera);
     this.input.endFrame();
   }
+
+  /**
+   * Project the player's exhaust plume to screen space for the optics-pass
+   * heat shimmer: nozzle exit -> a plume that lengthens with engine heat and
+   * afterburner. Off in the cockpit, menu and whenever the nozzle is behind
+   * the camera. Scratch vectors only.
+   */
+  _updateHeatHaze(opt) {
+    const pf = this.postfx;
+    if (!pf || typeof pf.setHeatHaze !== 'function') return;
+    const model = this.aircraft && this.aircraft.model;
+    const ud = model && model.userData;
+    const cam = this.camera;
+    const anchor = ud && ud.burnerGroup;
+    if (!anchor || !cam || !cam.isPerspectiveCamera || !model.visible ||
+        opt.cockpitView || opt.menu) {
+      pf.setHeatHaze(0.5, 0.5, 0.5, 0.5, 0, 0, 0);
+      return;
+    }
+    const heat = Number.isFinite(ud._heat) ? ud._heat : 0;
+    const ab = Number.isFinite(ud._ab) ? ud._ab : 0;
+    anchor.getWorldPosition(_hazeA);
+    _hazeAft.set(0, 0, 1).applyQuaternion(model.getWorldQuaternion(_hazeQ));
+    const len = 7 + 9 * heat + 12 * ab;
+    _hazeB.copy(_hazeA).addScaledVector(_hazeAft, len);
+
+    cam.updateWorldMatrix(true, false);
+    const depthOf = (p) => -_hazeV.copy(p).applyMatrix4(cam.matrixWorldInverse).z;
+    const near = 0.6;
+    const dA = depthOf(_hazeA);
+    let dB = depthOf(_hazeB);
+    if (!(dA > near)) {
+      pf.setHeatHaze(0.5, 0.5, 0.5, 0.5, 0, 0, 0);
+      return;
+    }
+    let lenEff = len;
+    if (!(dB > near)) {
+      const f = (dA - near) / Math.max(1e-6, dA - dB);
+      _hazeB.lerpVectors(_hazeA, _hazeB, f);
+      lenEff = len * f;
+      dB = near;
+    }
+    const p5 = cam.projectionMatrix.elements[5];
+    const r0 = 0.45 * p5 / (2 * dA);
+    const r1 = (1.0 + 0.07 * lenEff) * p5 / (2 * dB);
+    _hazeA.project(cam);
+    _hazeB.project(cam);
+    const lit = Number.isFinite(ud._lit) ? ud._lit : 1;
+    const amt = (0.30 + 0.55 * heat + 0.45 * ab) * lit;
+    if (amt < 0.01) {
+      pf.setHeatHaze(0.5, 0.5, 0.5, 0.5, 0, 0, 0);
+      return;
+    }
+    pf.setHeatHaze(
+      _hazeA.x * 0.5 + 0.5, _hazeA.y * 0.5 + 0.5,
+      _hazeB.x * 0.5 + 0.5, _hazeB.y * 0.5 + 0.5,
+      Math.min(r0, 0.25), Math.min(r1, r0 * 5, 0.3), amt);
+  }
+
 }

@@ -200,6 +200,8 @@ export class Aircraft {
 
     this.model.position.copy(flight.position);
     this.model.quaternion.copy(flight.quaternion);
+    // Night level drives how readily the dry exhaust glow shows.
+    this.model.userData.night = weather?.night ?? 0;
     updateF16Visual(this.model, flight, dt, this.mode, started);
 
     // exterior details

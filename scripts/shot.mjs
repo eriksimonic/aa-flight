@@ -358,6 +358,8 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
       }
       const idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
       await sleep(v.settleMs ?? 1500);
+      // Optional probe evaluated right before capture; its value is logged.
+      if (typeof v.probe === 'string') log(`${v.name} probe: ${JSON.stringify(await evaluate(cdp, v.probe))}`);
       const shot = await call('capture_screenshot', { hud: !!v.hud });
       if (!shot || typeof shot.png !== 'string') throw new Error('capture_screenshot returned no png');
       const file = `${v.name}.png`;

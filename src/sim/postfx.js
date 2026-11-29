@@ -136,6 +136,13 @@ export const CinemaOpticsFXAAShader = {
     // of the rectilinear render it remaps.
     uFisheye: { value: 0.0 },
     uTanHalfV: { value: 1.0 },
+    // Engine heat shimmer: the player's exhaust plume projected to screen UV
+    // (nozzle exit A -> downstream B), its screen radius at each end in
+    // frame-height units, and the refraction strength (0 = off).
+    uHazeA: { value: new THREE.Vector2(0.5, 0.5) },
+    uHazeB: { value: new THREE.Vector2(0.5, 0.5) },
+    uHazeR: { value: new THREE.Vector2(0.0, 0.0) },
+    uHazeAmt: { value: 0.0 },
   },
 
   vertexShader: /* glsl */ `
@@ -164,6 +171,10 @@ export const CinemaOpticsFXAAShader = {
     uniform float uAspect;
     uniform float uFisheye;
     uniform float uTanHalfV;
+    uniform vec2 uHazeA;
+    uniform vec2 uHazeB;
+    uniform vec2 uHazeR;
+    uniform float uHazeAmt;
 
     varying vec2 vUv;
     ${LENS_GLSL}
@@ -186,6 +197,14 @@ export const CinemaOpticsFXAAShader = {
 
     float hash12(vec2 p) {
       return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+
+    float vnoise(vec2 x) {
+      vec2 i = floor(x);
+      vec2 f = fract(x);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+                 mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
     }
 
     // Soft bokeh disc for the lens-flare ghosts: a smooth falloff with a
@@ -228,6 +247,33 @@ export const CinemaOpticsFXAAShader = {
         dUv = 0.5 + 0.5 * pSrc / (1.0 + 4.5 * uChroma);
       }
       dUv = clamp(dUv, vec2(EDGE_UV), vec2(1.0 - EDGE_UV));
+
+      // ---------------------------------------------------------------
+      // Step 1b — engine heat shimmer. Hot exhaust gas refracts whatever
+      // lies behind it: inside the projected plume capsule the source UV is
+      // nudged by flowing value noise, strongest at the nozzle and fading
+      // downstream. Off (one uniform branch) when uHazeAmt is 0.
+      // ---------------------------------------------------------------
+      if (uHazeAmt > 0.001) {
+        vec2 asp = vec2(uAspect, 1.0);
+        vec2 pa = (dUv - uHazeA) * asp;
+        vec2 ba = (uHazeB - uHazeA) * asp;
+        float bb = dot(ba, ba);
+        float hh = bb > 1e-8 ? clamp(dot(pa, ba) / bb, 0.0, 1.0) : 0.0;
+        float rad = max(mix(uHazeR.x, uHazeR.y, hh), 1e-5);
+        float dd = length(pa - ba * hh);
+        float hm = (1.0 - smoothstep(rad * 0.30, rad, dd)) * (1.0 - hh * hh);
+        if (hm > 0.0) {
+          vec2 flow = bb > 1e-8 ? ba * inversesqrt(bb) : vec2(0.0, -1.0);
+          vec2 q = pa / max(uHazeR.x, 1e-5) * 1.7 - flow * (uTime * 9.0);
+          vec2 w = vec2(vnoise(q), vnoise(q + vec2(17.3, 5.1))) - 0.5;
+          w += 0.5 * (vec2(vnoise(q * 2.3 + 3.7), vnoise(q * 2.3 + vec2(9.2, 1.4))) - 0.5);
+          // Displacement capped at ~2-3 px whatever the capsule size: real
+          // shimmer is a gentle wobble, never a smear.
+          dUv += w * (uHazeAmt * hm * min(rad * 0.30, 0.0032)) / asp;
+          dUv = clamp(dUv, vec2(EDGE_UV), vec2(1.0 - EDGE_UV));
+        }
+      }
 
       // ---------------------------------------------------------------
       // Step 2 — luma-guided FXAA at the distorted UV: centre + 4 diagonals
@@ -1016,6 +1062,24 @@ export class PostFXSystem {
     // ASA 200 colour negative, pushed a little in low light: cinema grain.
     this._optGrain = (lerp(0.042, 0.062, night)) * FILM_GRAIN;
     this._optCanopyGlint = 0;
+    return this;
+  }
+
+  /**
+   * Engine heat shimmer behind the player's nozzle. A/B are screen UVs
+   * (0..1) of the nozzle exit and the downstream plume end, r0/r1 their
+   * screen radii in frame-height units; amt 0 disables the effect.
+   */
+  setHeatHaze(ax, ay, bx, by, r0, r1, amt) {
+    const pass = this.opticsPass || this.fxaaPass;
+    const u = pass && pass.material && pass.material.uniforms;
+    if (!u || !u.uHazeAmt) return this;
+    const ok = [ax, ay, bx, by, r0, r1, amt].every(Number.isFinite);
+    u.uHazeAmt.value = ok ? clamp(amt, 0, 1.5) : 0;
+    if (!ok) return this;
+    u.uHazeA.value.set(ax, ay);
+    u.uHazeB.value.set(bx, by);
+    u.uHazeR.value.set(Math.max(0, r0), Math.max(0, r1));
     return this;
   }
 

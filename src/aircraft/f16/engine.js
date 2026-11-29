@@ -7,10 +7,15 @@
 // and white-orange in afterburner. The petals carry a heat-tint gradient
 // (straw -> bronze -> blue) toward the exit.
 //
-// The afterburner plume (burnerGroup, pinned to the exit and collapsed to zero
-// length while unlit so the airframe still measures 15.06 m) is two nested
-// additive shader shells — a translucent orange/violet outer flame and a hot
-// yellow-white core — plus a train of Mach-diamond discs and an exit flare.
+// The pipe glows at every throttle setting, like a real F110: dull cherry at
+// idle, orange at MIL, white-orange in burner, and it cools dark on flameout.
+//
+// Exhaust FX root (burnerGroup, pinned to the exit, drawn after the clouds):
+//  • dryGroup — always-on dry exhaust core, faint by day, amber at night;
+//  • abGroup  — the afterburner plume, collapsed to zero length while unlit:
+//    two nested additive shader shells (translucent orange/violet outer flame,
+//    hot yellow-white core), a train of Mach-diamond discs and an exit flare.
+// The spec test measures the airframe with this FX subtree excluded.
 import * as THREE from 'three';
 import { nozzleRingGeometry, mergeParts, part } from './geometry.js';
 import { createCanvas, glowTexture } from './textures.js';
@@ -104,6 +109,52 @@ void main() {
   float a = body * axial * (0.55 + 0.45 * n) * (1.0 + knots * uDiamonds);
   gl_FragColor = vec4(col * a * uIntensity, 1.0);
 }`;
+
+// Dry-thrust core: the faint turbulent glow of 700 °C+ gas right behind the
+// nozzle, brightest through the silhouette centre, fading fast downstream.
+const DRY_FRAG = /* glsl */`
+uniform float uTime;
+uniform float uIntensity;
+uniform float uFade;
+uniform vec3 uHot;
+uniform vec3 uCool;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
+}
+void main() {
+  float v = vUv.y;
+  float facing = abs(dot(normalize(vN), normalize(vV)));
+  float along = exp(-v * uFade) * smoothstep(0.0, 0.03, v);
+  float n = noise(vec2(vUv.x * 10.0, v * 7.0 - uTime * 11.0)) * 0.6
+          + noise(vec2(vUv.x * 23.0, v * 16.0 - uTime * 23.0)) * 0.4;
+  float a = uIntensity * facing * facing * along * (0.55 + 0.9 * n);
+  gl_FragColor = vec4(mix(uHot, uCool, clamp(v * 1.6, 0.0, 1.0)) * a, 1.0);
+}`;
+
+function dryCoreMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+      uFade: { value: 3.0 },
+      uHot: { value: new THREE.Color(1.0, 0.46, 0.16) },
+      uCool: { value: new THREE.Color(0.55, 0.10, 0.03) },
+    },
+    vertexShader: PLUME_VERT,
+    fragmentShader: DRY_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    toneMapped: false,
+  });
+}
 
 function plumeMaterial(hot, mid, cool, tailFade, diamonds) {
   return new THREE.ShaderMaterial({
@@ -212,12 +263,24 @@ export function buildEngine(group, M) {
   nozzleGroup.add(flameHolder);
   void intakeThroatMat;
 
-  // ---- afterburner plume (late-drawn over clouds by main.js) -------------
+  // ---- exhaust FX root (late-drawn over clouds by main.js) ---------------
   const burnerGroup = new THREE.Group();
-  burnerGroup.name = 'afterburner';
+  burnerGroup.name = 'exhaustFx';
   burnerGroup.position.set(0, NOZZLE_Y, 7.20);
-  burnerGroup.scale.set(1, 1, 0.001);
   group.add(burnerGroup);
+  const dryGroup = new THREE.Group();
+  dryGroup.name = 'dryExhaust';
+  burnerGroup.add(dryGroup);
+  const abGroup = new THREE.Group();
+  abGroup.name = 'afterburner';
+  abGroup.scale.set(1, 1, 0.001);
+  burnerGroup.add(abGroup);
+
+  // Dry core, widening slightly downstream.
+  const dryCore = new THREE.Mesh(plumeShell(0.33, 0.62, 4.2, 24, 1), dryCoreMaterial());
+  dryCore.name = 'dryCore';
+  dryCore.frustumCulled = false;
+  dryGroup.add(dryCore);
 
   // Outer flame: translucent orange fading to violet-blue.
   const burnerGlow = new THREE.Mesh(
@@ -225,7 +288,7 @@ export function buildEngine(group, M) {
     plumeMaterial(0xffb066, 0xff6a2a, 0x3a3aa8, 1.6, 0.6),
   );
   burnerGlow.name = 'burnerGlow';
-  burnerGroup.add(burnerGlow);
+  abGroup.add(burnerGlow);
 
   // Hot core: yellow-white with strong Mach knots.
   const burnerCore = new THREE.Mesh(
@@ -233,7 +296,7 @@ export function buildEngine(group, M) {
     plumeMaterial(0xfff2d0, 0xffb050, 0xff5020, 1.8, 2.2),
   );
   burnerCore.name = 'burnerCore';
-  burnerGroup.add(burnerCore);
+  abGroup.add(burnerCore);
 
   // Mach diamonds: bright soft discs on the axis (face the camera via sprites).
   const tex = glowTexture();
@@ -245,7 +308,7 @@ export function buildEngine(group, M) {
     }));
     d.scale.set(0.42 - i * 0.05, 0.42 - i * 0.05, 1);
     d.position.z = 0.42 + i * 0.58;
-    burnerGroup.add(d);
+    abGroup.add(d);
     shockDiamonds.push(d);
   }
 
@@ -256,42 +319,73 @@ export function buildEngine(group, M) {
   }));
   exitFlare.scale.set(1.5, 1.5, 1);
   exitFlare.position.z = 0.05;
-  burnerGroup.add(exitFlare);
+  abGroup.add(exitFlare);
 
   return {
-    burnerGroup, burnerGlow, burnerCore, shockDiamonds, flameHolder, nozzlePetals,
-    exitFlare, hotMat, _ab: 0, _heat: 0,
+    burnerGroup, abGroup, dryGroup, dryCore,
+    burnerGlow, burnerCore, shockDiamonds, flameHolder, nozzlePetals,
+    exitFlare, hotMat, _ab: 0, _heat: 0, _lit: 1, night: 0,
   };
 }
 
-const _hotLow = new THREE.Color(0xff3a0a);
-const _hotHigh = new THREE.Color(0xffb070);
+// Jet-pipe temperature tint: dull cherry at idle, orange at MIL, then the
+// yellow-white of a lit augmentor.
+const _heatIdle = new THREE.Color(0.30, 0.035, 0.0);
+const _heatMid = new THREE.Color(0.90, 0.16, 0.02);
+const _heatMil = new THREE.Color(1.0, 0.38, 0.08);
+const _heatAb = new THREE.Color(1.0, 0.86, 0.62);
+function heatColor(out, heat, ab) {
+  if (heat < 0.55) out.copy(_heatIdle).lerp(_heatMid, heat / 0.55);
+  else out.copy(_heatMid).lerp(_heatMil, (heat - 0.55) / 0.45);
+  return out.lerp(_heatAb, ab);
+}
 
-/** Nozzle iris, jet-pipe heat glow and afterburner plume. */
+/** Nozzle iris, jet-pipe heat glow, dry exhaust core and afterburner plume. */
 export function updateEngine(ud, flight, dt, time) {
   const thr = Number.isFinite(flight.throttle) ? clamp(flight.throttle, 0, 1) : 0;
-  const abTarget = flight.afterburner ? 1 : 0;
+  const engineOut = !!flight.engineOut;
+  const abTarget = flight.afterburner && !engineOut ? 1 : 0;
   // Afterburner light-off ramps through the zones (~0.3 s), blows out faster.
   const k = abTarget > ud._ab ? 3.5 : 6;
   ud._ab += (abTarget - ud._ab) * Math.min(1, dt * k);
   if (ud._ab < 0.002) ud._ab = 0;
   if (ud._ab > 0.998) ud._ab = 1;
   const ab = ud._ab;
-  // Jet-pipe temperature lags throttle (thermal inertia).
-  const heatTarget = clamp((thr - 0.85) / 0.15, 0, 1) * 0.65 + ab * 0.35;
-  ud._heat += (heatTarget - ud._heat) * Math.min(1, dt * 1.8);
-  const heat = ud._heat;
+  // Jet-pipe temperature follows the spooled throttle (0 idle .. 1 MIL) with
+  // thermal lag. Flameout (fuel exhausted): the flame dies at once and the
+  // metal cools to dark over ~10 s; a relight warms it back quickly.
+  ud._heat += (clamp(thr / 0.89, 0, 1) - ud._heat) * Math.min(1, dt * 1.8);
+  const litTarget = engineOut ? 0 : 1;
+  ud._lit += (litTarget - ud._lit) * Math.min(1, dt * (litTarget > ud._lit ? 1.5 : 0.3));
+  const lit = ud._lit;
+  const heat = ud._heat * lit;
+  const dry = heat * heat * (3 - 2 * heat);
+  const night = clamp(Number.isFinite(ud.night) ? ud.night : 0, 0, 1);
 
   const flicker = 0.93 + 0.04 * Math.sin(time * 61) + 0.03 * Math.sin(time * 23.7);
+  const shimmer = 0.95 + 0.05 * Math.sin(time * 23.0 + Math.sin(time * 7.3) * 2.0);
 
-  // Jet pipe: dull at idle, deep red at MIL, white-orange in burner.
+  // Jet pipe: glows at every power setting, dull cherry at idle, orange at
+  // MIL, white-orange in burner.
   if (ud.hotMat) {
-    ud.hotMat.emissive.copy(_hotLow).lerp(_hotHigh, ab);
-    ud.hotMat.emissiveIntensity = (heat * heat * 2.6 + ab * 2.4) * flicker;
+    heatColor(ud.hotMat.emissive, 0.10 + 0.90 * dry, ab);
+    ud.hotMat.emissiveIntensity = (0.55 * lit + 0.85 * dry) * shimmer + ab * 2.4 * flicker;
   }
 
-  // Plume.
-  ud.burnerGroup.scale.z = 0.001 + ab * 0.999 * (0.94 + 0.06 * flicker);
+  // Dry core: hard to see in daylight, a clear amber glow at night.
+  if (ud.dryCore) {
+    const dc = ud.dryCore.material.uniforms;
+    dc.uTime.value = time;
+    dc.uIntensity.value = engineOut ? 0
+      : (dry * dry * (0.07 + 0.38 * night) + 0.012 * night * lit) * (1 - ab * 0.6);
+    dc.uFade.value = 3.4 - dry * 1.0;
+    ud.dryGroup.scale.set(0.9 + dry * 0.1, 0.9 + dry * 0.1, 0.45 + dry * 0.55);
+    ud.dryGroup.visible = dc.uIntensity.value > 0.002;
+  }
+
+  // Afterburner plume.
+  ud.abGroup.scale.z = 0.001 + ab * 0.999 * (0.94 + 0.06 * flicker);
+  ud.abGroup.visible = ab > 0;
   const gu = ud.burnerGlow.material.uniforms;
   const cu = ud.burnerCore.material.uniforms;
   if (gu && cu) {
@@ -309,8 +403,8 @@ export function updateEngine(ud, flight, dt, time) {
   }
   if (ud.exitFlare) ud.exitFlare.material.opacity = ab * 0.85 * flicker;
 
-  // GE F110 iris: constricted in dry cruise, flared wide in afterburner.
-  const dry = clamp((thr - 0.5) / 0.5, 0, 1);
-  const nozzleScale = 0.90 + dry * 0.04 + ab * 0.16;
+  // GE F110 nozzle schedule: wide open at idle (dumps idle thrust), closes
+  // to its tightest throat at MIL, then flares wide in afterburner.
+  const nozzleScale = 0.98 - 0.10 * dry + ab * 0.22;
   for (const petal of ud.nozzlePetals) petal.scale.set(nozzleScale, nozzleScale, 1);
 }
