@@ -55,6 +55,8 @@ export const CONFIG = {
     // Scene buffer supersampling while the fisheye is live (it magnifies the
     // centre ~1.7x, so this keeps the panel and HUD crisp).
     cockpitLensRenderScale: 1.3,
+    // Same for the external action-cam barrel (centre zoom ~1.37x).
+    externalLensRenderScale: 1.3,
     // F-16 design eye: ~0.70 m behind the HUD combiner, ~0.75 m from the MIP.
     cockpitEyeY: 1.30,
     cockpitEyeZ: -2.45,

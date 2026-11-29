@@ -78,10 +78,15 @@ const OPTICS_BLEND_RATE = 5.5;
 // with just a hair of natural camera softness; distant terrain gets its filmic
 // softening in 3D from terrainview.js. HUD, flares, grain and starbursts —
 // drawn at native resolution — stay crisp.
-const INTERNAL_RENDER_SCALE = 0.90;
+const INTERNAL_RENDER_SCALE = 1.0;
 // Film grain disabled by request (2026-11-29); the shader path stays, set
 // back to 1 to re-enable the ASA 200 emulsion grain.
 const FILM_GRAIN = 0;
+// CAS sharpening strength in the final optics pass (0 = off, 1 = max).
+const SHARPEN = 0.6;
+// External-view barrel strength. The auto-zoom magnifies the frame centre by
+// ~1 / (1 + 2.05 k); 0.18 keeps the action-cam arc with a ~1.37x centre zoom.
+const EXTERNAL_DISTORTION = 0.18;
 const RENDER_SCALE_MIN = 0.5;
 const RENDER_SCALE_MAX = 1.0;
 
@@ -129,6 +134,10 @@ export const CinemaOpticsFXAAShader = {
     // Filmic optical softness (0..1): gentle sub-pixel diffusion so CG edges
     // read as cinema photography instead of harsh digital oversharpening.
     uSoftness: { value: 0.0 },
+    // Contrast-adaptive sharpening (AMD CAS style, 0..1): restores the texel
+    // crispness the bilinear lens remap and MSAA resolve take away. Reuses
+    // the FXAA taps, so it costs no extra texture fetches.
+    uSharpen: { value: 0.0 },
     // Frame aspect ratio, so the starburst and bokeh discs stay perfect
     // circles on ultrawide / 16:9 / portrait displays.
     uAspect: { value: 16 / 9 },
@@ -168,6 +177,7 @@ export const CinemaOpticsFXAAShader = {
     uniform float uSunFlare;
     uniform vec3 uSunColor;
     uniform float uSoftness;
+    uniform float uSharpen;
     uniform float uAspect;
     uniform float uFisheye;
     uniform float uTanHalfV;
@@ -311,6 +321,24 @@ export const CinemaOpticsFXAAShader = {
       vec3 rgbB = 0.5 * (rgbA + rgbM);
       float lumaB = lumaOf(rgbB);
       vec3 fxaaCol = (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+      // FXAA edge threshold (FXAA 3.11 "quality" defaults): MSAA already
+      // resolved the geometry, so only pixels with real local contrast get the
+      // directional blend; flat texture detail (terrain, livery) passes through
+      // untouched instead of being smeared everywhere.
+      float lumaRange = lumaMax - lumaMin;
+      if (lumaRange < max(0.0312, lumaMax * 0.166)) fxaaCol = rgbM;
+
+      // Contrast-adaptive sharpening on the same five taps: the weight backs
+      // off where the neighbourhood is already near 0 or 1, so edges never
+      // ring or clip while soft mid-tone texture regains its crispness.
+      if (uSharpen > 0.001) {
+        vec3 mnC = min(rgbM, min(min(rgbNW, rgbNE), min(rgbSW, rgbSE)));
+        vec3 mxC = max(rgbM, max(max(rgbNW, rgbNE), max(rgbSW, rgbSE)));
+        vec3 amp = sqrt(clamp(min(mnC, 1.0 - mxC) / max(mxC, vec3(1e-4)), 0.0, 1.0));
+        vec3 wS = -amp / mix(8.0, 5.0, uSharpen);
+        vec3 sharp = ((rgbNW + rgbNE + rgbSW + rgbSE) * wS + fxaaCol) / (1.0 + 4.0 * wS);
+        fxaaCol = clamp(sharp, mnC, mxC);
+      }
 
       float edgeW = smoothstep(0.24, 1.28, r2);
 
@@ -937,15 +965,18 @@ export class PostFXSystem {
     // The fisheye switches with the camera (its render FOV changes in the
     // same frame), so it is not eased like the other lens terms.
     const fisheye = cockpitView ? (CONFIG.camera.cockpitFisheye ?? 0.7) : 0;
-    if (fisheye !== this._fisheye) {
-      this._fisheye = fisheye;
-      // The lens magnifies the frame centre, so the cockpit renders its scene
-      // buffer supersampled while the fisheye is live (re-sized on switch only).
-      const ls = fisheye > 0 ? (CONFIG.camera.cockpitLensRenderScale ?? 1.3) : 1;
-      if (ls !== this._lensScale) {
-        this._lensScale = ls;
-        if (this._viewWidth > 0 && this._viewHeight > 0) this.resize(this._viewWidth, this._viewHeight, this._viewDpr);
-      }
+    this._fisheye = fisheye;
+    // Both lenses magnify the frame centre (cockpit fisheye ~1.7x, external
+    // barrel ~1.37x), so the scene buffer is supersampled while either is live
+    // to keep the jet and close terrain at ~1 texel per screen pixel. Re-sized
+    // on view switch only.
+    const external = !freeCam && !menu && !cockpitView;
+    const ls = fisheye > 0
+      ? (CONFIG.camera.cockpitLensRenderScale ?? 1.3)
+      : external ? (CONFIG.camera.externalLensRenderScale ?? 1.3) : 1;
+    if (ls !== this._lensScale) {
+      this._lensScale = ls;
+      if (this._viewWidth > 0 && this._viewHeight > 0) this.resize(this._viewWidth, this._viewHeight, this._viewDpr);
     }
 
     const night = clamp(_nightLevel(o.night), 0, 1);
@@ -1040,7 +1071,7 @@ export class PostFXSystem {
       // Fisheye cockpit (sim/lens.js): no polynomial barrel on top; the glass
       // fringes red/cyan and melts out of focus toward the rim like a GoPro.
       this._optDistortion = 0;
-      this._optSoftness = 0.05;
+      this._optSoftness = 0;
       this._optChroma = clamp(0.0042 + dynamicBoost, 0, 0.0075);
       this._optBlur = clamp(0.0055 + speedBlur, 0, 0.009);
       this._optVignette = 0.34;
@@ -1054,8 +1085,8 @@ export class PostFXSystem {
     // action-cam look — a full GoPro fisheye. The wider 66 deg lens cancels
     // the barrel zoom at the centre so the F-16 keeps its heroic size, while
     // the horizon and wings sweep out into a dramatic 66 deg fisheye arc.
-    this._optDistortion = 0.25;
-    this._optSoftness = 0.05;
+    this._optDistortion = EXTERNAL_DISTORTION;
+    this._optSoftness = 0;
     this._optChroma = clamp(0.0013 + dynamicBoost * 0.9, 0, 0.0045);
     this._optBlur = clamp(0.0015 + speedBlur * 0.9, 0, 0.0046);
     this._optVignette = 0.22;
@@ -1097,6 +1128,7 @@ export class PostFXSystem {
     if (u.uGrain) u.uGrain.value = o.grain;
     if (u.uCanopyGlint) u.uCanopyGlint.value = o.canopyGlint;
     if (u.uSoftness) u.uSoftness.value = o.softness;
+    if (u.uSharpen) u.uSharpen.value = SHARPEN;
     if (u.uSunFlare) u.uSunFlare.value = o.sunFlare;
     if (u.uTime) u.uTime.value = this._opticsTime;
   }

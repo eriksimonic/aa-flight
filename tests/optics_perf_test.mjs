@@ -41,8 +41,8 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
 // 1. CinemaOpticsFXAAShader — uniforms + GLSL contract
 // ---------------------------------------------------------------------------
 {
-  ok(INTERNAL_RENDER_SCALE === 0.90 && RENDER_SCALE_MIN === 0.5 && RENDER_SCALE_MAX === 1.0,
-    'the 90% internal render constants are exported and pinned');
+  ok(INTERNAL_RENDER_SCALE === 1.0 && RENDER_SCALE_MIN === 0.5 && RENDER_SCALE_MAX === 1.0,
+    'the native internal render constants are exported and pinned');
   ok(CinemaOpticsFXAAShader && typeof CinemaOpticsFXAAShader === 'object',
     'CinemaOpticsFXAAShader is exported as a shader object');
 
@@ -119,6 +119,11 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(/mix\(fxaaCol, softAvg, clamp\(uSoftness \* \(0\.45 \+ 0\.55 \* edgeW\), 0\.0, 0\.42\)\)/.test(frag),
     'softness blends hardest on edges, capped at 0.42');
   ok(/if \(uSoftness > 0\.001\)/.test(frag), 'softness costs nothing when disabled');
+  ok(/lumaRange < max\(0\.0312, lumaMax \* 0\.166\)\) fxaaCol = rgbM;/.test(frag),
+    'FXAA leaves low-contrast texture detail untouched (edge threshold)');
+  ok('uSharpen' in CinemaOpticsFXAAShader.uniforms && /if \(uSharpen > 0\.001\)/.test(frag) &&
+    /fxaaCol = clamp\(sharp, mnC, mxC\);/.test(frag),
+    'CAS sharpening reuses the FXAA taps and clamps to the local range (no ringing)');
   ok(!/softAvg\s*=\s*0\.25 \* \(tap/.test(frag) && !/vec3 softAvg = 0\.25 \* \(0\.5/.test(frag),
     'softAvg is built from already-fetched samples, not fresh taps');
 
@@ -345,8 +350,8 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(fx.setOptics({ cockpitView: true }) === fx, 'setOptics({...}) is chainable');
 
   // -- 90% internal render: default, option override, clamped live setter.
-  ok(fx.renderScale === 0.90,
-    'renderScale defaults to 0.90 (90% linear = ~81% of the fragment pixels)',
+  ok(fx.renderScale === 1.0,
+    'renderScale defaults to 1.0 (native, no bilinear upscale softness)',
     `got ${fx.renderScale}`);
   ok(new PostFXSystem(null, null, null, { renderScale: 0.65 }).renderScale === 0.65,
     'constructor accepts a renderScale override');
@@ -403,7 +408,7 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   // polynomial barrel; the rim gets a strong red/cyan fringe and melt.
   ok(near(o.distortion, 0), 'cockpit uses the fisheye lens, no polynomial barrel', `got ${o.distortion}`);
   ok(near(fx._fisheye, 0.7), 'cockpit stereographic fisheye blend is 0.7', `got ${fx._fisheye}`);
-  ok(near(o.softness, 0.05), 'cockpit filmic softness is 0.05', `got ${o.softness}`);
+  ok(near(o.softness, 0), 'cockpit filmic softness is off (CAS sharpens instead)', `got ${o.softness}`);
   ok(near(o.chroma, 0.0042), 'cockpit CA baseline is 0.0042', `got ${o.chroma}`);
   ok(near(o.blur, 0.0055), 'cockpit peripheral bokeh baseline is 0.0055', `got ${o.blur}`);
   ok(near(o.vignette, 0.34), 'cockpit vignette is 0.34', `got ${o.vignette}`);
@@ -422,8 +427,8 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
     afterburner: false, machPulse: 0, aglNorm: 0, freeCam: false, night: 0,
   });
   o = settle(fx);
-  ok(near(o.distortion, 0.25), 'external GoPro fisheye distortion is 0.25', `got ${o.distortion}`);
-  ok(near(o.softness, 0.05), 'external filmic softness is 0.05', `got ${o.softness}`);
+  ok(near(o.distortion, 0.18), 'external GoPro fisheye distortion is 0.18', `got ${o.distortion}`);
+  ok(near(o.softness, 0), 'external filmic softness is off (CAS sharpens instead)', `got ${o.softness}`);
   ok(near(o.chroma, 0.0013), 'external CA baseline is 0.0013', `got ${o.chroma}`);
   ok(near(o.blur, 0.0015), 'external bokeh baseline is 0.0015', `got ${o.blur}`);
   ok(near(o.vignette, 0.22), 'external vignette is 0.22', `got ${o.vignette}`);
@@ -497,7 +502,7 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   });
   o = settle(fx);
   ok(o.sunFlare === 0, 'night keeps sunFlare at exactly 0', `got ${o.sunFlare}`);
-  ok(near(o.distortion, 0.25), 'night keeps the external GoPro fisheye barrel', `got ${o.distortion}`);
+  ok(near(o.distortion, 0.18), 'night keeps the external GoPro fisheye barrel', `got ${o.distortion}`);
 
   // From a clean slate Free Cam is exactly zero, not merely small.
   const clean = new PostFXSystem(null, null, null, {});
@@ -518,7 +523,7 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
 
   // -- Easing: smooth, monotone, never overshoots.
   const ease = new PostFXSystem(null, null, null, {});
-  // External chase lens: its 0.25 barrel eases in (the cockpit fisheye
+  // External chase lens: its 0.18 barrel eases in (the cockpit fisheye
   // switches with the camera instead).
   ease.setOptics({ cockpitView: false, gLoad: 1, night: 0 });
   let prev = ease.optics.distortion;
@@ -528,12 +533,12 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
     ease.update(1 / 60);
     const v = ease.optics.distortion;
     if (v < prev - 1e-12) monotone = false;
-    if (v > 0.25 + 1e-9) overshoot = true;
+    if (v > 0.18 + 1e-9) overshoot = true;
     prev = v;
   }
   ok(monotone, 'distortion eases monotonically toward its target');
   ok(!overshoot, 'distortion never overshoots the chase-lens target');
-  ok(prev > 0.20, 'distortion is essentially settled after 40 frames', `got ${prev}`);
+  ok(prev > 0.15, 'distortion is essentially settled after 40 frames', `got ${prev}`);
   ok(near(ease._opticsTime, 40 / 60, 1e-9), 'update() advances the optics clock',
     `got ${ease._opticsTime}`);
 
@@ -599,21 +604,20 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(fx.composer.readBuffer === fx.sceneTarget && fx.composer.writeBuffer === fx.postTarget,
     'buffers are wired scene -> post');
 
-  // VIPER-OPTICS 90% internal render: both HDR buffers are sized at
-  // CSS * dpr * renderScale (0.90 linear), and the final optics pass — which
-  // still writes the full-resolution canvas — bilinearly upscales them.
-  const inW = Math.round(1280 * 0.90); // 1152
-  const inH = Math.round(720 * 0.90);  // 648
-  ok(fx.renderScale === 0.90, 'the built composer runs at renderScale 0.90',
+  // Both HDR buffers are sized at CSS * dpr * renderScale (1.0 = native; the
+  // lens views multiply in their own supersampling factor on top).
+  const inW = 1280;
+  const inH = 720;
+  ok(fx.renderScale === 1.0, 'the built composer runs at renderScale 1.0',
     `got ${fx.renderScale}`);
   ok(fx.sceneTarget.width === inW && fx.sceneTarget.height === inH,
-    `scene target is rasterised at 90% (${inW}x${inH})`,
+    `scene target is rasterised at native size (${inW}x${inH})`,
     `got ${fx.sceneTarget.width}x${fx.sceneTarget.height}`);
   ok(fx.postTarget.width === inW && fx.postTarget.height === inH,
-    `post target is rasterised at 90% (${inW}x${inH})`,
+    `post target is rasterised at native size (${inW}x${inH})`,
     `got ${fx.postTarget.width}x${fx.postTarget.height}`);
-  ok(Math.abs((inW * inH) / (1280 * 720) - 0.81) < 0.01,
-    'the internal buffer is ~81% of the native fragment count',
+  ok((inW * inH) === (1280 * 720),
+    'the internal buffer matches the native fragment count',
     `${inW * inH} vs ${1280 * 720}`);
   for (const [name, target] of [['sceneTarget', fx.sceneTarget], ['postTarget', fx.postTarget]]) {
     ok(target.texture.minFilter === THREE.LinearFilter &&
@@ -626,21 +630,21 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   // buffer's real texel size so FXAA's diagonal taps hit exact neighbours.
   const res = fx.opticsPass.material.uniforms.resolution.value;
   ok(near(res.x, 1 / inW, 1e-12) && near(res.y, 1 / inH, 1e-12),
-    'resolution is one texel of the 90% buffer (1152x648 at DPR 1)',
+    'resolution is one texel of the internal buffer (1280x720 at DPR 1)',
     `got ${res.x}, ${res.y}`);
   ok(near(fx.opticsPass.material.uniforms.uAspect.value, 1280 / 720, 1e-12),
     'uAspect stays the CSS frame ratio (16:9), not the scaled buffer ratio',
     `got ${fx.opticsPass.material.uniforms.uAspect.value}`);
 
   fx.resize(1920, 1080, 2);
-  const rsW = Math.round(1920 * 2 * 0.90); // 3456
-  const rsH = Math.round(1080 * 2 * 0.90); // 1944
+  const rsW = 1920 * 2;
+  const rsH = 1080 * 2;
   ok(near(res.x, 1 / rsW, 1e-12) && near(res.y, 1 / rsH, 1e-12),
-    'resize keeps `resolution` on the dpr * 0.90 buffer',
+    'resize keeps `resolution` on the dpr * renderScale buffer',
     `got ${res.x}, ${res.y}`);
   ok(fx.sceneTarget.width === rsW && fx.sceneTarget.height === rsH &&
     fx.postTarget.width === rsW && fx.postTarget.height === rsH,
-    'resize re-sizes both HDR targets to dpr * 0.90',
+    'resize re-sizes both HDR targets to dpr * renderScale',
     `got ${fx.sceneTarget.width}x${fx.sceneTarget.height} / ${fx.postTarget.width}x${fx.postTarget.height}`);
   ok(near(fx.opticsPass.material.uniforms.uAspect.value, 1920 / 1080, 1e-9),
     'resize keeps uAspect on the CSS frame ratio',
@@ -656,10 +660,10 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(fx.sceneTarget.width === 1920 && near(res.x, 1 / 1920, 1e-12),
     'setRenderScale(0.5) halves the internal buffer',
     `got ${fx.sceneTarget.width}, res ${res.x}`);
-  fx.setRenderScale(0.90);
+  fx.setRenderScale(1.0);
   ok(fx.sceneTarget.width === rsW && fx.postTarget.width === rsW &&
     near(res.x, 1 / rsW, 1e-12),
-    'setRenderScale(0.90) returns to the internal flight size',
+    'setRenderScale(1.0) returns to the internal flight size',
     `got ${fx.sceneTarget.width}, res ${res.x}`);
 
   // Uniform upload: the eased state reaches the GPU-side uniforms.
@@ -756,8 +760,8 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
     '_updateFxaaResolution keeps uAspect on the CSS frame ratio');
 
   // 90% internal render + full-resolution hardware bilinear upscale.
-  ok(/const INTERNAL_RENDER_SCALE = 0\.90;/.test(postfx),
-    'INTERNAL_RENDER_SCALE is pinned at 0.90');
+  ok(/const INTERNAL_RENDER_SCALE = 1\.0;/.test(postfx),
+    'INTERNAL_RENDER_SCALE is pinned at 1.0');
   ok(/this\.renderScale = clamp\(/.test(postfx) &&
     /options\.renderScale !== undefined \? options\.renderScale : INTERNAL_RENDER_SCALE/.test(postfx),
     'PostFXSystem defaults renderScale to INTERNAL_RENDER_SCALE and honours an option');
