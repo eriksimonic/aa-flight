@@ -66,6 +66,46 @@ export const ALBEDO_BASE = /* glsl */`
     luGate = luIn * smoothstep( 0.0, 0.02, luEdge );
   }
 
+  // Built-up fabric, sampled once here (main scope) so every pass that must leave
+  // towns to the ortho photo reads the same weight: the field palette below,
+  // the open-land rows and cultivation rows, and the city grade in karst_city.
+  // R is the building-height bump (30 m), G the urban/roof mask and B the night
+  // lights; the night lights are read by night_lights.js and stay unchanged.
+  float cityBump = 0.0;
+  float cityUrban = 0.0;
+  float cityGlow = 0.0;
+  if ( uHasCityNight > 0.5 ) {
+    vec2 cnP = vTerrWorld.xz;
+    vec2 cnUv = ( cnP - uCityBounds.xy ) * uCityBounds.zw;
+    float cnIn = step( 0.0, cnUv.x ) * step( cnUv.x, 1.0 )
+               * step( 0.0, cnUv.y ) * step( cnUv.y, 1.0 );
+    if ( cnIn > 0.5 ) {
+      vec4 cnTex = texture2D( uCityNight, clamp( cnUv, 0.0, 1.0 ) );
+      // HD inset over the valley: 4096 texels (~9.8 x 7.3 m) instead of the
+      // 48.9 m regional grid, so a village roof keeps real architectural relief
+      // and the night cores stay 1-2 m wide instead of one 49 m blob.
+      if ( uHasCityHd > 0.5 ) {
+        vec2 cnUvHd = ( cnP - uCityHdBounds.xy ) * uCityHdBounds.zw;
+        float cnHdEdge = min( min( cnUvHd.x, 1.0 - cnUvHd.x ),
+                              min( cnUvHd.y, 1.0 - cnUvHd.y ) );
+        if ( cnHdEdge > -0.02 ) {
+          vec4 cnHdTex = texture2D( uCityNightHd, clamp( cnUvHd, 0.0, 1.0 ) );
+          cnTex = mix( cnTex, cnHdTex, smoothstep( 0.0, 0.02, cnHdEdge ) );
+        }
+      }
+      // Soft border so the map never ends in a hard urban-mask rectangle.
+      float cnEdge = min( min( cnUv.x, 1.0 - cnUv.x ), min( cnUv.y, 1.0 - cnUv.y ) );
+      float cnGate = smoothstep( 0.0, 0.008, cnEdge );
+      cityBump = cnTex.r;
+      cityUrban = cnTex.g * cnGate;
+      cityGlow = cnTex.b * cnGate;
+    }
+  }
+  // Urban weight 0..1: baked OSM urban fabric (landuse A) or the city map.
+  // Both ramps are soft, so the urban edge feathers instead of cutting hard.
+  float urbW = clamp( max( luGate * smoothstep( 0.18, 0.62, luTex.a ),
+                           smoothstep( 0.10, 0.60, cityUrban ) ), 0.0, 1.0 );
+
   // Rock and strata shading terms stay outside the albedo branch because
   // DETAIL_NORMAL and DETAIL_SHEEN read them. Bare rock comes from the DEM
   // slope AND from the OSM land-use B channel (bare_rock / scree / cliff /
@@ -171,8 +211,9 @@ export const ALBEDO_BASE = /* glsl */`
     float fieldHeight = smoothstep( 20.0, 34.0, vTerrWorld.y )
                       * ( 1.0 - smoothstep( 286.0, 320.0, vTerrWorld.y ) );
     float fieldFlat = 1.0 - smoothstep( 0.055, 0.14, terrSlope );
+    // Built-up fabric is never repainted with field parcels (urbW feathers out).
     float fieldMask = fieldHeight * fieldFlat * smoothstep( 0.30, 0.62, n140.x )
-                    * uTerrShape.w * ( 1.0 - snowMask );
+                    * uTerrShape.w * ( 1.0 - snowMask ) * ( 1.0 - urbW );
     float fieldAA = ( 1.0 - smoothstep( 0.28, 0.95, pxM / 120.0 ) )
                   * ( 1.0 - smoothstep( 14000.0, 26000.0, terrDist ) );
 

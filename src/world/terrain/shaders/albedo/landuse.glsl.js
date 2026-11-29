@@ -19,7 +19,8 @@ export const ALBEDO_LANDUSE = /* glsl */`  // 3i-bis) OSM land-use cultivation m
       * ( 1.0 - smoothstep( 0.18, 0.62, luTex.a ) )
       * ( 1.0 - smoothstep( 0.30, 0.62, terrSlope ) )
       * ( 1.0 - smoothstep( 520.0, 820.0, vTerrWorld.y ) )
-      * ( 1.0 - smoothstep( 18000.0, 34000.0, terrDist ) );
+      * ( 1.0 - smoothstep( 18000.0, 34000.0, terrDist ) )
+      * ( 1.0 - urbW );
 
     float cult = luTex.r;
     float wVine = smoothstep( 0.82, 0.90, cult );

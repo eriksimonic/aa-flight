@@ -3,5 +3,6 @@
   { "name": "town_ng_top", "place": "nova gorica", "agl": 600, "heading": 0, "pitch": -80, "hour": 13.0, "weather": "clear", "quality": "high" },
   { "name": "town_ng_street", "place": "nova gorica", "x": 150, "z": 250, "agl": 45, "heading": 20, "pitch": -10, "hour": 15.0, "weather": "few", "quality": "high" },
   { "name": "town_ajd_oblique", "place": "ajdovscina", "z": 700, "agl": 280, "heading": 350, "pitch": -30, "hour": 15.0, "weather": "few", "quality": "high" },
-  { "name": "town_trieste_oblique", "place": "trieste", "x": 900, "agl": 350, "heading": 250, "pitch": -25, "hour": 15.0, "weather": "few", "quality": "high" }
+  { "name": "town_trieste_oblique", "place": "trieste", "x": 900, "agl": 350, "heading": 250, "pitch": -25, "hour": 15.0, "weather": "few", "quality": "high" },
+  { "name": "town_ng_user", "x": -19453.7, "z": -10062.6, "y": 926.5, "heading": 153.6, "pitch": -24.8, "fov": 60, "hour": 13.97, "weather": "few", "quality": "high" }
 ]

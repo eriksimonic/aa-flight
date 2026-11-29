@@ -37,7 +37,8 @@ export const ALBEDO_OPEN_LAND = /* glsl */`  // 3h-bis) Strict foliage / land-te
                    * smoothstep( 0.60, 1.10, vTerrWorld.y )
                    * ( 1.0 - smoothstep( 650.0, 900.0, vTerrWorld.y ) )
                    * ( 1.0 - smoothstep( 0.30, 0.42, terrSlope ) )
-                   * ( 1.0 - forestMask );
+                   * ( 1.0 - forestMask )
+                   * ( 1.0 - urbW );     // towns: no parcel rows or stripes
   twOpenW = twOpenMask * twFieldGate;
 
   // Nyquist fades for the dedicated near-field octaves. Computed

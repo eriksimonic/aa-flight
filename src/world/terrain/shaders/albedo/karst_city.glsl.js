@@ -108,54 +108,72 @@ export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Karst rock faces. Rock is p
     twCliffW = cliffW;
   }
 
-  // 3k) Long-distance city fabric: the 3D BuildingSystem sheds/houses fade out
-  // by ~2.5 km, so the baked 48.9 m city map carries every town from there on.
-  // R is the building-height bump (30 m), G the urban/roof mask and B the night
-  // lights. Sampled LAST so the warm terracotta / slate roof tint lands on the
-  // finished albedo (ortho + fields + karst) instead of being repainted by it.
-  // Both values are declared at main() scope for DETAIL_NORMAL and DETAIL_SHEEN.
-  float cityBump = 0.0;
-  float cityUrban = 0.0;
-  float cityGlow = 0.0;
-  if ( uHasCityNight > 0.5 ) {
-    vec2 cnP = vTerrWorld.xz;
-    vec2 cnUv = ( cnP - uCityBounds.xy ) * uCityBounds.zw;
-    float cnIn = step( 0.0, cnUv.x ) * step( cnUv.x, 1.0 )
-               * step( 0.0, cnUv.y ) * step( cnUv.y, 1.0 );
-    if ( cnIn > 0.5 ) {
-      vec4 cnTex = texture2D( uCityNight, clamp( cnUv, 0.0, 1.0 ) );
-      // HD inset over the valley: 4096 texels (~9.8 x 7.3 m) instead of the
-      // 48.9 m regional grid, so a village roof keeps real architectural relief
-      // and the night cores stay 1-2 m wide instead of one 49 m blob.
-      if ( uHasCityHd > 0.5 ) {
-        vec2 cnUvHd = ( cnP - uCityHdBounds.xy ) * uCityHdBounds.zw;
-        float cnHdEdge = min( min( cnUvHd.x, 1.0 - cnUvHd.x ),
-                              min( cnUvHd.y, 1.0 - cnUvHd.y ) );
-        if ( cnHdEdge > -0.02 ) {
-          vec4 cnHdTex = texture2D( uCityNightHd, clamp( cnUvHd, 0.0, 1.0 ) );
-          cnTex = mix( cnTex, cnHdTex, smoothstep( 0.0, 0.02, cnHdEdge ) );
-        }
-      }
-      // Soft border so the map never ends in a hard urban-mask rectangle.
-      float cnEdge = min( min( cnUv.x, 1.0 - cnUv.x ), min( cnUv.y, 1.0 - cnUv.y ) );
-      float cnGate = smoothstep( 0.0, 0.008, cnEdge );
-      cityBump = cnTex.r;
-      cityUrban = cnTex.g * cnGate;
-      cityGlow = cnTex.b * cnGate;
+  // 3k) Long-distance city fabric grade. The 3D BuildingSystem sheds/houses fade
+  // out by ~2.5 km, so the baked city map carries every town from there on; its
+  // values (cityBump / cityUrban / cityGlow) are sampled in the base pass.
+  // The old flat terracotta / slate repaint is gone: built-up ground keeps the
+  // ortho photo. It gets only a mild neutral grade: at most 25% toward a
+  // cooler, luminance-only concrete / asphalt grey (less saturated, contrast
+  // kept), and a pavement grain faded by pixel footprint (Nyquist) so it never
+  // shimmers. Water and carriageways are excluded.
+  // 3k-a) Roof de-tint. The 9.8 m/px ortho cannot resolve roofs from yards, so
+  // red roofs + grey yards + gardens blur into a salmon wash. Inside the 3D
+  // house ring (FP_NEAR = 1800 m in footprint_city/system.js; mirrored here as
+  // 1404 m full / 1890 m gone, i.e. 0.78 and 1.05 x 1800, because importing
+  // system.js into a shader module would create a load-order cycle) the
+  // roof-coloured texels become plausible yard ground: lawn, shrub shade and
+  // paving at 4-11 m world-anchored patches. Beyond the ring the photo keeps
+  // its roofs and only the terracotta is pulled up to 35% toward weathered
+  // brown-grey. Only ortho towns (uOrthoFlags.w), never roads, water, forest.
+  {
+    float dyDry = ( 1.0 - smoothstep( 0.004, 0.05, swSeaBlend ) )
+                * ( 1.0 - smoothstep( 0.004, 0.05, swRiverMask ) );
+    float dyHorz = length( vTerrWorld.xz - cameraPosition.xz );
+    float dyRing = 1.0 - smoothstep( 1404.0, 1890.0, dyHorz );
+    float dyFar = 1.0 - dyRing;
+    float dyUrb = dyDry * ( 1.0 - roadMask ) * ( 1.0 - forestMask ) * urbW;
+    float dyLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
+    float dyRMax = max( terrAlb.r, 0.001 );
+    float dyRed = ( terrAlb.r - terrAlb.g ) / dyRMax;     // terracotta ~0.45
+    float dyPink = ( terrAlb.r - terrAlb.b ) / dyRMax;    // terracotta ~0.55, pink mush ~0.2
+    // Roof hue: red must clear both green and blue. Greens, greys and white
+    // limestone fail it; shadow (< 0.08) and bright walls (> 0.6) are excluded.
+    float dyRoof = smoothstep( 0.16, 0.30, min( dyRed, dyPink ) )
+                 * smoothstep( 0.05, 0.09, dyLum )
+                 * ( 1.0 - smoothstep( 0.42, 0.60, dyLum ) );
+    if ( uOrthoFlags.w > 0.5 && dyUrb > 0.002 && dyRoof > 0.002 ) {
+      // Yard ground: 11 m patches (lawn / shrub / paving) plus a 4.5 m octave
+      // that Nyquist-fades with pixel footprint so it never shimmers.
+      float dyFine = twNyquist( 4.5, pxM );
+      float dyN1 = thNoise( terrP * ( 1.0 / 11.0 ), 601.0 ).x;
+      float dyN2 = thNoise( terrP * ( 1.0 / 4.5 ), 613.0 ).x;
+      float dyPatch = mix( dyN1, dyN2, 0.45 * dyFine );
+      vec3 dyLawn = mix( vec3( 0.07, 0.10, 0.045 ), vec3( 0.12, 0.14, 0.07 ),
+                         smoothstep( 0.30, 0.70, dyPatch ) );
+      vec3 dyYard = mix( dyLawn, vec3( 0.045, 0.065, 0.03 ),
+                         smoothstep( 0.55, 0.85, dyN1 ) * 0.70 );
+      dyYard = mix( dyYard, vec3( 0.12, 0.12, 0.11 ),
+                    smoothstep( 0.64, 0.80, dyN1 ) * 0.50 );
+      terrAlb = mix( terrAlb, dyYard, dyRoof * dyUrb * dyRing );
+      // Beyond the ring: the photo's roofs stay, but the terracotta is pulled
+      // toward weathered brown-grey, at most 35%.
+      vec3 dyWeather = vec3( dyLum ) * vec3( 1.02, 1.00, 0.95 );
+      terrAlb = mix( terrAlb, dyWeather, 0.35 * dyRoof * dyUrb * dyFar );
+    }
+  }
 
-      // Roof tint only where the 3D houses are already gone, never on water,
-      // never over baked asphalt (the urban mask shares its roads).
-      float cnFar = smoothstep( 2000.0, 7500.0, terrDist );
-      float cnDry = ( 1.0 - smoothstep( 0.004, 0.05, swSeaBlend ) )
-                  * ( 1.0 - smoothstep( 0.004, 0.05, swRiverMask ) );
-      float cnRoofW = cityUrban * cnFar * 0.45 * cnDry * ( 1.0 - roadMask );
-      if ( cnRoofW > 0.001 ) {
-        // Per-city-block hash: old terracotta against slate and grey tile.
-        float cnHash = thHash( floor( cnP * ( 1.0 / 90.0 ) ) );
-        vec3 cnRoof = mix( vec3( 0.42, 0.28, 0.22 ), vec3( 0.32, 0.33, 0.34 ), cnHash );
-        // A taller baked footprint reads as a crisper, slightly brighter roof.
-        cnRoof *= 0.92 + 0.16 * cityBump;
-        terrAlb = mix( terrAlb, cnRoof, cnRoofW );
+  {
+    float uDry = ( 1.0 - smoothstep( 0.004, 0.05, swSeaBlend ) )
+               * ( 1.0 - smoothstep( 0.004, 0.05, swRiverMask ) );
+    float uW = urbW * uDry * ( 1.0 - roadMask );
+    if ( uW > 0.002 ) {
+      float uLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
+      vec3 uGrey = vec3( uLum ) * vec3( 0.97, 1.00, 1.05 );
+      terrAlb = mix( terrAlb, uGrey, 0.25 * uW );
+      float uGrainFade = twNyquist( 0.9, pxM );
+      if ( uGrainFade > 0.004 ) {
+        vec3 uGrain = thNoise( terrP * ( 1.0 / 0.9 ), 1301.0 );
+        terrAlb *= 1.0 + ( uGrain.x - 0.5 ) * 0.10 * uGrainFade * uW;
       }
     }
   }
