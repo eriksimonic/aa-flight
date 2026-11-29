@@ -1,0 +1,6 @@
+[
+  { "name": "sveta_gora_canopy", "x": -19737, "z": -13064.7, "y": 1464.4, "heading": 136.7, "pitch": -29.6, "fov": 60, "hour": 15.97, "weather": "few", "quality": "high" },
+  { "name": "canopy_low_agl150", "x": -6000, "z": -9000, "agl": 150, "heading": 30, "pitch": -18, "hour": 15.5, "quality": "high" },
+  { "name": "canopy_mid_agl600", "x": -14000, "z": -8000, "agl": 600, "heading": 200, "pitch": -30, "hour": 15.5, "quality": "high" },
+  { "name": "canopy_high_agl2500", "x": -19737, "z": -13064.7, "agl": 2500, "heading": 136.7, "pitch": -25, "hour": 15.5, "quality": "high" }
+]

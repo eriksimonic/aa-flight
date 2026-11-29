@@ -57,19 +57,23 @@ export const DETAIL_NORMAL = /* glsl */`
   detailG *= 0.44 / ( 0.44 + gLen );
   vec2 bumpG = detailG;
 
-  // 4b) Tree-crown dome bump. thCrown() already carries the analytic outward
-  // radial slope of each convex crown, so rotating the gradient back out of
-  // cell space into world XZ gives crisp per-treetop normals that catch
-  // directional sun and dusk light at any elevation. Saturated with the
-  // identical hyperbolic falloff as detailG so a crown edge can never fold the
-  // normal past vertical and punch a black grazing-angle speck.
-  vec2 canopyG = ( can1.yz * rCan1 ) * ( 0.72 * fCan1 )
+  // 4b) Tree-canopy bump. thCanopy() returns the slope of the same soft-merged
+  // height field the albedo pass shades from, for all three crown octaves. The
+  // slope is rotated back out of cell space into world XZ (row-vector product
+  // = transpose, the inverse of the octave's rotation), so light and
+  // shadow agree on every crown edge at any sun elevation. Each octave is
+  // saturated with the same hyperbolic falloff as detailG so a crown edge can
+  // never fold the normal past vertical and punch a black grazing-angle speck.
+  // Weights are roughly per-octave-constant because crown height scales with
+  // crown size, so the slope in metres stays similar across octaves.
+  vec2 canopyG = ( can0.yz * rCan0 ) * ( 0.60 * fCan0 )
+               + ( can1.yz * rCan1 ) * ( 0.72 * fCan1 )
                + ( can2.yz * rCan2 ) * ( 0.52 * fCan2 );
   // Leafy micro-ruffle: the 6 m derivative field adds bushy, needle-cluster
-  // relief on top of each convex dome so crowns never read as smooth billiard
+  // relief on top of each convex crown so crowns never read as smooth billiard
   // balls. Gated by the canopy fades and by the same LOD band as n6, so it
   // dissolves before it can shimmer at range.
-  canopyG += ( n6.yz * r6 ) * ( 0.85 * f6 / 6.0 ) * max( fCan1, fCan2 );
+  canopyG += ( n6.yz * r6 ) * ( 0.85 * f6 / 6.0 ) * max( max( fCan0, fCan1 ), fCan2 );
   // Individual bough / leaf-cluster micro-bump: the leaf octaves' own analytic
   // gradients rotated back into world XZ, scaled by their wavelength and their
   // Nyquist fades (both of which are constant per pixel here), so sunlit

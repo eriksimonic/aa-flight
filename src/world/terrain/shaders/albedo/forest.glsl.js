@@ -21,38 +21,52 @@ export const ALBEDO_FOREST = /* glsl */`  // 3d) Forest canopy mask. Hoisted OUT
                    * smoothstep( 2.0, 22.0, vTerrWorld.y )
                    * ( 1.0 - smoothstep( 1500.0, 1820.0, vTerrWorld.y ) );
 
-  // 3e) Tree-crown fur: 30 m forest stand clumps + 13 m individual crowns, each
-  // an analytic 3x3 cellular Voronoi dome (thCrown) so forested ridges read as
-  // tightly packed convex treetops parted by dark shadow crevices instead of
-  // soft, flat noise. thCrown() is derivative-free, so evaluating it
-  // unconditionally stays branch-safe; the fades only weight it.
+  // 3e) Tree-canopy fur: three crown octaves, each an irregular soft-merged
+  // height field (thCanopy). The 30 m stand clumps carry the grove silhouette
+  // and the big dark gaps; 11.5 m and 5.2 m crowns give individual treetops of
+  // mixed size (about 4-7 m and 9-17 m across) that spill into each other.
+  // Nothing here is a regular lattice: every crown has its own radius, stretch,
+  // height and dropout, and the warps are built from the shared fields below.
+  // thCanopy() is derivative-free, so the branches are safe under any control flow.
   vec3 fViewDir = normalize( cameraPosition - vTerrWorld );
   mat2 rCan2 = mat2( -0.83, -0.56, 0.56, -0.83 );
   mat2 rCan1 = mat2( 0.62, -0.78, 0.78, 0.62 );
+  mat2 rCan0 = mat2( 0.90, -0.44, 0.44, 0.90 );
   float fCan2 = ( 1.0 - smoothstep( 28000.0, 48000.0, terrDist ) )
               * ( 1.0 - smoothstep( 7.0, 26.0, pxM ) );
   float fCan1 = ( 1.0 - smoothstep( 14000.0, 28000.0, terrDist ) )
-              * ( 1.0 - smoothstep( 2.6, 9.5, pxM ) );
+              * ( 1.0 - smoothstep( 3.0, 10.0, pxM ) );
+  // The fine 5.2 m crown octave only resolves within ~1-2 px and ~4.5 km, so it
+  // dies out well before the 11.5 m octave does: no shimmer at range.
+  float fCan0 = ( 1.0 - smoothstep( 4500.0, 9000.0, terrDist ) )
+              * ( 1.0 - smoothstep( 0.9, 2.6, pxM ) );
   // Organic domain warp built ONLY from the multi-scale fields already
   // evaluated above - zero extra noise fetches. The d* values and the n*.y
   // derivatives are both centred on 0 (n*.y is d(value)/d(p), not a value), so
-  // pairing them keeps the warp free of DC bias: it displaces the cell lattice
-  // without shifting the forest as a whole. 140 m + 28 m ragged up the 30 m
-  // stands, 28 m + 6 m the 13 m individual crowns, so cell boundaries stop
-  // reading as straight geometric seams.
+  // pairing them keeps the warp free of DC bias: it displaces the crown lattice
+  // without shifting the forest as a whole. Warp is in metres, so every octave
+  // is ragged by a fraction of its own crown size.
   vec2 canWarp2 = vec2( d140, n140.y * 0.45 ) * 18.0
                 + vec2( d28,  n28.y  * 0.45 ) * 8.0;
   vec2 canWarp1 = vec2( d28,  n28.y  * 0.45 ) * 7.5
                 + vec2( d6,   n6.y   * 0.45 ) * 3.0;
-  vec4 can2 = thCrown( ( rCan2 * ( terrP + canWarp2 ) ) * ( 1.0 / 30.0 ), 173.0 );
+  vec2 canWarp0 = vec2( d6,   n6.y   * 0.45 ) * 2.4
+                + vec2( d2,   n2.y   * 0.45 ) * 1.4;
+  vec4 can2 = thCanopy( ( rCan2 * ( terrP + canWarp2 ) ) * ( 1.0 / 30.0 ), 173.0 );
   // One-step canopy height parallax: crown tops sample slightly ahead of the
   // trunk line, so an oblique camera sees treetop thickness on forested ridges
   // instead of a flat painted dome.
   vec2 furShift = fViewDir.xz * ( ( can2.x - 0.35 ) * 6.5 / max( fViewDir.y, 0.28 ) );
-  vec4 can1 = thCrown( ( rCan1 * ( terrP + canWarp1 + furShift ) ) * ( 1.0 / 13.0 ), 197.0 );
-  // Billowy convex crown domes: stands carry the broad silhouette, individual
-  // crowns give the bumpy texture.
-  float crownH = clamp( can1.x * 0.65 + can2.x * 0.35, 0.0, 1.0 );
+  vec4 can1 = thCanopy( ( rCan1 * ( terrP + canWarp1 + furShift ) ) * ( 1.0 / 11.5 ), 197.0 );
+  vec4 can0 = vec4( 0.0, 0.0, 0.0, 0.5 );
+  if ( fCan0 > 0.002 ) {
+    can0 = thCanopy( ( rCan0 * ( terrP + canWarp0 + furShift ) ) * ( 1.0 / 5.2 ), 229.0 );
+  }
+  // Crown height: the coarse crowns carry the silhouette, the fine octave adds
+  // the individual treetop bumps close in. Both are soft-merged fields already.
+  float crownC = clamp( can1.x * 0.65 + can2.x * 0.35, 0.0, 1.0 );
+  float crownF = clamp( can0.x * 0.55 + can1.x * 0.30 + can2.x * 0.15, 0.0, 1.0 );
+  float crownH = mix( crownC, crownF, fCan0 );
   // Leafy edge breakup: fine 6 m relief and the 28 m octave (band-limited by
   // its own LOD fade so it cannot shimmer at range) shear the silhouette into
   // irregular treetop edges instead of clean round domes.
@@ -63,23 +77,24 @@ export const ALBEDO_FOREST = /* glsl */`  // 3d) Forest canopy mask. Hoisted OUT
   // Grove patchiness: thick tight conifer stands on one ridge, naturally
   // broken and thinned canopy on the next flank, instead of an even carpet.
   float grovePatch = smoothstep( 0.18, 0.78, n140.x * 0.6 + n28.x * 0.4 );
-  float furW = forestMask * furDistW * max( fCan1, fCan2 ) * mix( 0.45, 1.0, grovePatch );
+  float furW = forestMask * furDistW * max( max( fCan0, fCan1 ), fCan2 )
+             * mix( 0.45, 1.0, grovePatch );
   // Canopy crevice self-shadowing: dark troughs between crowns, crisp sunlit
   // crown tips.
-  float furShade = mix( 0.52, 1.28, smoothstep( 0.08, 0.86, crownH ) );
-  // Per-tree multi-species tint across four real Slovenian alpine/karst tones:
+  float furShade = mix( 0.46, 1.26, smoothstep( 0.16, 0.82, crownH ) );
+  // Per-crown species tint across four real Slovenian alpine/karst tones:
   // dark blue spruce -> deep pine -> sunlit olive beech -> warm ochre oak scrub.
-  // can1.w is this individual crown's species seed, can2.w its surrounding
-  // stand's; per-tree dominates close in and hands over to the stand seed as
-  // the 13 m crowns fade, so the tint never aliases into sub-pixel confetti.
-  float spTree = mix( can2.w, can1.w, clamp( fCan1 * 1.3, 0.0, 1.0 ) );
+  // crownSp is the winning crown's species (fine crown up close, coarse crown
+  // further out); can2.w is the surrounding stand's, which takes over far away.
+  float crownSp = mix( can1.w, can0.w, fCan0 );
+  float spTree = mix( can2.w, crownSp, clamp( fCan1 * 1.3, 0.0, 1.0 ) );
   vec3 furTint = mix( vec3( 0.74, 0.87, 0.80 ), vec3( 0.90, 0.99, 0.87 ),
                       smoothstep( 0.12, 0.36, spTree ) );
   furTint = mix( furTint, vec3( 1.10, 1.08, 0.84 ), smoothstep( 0.40, 0.62, spTree ) );
   furTint = mix( furTint, vec3( 1.14, 0.95, 0.76 ), smoothstep( 0.70, 0.94, spTree ) );
-  // Per-tree brightness jitter so neighbouring crowns of the same species
+  // Per-crown brightness jitter so neighbouring crowns of the same species
   // still read as separate trees rather than one flat colour field.
-  float spLum = 0.90 + 0.20 * fract( can1.w * 7.31 + can2.w * 3.17 );
+  float spLum = 0.90 + 0.20 * fract( crownSp * 7.31 + can2.w * 3.17 );
   furTint *= mix( 1.0, spLum, mix( 0.4, 1.0, fCan1 ) );
   terrAlb *= mix( vec3( 1.0 ), furTint * furShade, furW );
 
@@ -99,7 +114,7 @@ export const ALBEDO_FOREST = /* glsl */`  // 3d) Forest canopy mask. Hoisted OUT
   vec3 leaf1 = vec3( 0.5, 0.0, 0.0 );
   if ( forestMask > 0.01 && ( fLeaf2 > 0.005 || fLeaf1 > 0.005 ) ) {
     // Shear the leaf lattice by the same irregular crown domain warp (plus the
-    // thCrown gradient) the fur uses, so tufts cling to the 3D treetop
+    // canopy gradient) the fur uses, so tufts cling to the 3D treetop
     // geometry instead of sliding over it as a flat painted layer.
     vec2 leafP = terrP + furShift + can1.yz * 1.35;
     if ( fLeaf2 > 0.005 ) {

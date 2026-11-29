@@ -144,69 +144,61 @@ vec2 thHash2( vec2 p, float seed ) {
   return fract( sin( q ) * 43758.5453 );
 }
 
-// Tightly packed convex tree-crown domes: returns
-//   (height 0..1, dH/dx, dH/dy, speciesId 0..1)
-// where each jittered cell is a round treetop mound with a sharp dark shadow
-// crevice along the Voronoi boundary. Cells are Laguerre-weighted (each tree
-// gets its own crown radius) so broad spreading beech can crowd right up
-// against a tiny narrow spruce, and a per-cell species value opens natural
-// canopy clearings in ~14% of cells so the forest gathers into groves instead
-// of reading as one even carpet. Derivative-free (no fwidth), so it may be
-// evaluated under any control flow and its gradient stays per-pixel crisp at
-// every sun elevation.
-vec4 thCrown( vec2 p, float seed ) {
+// Irregular tree-canopy height field: returns (height 0..1, dH/dx, dH/dy,
+// winning-crown species 0..1) with the gradient in cell units.
+// Every jittered cell holds one crown: an anisotropic ellipse with its own
+// radius (0.40..0.78 cell), stretch and height, shaped as a squared cap
+// (1 - q)^2 so the crown rim is C1 and the crown fades into the gap without a
+// cusp. ~20% of cells are dropped out to open natural clearings. Crowns are
+// merged with a log-sum-exp soft maximum over the 3x3 neighbourhood plus an
+// explicit ground term, so overlapping crowns blend into shoulders and valleys
+// instead of hard Voronoi seams. The gradient is the softmax-weighted sum of the
+// crown slopes (radius-normalised, see below), so the bump and the albedo shade
+// from the same field. Derivative-free (no fwidth), so it can sit under any
+// control flow.
+vec4 thCanopy( vec2 p, float seed ) {
   vec2 n = floor( p );
   vec2 f = fract( p );
-  float minW2 = 8.0;      // winning cell's weighted (Laguerre) squared distance
-  float secW2 = 8.0;      // runner-up in the same weighted metric
-  vec2 bestVec = vec2( 0.0 );
-  float bestH = 0.8;
-  float bestGap = 1.0;
+  const float K = 14.0;                // soft-max sharpness (gaps stay near 0.25)
+  float wSum = 1.0;                    // ground term: exp( K * 0 )
+  vec2 gSum = vec2( 0.0 );
+  float bestH = 0.0;
   float bestSpecies = 0.5;
-  float bestRadW = 1.0;
   for ( int j = -1; j <= 1; j++ ) {
     for ( int i = -1; i <= 1; i++ ) {
       vec2 g = vec2( float( i ), float( j ) );
       vec2 rnd = thHash2( n + g, seed );
-      // Wide jitter keeps tree centres from ever lining up in rows.
+      float ha = fract( rnd.x * 11.31 + rnd.y * 5.73 );   // crown radius
+      float hb = fract( rnd.x * 7.13 + rnd.y * 3.71 );    // stretch / height
+      float hc = fract( rnd.x * 19.7 + rnd.y * 7.3 );     // dropout / species
+      float alive = step( 0.20, hc );
       vec2 o = 0.05 + 0.90 * rnd;
-      vec2 r = g + o - f;
-      float d2 = dot( r, r );
-      // Per-tree crown radius: big broad crowns win more space, narrow spruce
-      // lose it, so the partition thins and thickens organically.
-      float radW = 0.62 + 0.95 * fract( rnd.x * 11.31 + rnd.y * 5.73 );
-      float wd2 = d2 / ( radW * radW );
-      if ( wd2 < minW2 ) {
-        secW2 = minW2;
-        minW2 = wd2;
-        bestVec = r;
-        bestRadW = radW;
-        bestH = 0.75 + 0.45 * fract( rnd.x * 7.13 + rnd.y * 3.71 );
-        // Low species values are clearings / open meadow gaps, everything else
-        // is a full-height crown: organic groves, not a uniform canopy skin.
-        float species = fract( rnd.x * 19.7 + rnd.y * 7.3 );
-        bestSpecies = species;
-        bestGap = mix( 0.28, 1.0, smoothstep( 0.06, 0.22, species ) );
-      } else if ( wd2 < secW2 ) {
-        secW2 = wd2;
+      vec2 r = g + o - f;                                  // crown centre minus p
+      float rad = 0.34 + 0.30 * ha;
+      float sx = 0.82 + 0.36 * hb;
+      vec2 sc = vec2( sx, 1.0 / sx );
+      vec2 e = r * sc;
+      float q = dot( e, e ) / ( rad * rad );
+      float cap = max( 1.0 - q, 0.0 );
+      float hgt = 0.62 + 0.38 * fract( hb * 5.9 + ha * 2.3 );
+      float hi = alive * hgt * cap * cap;
+      // Slope toward the crown top, normalised by the crown radius (1/rad rather
+      // than the exact 1/rad^2) so small crowns do not go near-vertical; this is
+      // the relative slope the shading wants, and it keeps the fine and coarse
+      // octaves at comparable magnitude under the same saturation.
+      vec2 gi = alive * 4.0 * hgt * cap * ( sc * sc * r ) / rad;
+      float wgt = exp( K * hi );
+      wSum += wgt;
+      gSum += wgt * gi;
+      if ( hi > bestH ) {
+        bestH = hi;
+        bestSpecies = ( hc - 0.2 ) / 0.8;
       }
     }
   }
-  // Convex dome profile (1 at crown peak, dipping sharply into inter-tree
-  // crevice). Weighted space keeps the crevice falloff isotropic even between
-  // a 2.5x wider crown and its narrow neighbour.
-  float edgeGap = smoothstep( 0.0, 0.30, sqrt( secW2 ) - sqrt( minW2 ) );
-  // The clearing dip eases back to full crown height at the cell rim, so an
-  // opening gets a natural bowl-shaped shoulder instead of a cliff where the
-  // neighbouring crown begins.
-  float gapW = mix( 1.0, bestGap, smoothstep( 0.05, 0.75, edgeGap ) );
-  float dome = clamp( ( 1.0 - minW2 * 1.20 ) * bestH * gapW, 0.0, 1.0 );
-  float h = clamp( dome * ( 0.45 + 0.55 * edgeGap ), 0.0, 1.0 );
-  // Analytical outward radial slope of the crown dome (points from center to
-  // edge). Divided by the crown weight squared because the dome is profiled in
-  // weighted space: narrow spruce rims stay crisp, broad flat crowns stay soft.
-  vec2 grad = bestVec * ( 2.6 * bestH * gapW ) / ( bestRadW * bestRadW );
-  return vec4( h, grad.x, grad.y, bestSpecies );
+  float H = log( wSum ) / K;
+  vec2 grad = gSum / wSum;
+  return vec4( H, grad.x, grad.y, clamp( bestSpecies, 0.0, 1.0 ) );
 }
 
 // One rotated, drifting 2D wave layer: the exact construction the retired
