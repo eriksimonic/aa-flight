@@ -672,7 +672,8 @@ export class AppLoopMethods {
         cam.getWorldDirection(_camFwd);
         const sunFacing = _camFwd.dot(sun);
         const sunElev = sun.y;
-        const overcast = this.weather?.state?.overcast ?? 0;
+        // Above the cloud deck the sun is unobstructed again.
+        const overcast = (this.weather?.state?.overcast ?? 0) * (1 - (this.sky?.aboveDeck ?? 0));
 
         // Only a sun that is actually in front of the camera, above the
         // horizon and not buried in overcast (or Free Cam / menu) flares. The

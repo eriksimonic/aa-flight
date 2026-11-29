@@ -301,7 +301,12 @@ export class SkySystem {
       .lerp(HORIZON_DAY, smoothstep(0.02, 0.32, _sun.y));
 
     // overcast pushes colours toward grey; desert theater adds warm dust-haze tint
-    const overcast = weather.state.overcast;
+    // Above the cloud deck (top published by CloudSystem) the sky is clear:
+    // the grey dome, dimmed sun and thick haze belong under the deck only.
+    const above = Number.isFinite(this.cloudTop)
+      ? smoothstep(this.cloudTop - 50, this.cloudTop + 450, camPos.y) : 0;
+    this.aboveDeck = above;
+    const overcast = weather.state.overcast * (1 - above);
     _zen.lerp(OVERCAST_GREY, overcast * 0.7);
     _hor.lerp(OVERCAST_GREY, overcast * 0.55);
 
@@ -395,7 +400,8 @@ export class SkySystem {
     }
     if (this.scene.fog) {
       this.scene.fog.color.copy(_fogCol);
-      this.scene.fog.density = weather.state.fog * (1 + overcast * 0.6) * (th.hazeBoost || 1.0);
+      this.scene.fog.density = weather.state.fog * (1 + overcast * 0.6) * (th.hazeBoost || 1.0)
+        * (1 - 0.45 * above * Math.min(1, weather.state.overcast * 1.5));
     }
 
     this.dome.position.copy(camPos);

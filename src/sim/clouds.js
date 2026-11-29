@@ -157,9 +157,12 @@ export class CloudSystem {
     const L = this.layer;
     L.bottom = st.cloudBase ?? 1800;
     const thickCu = 700 + 2300 * smoothstep(0.1, 0.55, C);
-    L.thick = thickCu + (1300 - thickCu) * ov;
+    // Overcast = a stratocumulus deck a few hundred metres thick with a level
+    // top: climb ~700 m through it and you are in blue sky.
+    const deck = smoothstep(0.25, 0.65, ov);
+    L.thick = thickCu + (700 - thickCu) * deck;
     L.thick += (8000 - L.thick) * storm;
-    L.cumulus = clamp(1 - ov * 0.85 + storm, 0, 1);
+    L.cumulus = clamp(1 - deck * 0.9 + storm, 0, 1);
     L.storm = storm;
     L.thresh = coverageThreshold(this.map.cdf, clamp(C * 1.2, 0, 0.995));
     L.soft = 0.12 + ov * 0.22;
@@ -238,6 +241,8 @@ export class CloudSystem {
     u.uFlash.value = clamp(weather.flash || 0, 0, 1.5);
 
     this._updateLighting(sky, L);
+    // The sky dims to overcast grey only while the camera is under the deck.
+    if (sky) sky.cloudTop = st.coverage > 0.015 ? L.bottom + L.thick : null;
 
     const live = !!(this.pass && this.pass.live);
     this._routeOverlay(live);
