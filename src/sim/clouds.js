@@ -14,6 +14,7 @@ import { generateCloudNoise } from './clouds/noise3d.js';
 import { VolumetricCloudPass } from './clouds/volumetric_pass.js';
 import { makeRain, makeWindStreaks } from './clouds/precip.js';
 import { blendClimatology, climatologyFor } from './clouds/climatology.js';
+import { Orography, ORO_N } from './clouds/orography.js';
 
 const WEATHER_PERIOD = 36000; // metres per weather-map tile
 const SHAPE_PERIOD = 2600;
@@ -27,6 +28,9 @@ const QUALITY_MARCH = {
 };
 
 const _tmp = new THREE.Vector3();
+const _wind = { x: 0, y: 0, z: 0 };
+const _oro = [0, 0];
+const fract = (x) => x - Math.floor(x);
 const _groundAlbedo = new THREE.Color(0.10, 0.10, 0.09);
 
 export class CloudSystem {
@@ -46,6 +50,15 @@ export class CloudSystem {
     this.sunTransmittance = 1;
     this.stats = { puffs: 0, clusters: 0 };
     this.layer = { bottom: 2000, thick: 1200, thresh: 1, soft: 0.15, boost: 1, cumulus: 1, storm: 0 };
+    // Life: lifecycle clock, convective rise, wind at the cloud base / top.
+    this._life = 0;
+    this._rise = 0;
+    this._riseDetail = 0;
+    this._shearX = 0;
+    this._shearZ = 0;
+    this._windLo = null;
+    this._windHi = null;
+    this.oro = new Orography();
 
     this.uniforms = {
       uShape: { value: null },
@@ -85,6 +98,20 @@ export class CloudSystem {
       uSunDirW: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color(1, 1, 1) },
       uSkyZenith: { value: new THREE.Color(0.2, 0.4, 0.7) },
+      uLife: { value: 0 },
+      uLifeAmp: { value: 1 },
+      uRise: { value: 0 },
+      uRiseDetail: { value: 0 },
+      uLean: { value: new THREE.Vector2() },
+      uShear: { value: new THREE.Vector2() },
+      uOro: { value: this.oro.tex },
+      uOroOrigin: { value: new THREE.Vector2() },
+      uOroSize: { value: this.oro.size },
+      uOroN: { value: ORO_N },
+      uOroOn: { value: 0 },
+      uOroConv: { value: 0 },
+      uOroConvMean: { value: 0 },
+      uOroLift: { value: 0 },
     };
 
     // Near-camera overlay (rain + wind streaks), drawn after the cloud
@@ -137,6 +164,11 @@ export class CloudSystem {
     }
   }
 
+  /** Terrain height sampler (x, z) -> metres, for orographic forcing. */
+  setTerrain(heightFn) {
+    this.oro.setHeightFn(heightFn);
+  }
+
   setPreset(preset) {
     this.preset = preset;
     if (!this.pass) return;
@@ -179,12 +211,19 @@ export class CloudSystem {
     L.scudBottom = Math.max(300, c.base - 550);
     // Coverage -> weather-map threshold. The 3D noise erodes part of every
     // coverage cell, so slightly more map area than the target sky fraction.
-    L.thresh = coverageThreshold(this.map.cdf, clamp(c.coverage * 1.2, 0, 0.995));
+    // Clouds spend part of their life small or gone, so a cumulus field needs
+    // more potential area than its mean sky fraction.
+    const lifeComp = 1 + 0.45 * clamp(c.lifeAmp, 0, 1) * L.cumulus;
+    L.thresh = coverageThreshold(this.map.cdf, clamp(c.coverage * 1.2 * lifeComp, 0, 0.995));
     L.soft = 0.12 + deck * 0.22;
     L.boost = 0.85 + deck * 0.35 + L.storm * 0.35;
     L.period = c.spacing * 14;
     L.shapePeriod = c.shapePeriod;
     L.sigma = c.sigma;
+    L.life = Math.max(120, c.life);
+    L.lifeAmp = clamp(c.lifeAmp, 0, 1);
+    L.rise = c.rise;
+    L.conv = c.conv;
     return L;
   }
 
@@ -194,13 +233,28 @@ export class CloudSystem {
     const hf = (y - L.bottom) / L.thick;
     if (hf < 0 || hf > 1) return 0;
     const period = L.period || WEATHER_PERIOD;
+    const lean = hf * (1 + (hf - 1) * L.storm);
+    const lx = this.uniforms.uLean.value.x * lean, lz = this.uniforms.uLean.value.y * lean;
+    x -= lx; z -= lz;
     const u = (x - this._driftX) / period;
     const v = (z - this._driftZ) / period;
-    const r = sampleWeather(this.map, u, v, 0)
+    let r = sampleWeather(this.map, u, v, 0)
       + (sampleWeather(this.map, u * 0.23 + 0.37, v * 0.23 + 0.71, 2) - 0.5) * 0.18;
-    const cov = clamp(smoothstep(L.thresh, L.thresh + L.soft, r) * L.boost, 0, 1);
+    const o = this.oro.sample(x, z, _oro);
+    const U = this.uniforms;
+    r += o[0] * U.uOroConv.value + o[1] * U.uOroLift.value;
+    const ph = fract(this._life + sampleWeather(this.map, u, v, 3) * 2);
+    const amp = L.lifeAmp ?? 0;
+    let env = smoothstep(0, 0.35, ph) * (1 - smoothstep(0.6, 1, ph));
+    const camP = this._camPos;
+    if (camP) {
+      const far = smoothstep(4000, 15000, Math.hypot(x - camP.x, z - camP.z));
+      env += (smoothstep(0.3, 0.65, env) - env) * far;
+    }
+    env = 1 + (env - 1) * amp;
+    const cov = clamp(smoothstep(L.thresh, L.thresh + L.soft, r) * L.boost * env, 0, 1);
     if (cov <= 0) return 0;
-    const g = sampleWeather(this.map, u, v, 1);
+    const g = sampleWeather(this.map, u, v, 1) * (1 + (0.35 + 0.65 * smoothstep(0, 0.55, ph) - 1) * amp);
     let tower = 0.82 + (0.32 + 0.68 * g - 0.82) * L.cumulus;
     tower += (0.75 + 0.25 * g - tower) * L.storm;
     const h = hf / tower;
@@ -241,11 +295,11 @@ export class CloudSystem {
   update(dt, camera, weather, sky) {
     this._time += dt;
     const st = weather.state;
-    // Clouds ride the wind at their own altitude (veered, stronger aloft).
-    this._driftX += st.windX * dt * 1.25;
-    this._driftZ += st.windZ * dt * 1.25;
-
+    if (camera?.position) (this._camPos || (this._camPos = new THREE.Vector3())).copy(camera.position);
     const L = this._layerFromWeather(st, weather, dt);
+    this._updateMotion(dt, camera, weather, L);
+    this._updateOrography(camera, sky, L);
+
     const u = this.uniforms;
     u.uBottom.value = L.bottom;
     u.uThick.value = L.thick;
@@ -262,6 +316,7 @@ export class CloudSystem {
     u.uWeatherScale.value = 1 / L.period;
     u.uShapeScale.value = 1 / L.shapePeriod;
     u.uWind.value.set(-this._driftX, -this._driftZ);
+    u.uLifeAmp.value = L.lifeAmp;
     u.uFlash.value = clamp(weather.flash || 0, 0, 1.5);
 
     this._updateLighting(sky, L);
@@ -301,6 +356,78 @@ export class CloudSystem {
     );
     ws.points.visible = ws.mat.uniforms.uIntensity.value > 0.06;
     this.stats = { puffs: 0, clusters: 0, layer: { ...L } };
+  }
+
+  /**
+   * Cloud motion from the real wind profile: the field drifts with the
+   * steering wind in the lower third of the layer, the top slides with the
+   * stronger, veered wind aloft (shear), the column leans downwind, turrets
+   * churn upward and each cloud runs through its lifecycle.
+   */
+  _updateMotion(dt, camera, weather, L) {
+    const st = weather.state;
+    const cx = camera?.position?.x ?? 0, cz = camera?.position?.z ?? 0;
+    const loAlt = L.bottom + L.thick * 0.3;
+    // Storm tops shear at anvil level, but the cell itself is steered lower.
+    const hiAlt = Math.min(L.bottom + L.thick, 9000);
+    let lo, hi;
+    if (typeof weather.windAt === 'function') {
+      weather.windAt(cx, cz, Math.min(loAlt, 4500), _wind);
+      lo = { x: _wind.x, z: _wind.z };
+      weather.windAt(cx, cz, hiAlt, _wind);
+      hi = { x: _wind.x, z: _wind.z };
+    } else {
+      lo = { x: st.windX * 1.25, z: st.windZ * 1.25 };
+      hi = { x: st.windX * 1.6, z: st.windZ * 1.6 };
+    }
+    // Clouds respond to the mean wind, not every gust (~20 s smoothing).
+    const k = this._windLo ? 1 - Math.exp(-dt / 20) : 1;
+    this._windLo = this._windLo || { x: lo.x, z: lo.z };
+    this._windHi = this._windHi || { x: hi.x, z: hi.z };
+    this._windLo.x += (lo.x - this._windLo.x) * k;
+    this._windLo.z += (lo.z - this._windLo.z) * k;
+    this._windHi.x += (hi.x - this._windHi.x) * k;
+    this._windHi.z += (hi.z - this._windHi.z) * k;
+    const wl = this._windLo, wh = this._windHi;
+    this._driftX += wl.x * dt;
+    this._driftZ += wl.z * dt;
+    // Shear: the top's extra drift, kept as an offset of the noise (the
+    // envelope stays put, the turrets slide across it).
+    this._shearX -= (wh.x - wl.x) * dt;
+    this._shearZ -= (wh.z - wl.z) * dt;
+
+    const u = this.uniforms;
+    const spd = Math.hypot(wl.x, wl.z);
+    const ux = spd > 0.1 ? wl.x / spd : 0, uz = spd > 0.1 ? wl.z / spd : 0;
+    // Lean of the top: a small cumulus tilts a few hundred metres, a Cb's
+    // upper part is blown out kilometres downwind.
+    const leanM = clamp(spd / 10, 0, 1.5) * (350 * (1 - L.storm) + 2500 * L.storm);
+    u.uLean.value.set(ux * leanM, uz * leanM);
+    u.uShear.value.set(this._shearX, this._shearZ);
+
+    this._life = fract(this._life + dt / L.life);
+    this._rise += dt * L.rise;
+    this._riseDetail += dt * L.rise * 2.2;
+    u.uLife.value = this._life;
+    u.uRise.value = this._rise;
+    u.uRiseDetail.value = this._riseDetail;
+  }
+
+  _updateOrography(camera, sky, L) {
+    const u = this.uniforms;
+    const o = this.oro;
+    if (camera?.position) o.update(camera.position.x, camera.position.z, this._windLo.x, this._windLo.z);
+    u.uOroOn.value = o.ready ? 1 : 0;
+    u.uOroOrigin.value.set(o.origin.x, o.origin.z);
+    u.uOroSize.value = o.size;
+    // Thermals need sun on the slopes: weak in the morning, strongest in the
+    // early afternoon, none at night or under a solid deck.
+    const sunY = sky?.sunDir ? sky.sunDir.y : 0.5;
+    const heat = smoothstep(0.08, 0.55, sunY);
+    u.uOroConv.value = 0.22 * L.conv * heat;
+    u.uOroConvMean.value = o.convMean;
+    // Forced lift works day and night, on cumulus and decks alike.
+    u.uOroLift.value = 0.28;
   }
 
   _updateLighting(sky, L) {

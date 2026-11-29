@@ -1,0 +1,5 @@
+[
+  {"name": "life_few_valley", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 95.8, "pitch": 3, "fov": 66, "hour": 13.0, "weather": "few", "quality": "high"},
+  {"name": "life_few_above_ridge", "x": -14000, "z": 6000, "y": 4500, "heading": 60, "pitch": -22, "fov": 66, "hour": 14.0, "weather": "few", "quality": "high"},
+  {"name": "life_scattered_valley", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 200, "pitch": 4, "fov": 66, "hour": 14.0, "weather": "scattered", "quality": "high"}
+]

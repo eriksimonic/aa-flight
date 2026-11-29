@@ -49,6 +49,16 @@ const COMMON = /* glsl */`
   uniform float uMaxDist;
   uniform vec3 uLightDir;
   uniform vec3 uLightE;
+  // Life: uLife = elapsed lifecycles (fract), uLifeAmp = how strongly
+  // coverage follows the cycle. uRise / uRiseDetail = metres the turret noise
+  // has risen (convective churn). uLean = downwind lean of the column top,
+  // uShear = accumulated drift of the top relative to the base (wind shear).
+  uniform float uLife, uLifeAmp, uRise, uRiseDetail;
+  uniform vec2 uLean, uShear;
+  // Ground-fixed orographic forcing (clouds/orography.js).
+  uniform sampler2D uOro;
+  uniform vec2 uOroOrigin;
+  uniform float uOroSize, uOroN, uOroOn, uOroConv, uOroConvMean, uOroLift;
 
   const float RE = 6360000.0;
   const float PI = 3.14159265;
@@ -75,17 +85,52 @@ const COMMON = /* glsl */`
     return vec2(-b - d, -b + d);
   }
 
-  // Weather at world xz: (coverage 0..1, tower 0..1, ragged 0..1).
-  vec3 weather(vec2 xz) {
+  // (convective trigger minus its window mean, forced lift -1..1) at world
+  // xz; fades to
+  // nothing over the outer 8 cells of the window (same as the CPU twin).
+  vec2 oro(vec2 xz) {
+    if (uOroOn < 0.5) return vec2(0.0);
+    vec2 g = (xz - uOroOrigin) / uOroSize;
+    vec2 f = g * uOroN - 0.5;
+    float e = min(min(f.x, f.y), min(uOroN - 1.0 - f.x, uOroN - 1.0 - f.y));
+    if (e <= 0.0) return vec2(0.0);
+    vec3 o = texture(uOro, g).rgb;
+    return vec2(o.r - uOroConvMean, o.g * 2.0 - 1.0) * clamp(e / 8.0, 0.0, 1.0);
+  }
+
+  // Distance LOD: 0 near, 1 beyond ~15 km. Features smaller than a march
+  // step there would just sparkle on and off between frames.
+  float farLod(vec2 xz) {
+    return smoothstep(4000.0, 15000.0, length(xz - uCamPos.xz));
+  }
+
+  // Weather at world xz: (coverage 0..1.6, tower 0..1, ragged 0..1, decay 0..1).
+  vec4 weather(vec2 xz) {
     vec2 uv = (xz + uWind) * uWeatherScale;
     vec4 w = texture(uWeather, uv);
     float big = texture(uWeather, uv * 0.23 + vec2(0.37, 0.71)).b;
     float r = w.r + (big - 0.5) * 0.18;
+    // The drifting field meets the fixed terrain: sunlit high ground triggers
+    // cumulus, windward slopes lift (more cloud), lee slopes sink (less).
+    vec2 o = oro(xz);
+    r += o.x * uOroConv + o.y * uOroLift;
+    // Lifecycle: every cloud is born small, grows taller, matures, then
+    // evaporates into wisps; its phase comes from the map so neighbours are
+    // at different stages and total cover stays steady.
+    float ph = fract(uLife + w.a * 2.0);
+    float grow = smoothstep(0.0, 0.35, ph);
+    float decay = smoothstep(0.6, 1.0, ph);
+    float env = grow * (1.0 - decay);
+    // Far away, newborn and dying puffs (too small to march stably) fade out
+    // instead of fragmenting; mature clouds are unchanged.
+    env = mix(env, smoothstep(0.3, 0.65, env), farLod(xz));
+    env = mix(1.0, env, uLifeAmp);
+    float towerGrow = mix(1.0, mix(0.35, 1.0, smoothstep(0.0, 0.55, ph)), uLifeAmp);
     // Coverage may exceed 1 for heavy decks: a "dimensional" value above 1
     // lets the density remap fill the noise troughs, so a storm or overcast
     // base is solid instead of punched full of holes.
-    float cov = smoothstep(uCovThresh, uCovThresh + uCovSoft, r) * uCovBoost;
-    return vec3(clamp(cov, 0.0, 1.6), w.g, w.b);
+    float cov = smoothstep(uCovThresh, uCovThresh + uCovSoft, r) * uCovBoost * env;
+    return vec4(clamp(cov, 0.0, 1.6), w.g * towerGrow, w.b, decay * uLifeAmp);
   }
 
   // Vertical "how much cloud may exist here" for a column of local height h.
@@ -112,7 +157,8 @@ const COMMON = /* glsl */`
     float prof = smoothstep(0.0, 0.35, hs) * (1.0 - smoothstep(0.45, 1.0, hs));
     float dim = cov * prof;
     if (dim <= 0.0) return 0.0;
-    vec4 s = texture(uShape, vec3(xz.x, alt * 1.6, xz.y) * uShapeScale * 3.4);
+    // Fragments churn and tear apart quickly.
+    vec4 s = texture(uShape, vec3(xz.x, (alt - uRiseDetail) * 1.6, xz.y) * uShapeScale * 3.4);
     float n = remap(s.r, (s.g * 0.625 + s.b * 0.25 + s.a * 0.125) - 1.0, 1.0, 0.0, 1.0);
     float dens = clamp(remap(n, 1.0 - dim, 1.0, 0.0, 1.0), 0.0, 1.0);
     if (dens <= 0.0 || cheap) return dens;
@@ -132,7 +178,10 @@ const COMMON = /* glsl */`
     }
     float hf = (alt - uBottom) / uThick;
     if (hf < 0.0 || hf > 1.0) return 0.0;
-    vec3 w = weather(p.xz);
+    // The column leans downwind with height (a Cb top shears out much
+    // further than a small cumulus).
+    vec2 q = p.xz - uLean * (hf * mix(1.0, hf, uStorm));
+    vec4 w = weather(q);
     if (w.x <= 0.002) return 0.0;
 
     float covIn = min(w.x, 1.0);
@@ -148,9 +197,11 @@ const COMMON = /* glsl */`
     dim = mix(dim, sqrt(covIn) * 0.9, anvil);
     if (dim <= 0.0) return 0.0;
 
-    // Base shape: Perlin-Worley eroded by low-frequency Worley. Clouds lean
-    // downwind with height.
-    vec3 sp = vec3(p.x + uWind.x + hf * 500.0, alt, p.z + uWind.y) * uShapeScale;
+    // Base shape: Perlin-Worley eroded by low-frequency Worley. The noise
+    // rises through the column (turrets bubbling up and being carved off by
+    // the dome profile) and the top slides with the stronger wind aloft.
+    vec2 sh = uShear * hf;
+    vec3 sp = vec3(q.x + uWind.x + sh.x, alt - uRise, q.y + uWind.y + sh.y) * uShapeScale;
     vec4 s = texture(uShape, sp);
     float lowFbm = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
     float n = remap(s.r, lowFbm - 1.0, 1.0, 0.0, 1.0);
@@ -159,12 +210,16 @@ const COMMON = /* glsl */`
     if (cheap) return dens;
 
     // Detail erosion: wispy, torn base; billowy cauliflower near the top.
-    vec3 dp = vec3(p.x + uWind.x * 1.15, alt, p.z + uWind.y * 1.15) * uDetailScale;
+    vec3 dp = vec3(q.x + uWind.x * 1.15 + sh.x, alt - uRiseDetail, q.y + uWind.y * 1.15 + sh.y) * uDetailScale;
     vec3 d = texture(uDetail, dp).rgb;
     float dF = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
     float dMod = mix(dF, 1.0 - dF, clamp(h * 3.0, 0.0, 1.0));
-    dens = remap(dens, dMod * uErode * (0.75 + 0.5 * w.z), 1.0, 0.0, 1.0);
-    return max(dens, 0.0);
+    // A decaying cloud frays a little and mostly thins out (evaporating
+    // cloud goes translucent; heavy erosion would break it into specks).
+    // Distant clouds keep smoother edges for the same reason.
+    float erode = uErode * (0.75 + 0.5 * w.z + 0.3 * w.w) * (1.0 - 0.45 * farLod(p.xz));
+    dens = remap(dens, dMod * erode, 1.0, 0.0, 1.0);
+    return max(dens, 0.0) * (1.0 - 0.6 * w.w);
   }
 `;
 
@@ -214,8 +269,14 @@ export const MARCH_FRAG = /* glsl */`
     return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
   }
 
-  vec4 blendHistory(vec4 cur, vec3 P) {
+  vec4 blendHistory(vec4 cur, vec3 P, float sceneT) {
     if (uHistoryValid < 0.5) return cur;
+    // Near geometry (the jet in chase view, the cockpit) moves WITH the
+    // camera, so reprojecting it as static world pulls last frame's
+    // background clouds across the airframe. No history there; the short
+    // segment in front of it is marched finely instead.
+    float nearW = smoothstep(150.0, 600.0, sceneT);
+    if (nearW <= 0.0) return cur;
     vec4 pc = uPrevViewProj * vec4(P, 1.0);
     if (pc.w <= 0.0) return cur;
     vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
@@ -223,7 +284,7 @@ export const MARCH_FRAG = /* glsl */`
     vec4 hist = texture(tHistory, puv);
     // Reject history that disagrees wildly (disocclusion at terrain edges).
     float diff = abs(hist.a - cur.a);
-    float k = mix(0.9, 0.55, smoothstep(0.35, 0.8, diff));
+    float k = mix(0.9, 0.55, smoothstep(0.35, 0.8, diff)) * nearW;
     return mix(cur, hist, k);
   }
 
@@ -270,7 +331,7 @@ export const MARCH_FRAG = /* glsl */`
     if (uDebug > 0.5) {
       vec3 pd = ro + rd * t0;
       vec3 sp = vec3(pd.x, uBottom + uThick * 0.3, pd.z) * uShapeScale;
-      vec3 dbg = uDebug < 1.5 ? weather(pd.xz)
+      vec3 dbg = uDebug < 1.5 ? weather(pd.xz).xyz
         : uDebug < 2.5 ? texture(uShape, sp).rgb
         : texture(uDetail, sp * 3.0).rgb;
       outColor = vec4(dbg * 3.0, 0.0);
@@ -278,7 +339,10 @@ export const MARCH_FRAG = /* glsl */`
     }
 
     float seg = t1 - t0;
-    float baseStep = clamp(seg / float(STEPS) * 1.6, 10.0, 600.0);
+    // Short segments (cloud between the camera and a nearby jet) get fine
+    // steps, so the airframe fades smoothly into the cloud without noise.
+    float minStep = clamp(seg / 12.0, 1.0, 10.0);
+    float baseStep = clamp(seg / float(STEPS) * 1.6, minStep, 600.0);
     float jitter = fract(ign(gl_FragCoord.xy) + uFrame * 0.61803399);
 
     float cosT = dot(rd, uLightDir);
@@ -288,13 +352,13 @@ export const MARCH_FRAG = /* glsl */`
     float T = 1.0;
     vec3 L = vec3(0.0);
     float wSum = 0.0, tSum = 0.0;
-    float dt = max(10.0, min(baseStep, 12.0 + t0 * 0.012));
+    float dt = max(minStep, min(baseStep, 12.0 + t0 * 0.012));
     float t = t0 + dt * jitter;
     float empty = 0.0;
 
     for (int i = 0; i < STEPS; i++) {
       if (t >= t1 || T < 0.01) break;
-      dt = max(10.0, min(baseStep, 12.0 + t * 0.012));
+      dt = max(minStep, min(baseStep, 12.0 + t * 0.012));
       vec3 p = ro + rd * t;
       float hl;
       float dens = density(p, false, hl);
@@ -350,7 +414,7 @@ export const MARCH_FRAG = /* glsl */`
       alpha = 0.0;
     }
     vec4 cur = vec4(L, 1.0 - alpha);
-    outColor = blendHistory(cur, ro + rd * tMean);
+    outColor = blendHistory(cur, ro + rd * tMean, sceneT);
   }
 `;
 

@@ -268,6 +268,7 @@ class App {
       enabled: this.preset.name !== 'low',
     });
     if (this.clouds.pass) this.postfx.setCloudPass(this.clouds.pass);
+    this.clouds.setTerrain((x, z) => this.world.heightAt(x, z));
     this.juice = new FlightJuiceSystem();
     this.weaponCam = new WeaponCamSystem();
     this.photoMode = new PhotoModeController();

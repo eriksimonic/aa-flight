@@ -6,7 +6,9 @@
 //   R = coverage potential (blobby cumulus cells modulated by regional fBm)
 //   G = tower height of the cell (constant-ish per cumulus cell)
 //   B = raggedness / type variation (low-frequency fBm)
-//   A = 255
+//   A = lifecycle phase (smooth, histogram-equalised to uniform 0..1), so
+//       neighbouring clouds are at different stages of growing / decaying
+//       and the sky's total cover stays steady while each cloud lives.
 //
 // Headless-safe: pure typed arrays; the THREE.DataTexture is only a wrapper.
 import * as THREE from 'three';
@@ -70,6 +72,7 @@ function worley(u, v, cells, seed) {
 export function buildWeatherMap(size = WEATHER_MAP_SIZE, seed = 7001) {
   const data = new Uint8Array(size * size * 4);
   const cov = new Float32Array(size * size);
+  const phase = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const u = (x + 0.5) / size, v = (y + 0.5) / size;
@@ -94,8 +97,16 @@ export function buildWeatherMap(size = WEATHER_MAP_SIZE, seed = 7001) {
       data[i] = Math.round(c * 255);
       data[i + 1] = Math.round(tower * 255);
       data[i + 2] = Math.round(ragged * 255);
-      data[i + 3] = 255;
+      // Lifecycle phase: ~5 noise cells per tile (~3 cumulus cells), so one
+      // side of a cloud runs a little ahead of the other.
+      phase[y * size + x] = fbm(u * 5, v * 5, 5, seed + 83, 2);
     }
+  }
+  // Equalise the phase histogram: fBm piles up around 0.5, which would make
+  // most clouds grow and die together (the whole sky pulsing).
+  const order = Array.from(phase.keys()).sort((a, b) => phase[a] - phase[b]);
+  for (let r = 0; r < order.length; r++) {
+    data[order[r] * 4 + 3] = Math.round((r / (order.length - 1)) * 255);
   }
   // Empirical CDF of the coverage channel: lets a requested sky fraction
   // (0.22 = FEW) map to the exact threshold that covers that fraction.
