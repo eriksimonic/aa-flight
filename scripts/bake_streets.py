@@ -14,9 +14,12 @@ over both extracts; ways are deduplicated by id, so an overlap between the
 Slovenia and Nord-Est extracts is kept once.
 
 Area: CORE_BBOX and REGIONAL_BOXES from bake_vipava_osm.py.
-Kept:   highway in primary/secondary/tertiary (+ _link), unclassified,
-        residential, living_street, pedestrian, service (not parking_aisle,
-        driveway or drive-through).
+Kept:   highway in motorway/trunk/primary/secondary/tertiary (+ _link),
+        unclassified, residential, living_street, pedestrian, service (not
+        parking_aisle, driveway or drive-through). Every paved class the road
+        SDF paints is baked here: the SDF paint fades out inside the ribbon
+        range (uStreetMeshRange), so a class missing from this file vanishes
+        near the camera.
 Skipped: tunnels, area=yes, and bridges. The 3D RoadNetwork (src/world/roadnet.js,
         fed by vipava_osm.json) draws bridges, so they are only counted here.
         Ways whose class the RoadNetwork already draws are excluded too (see
@@ -94,15 +97,21 @@ CLASS_CODES = {
     "tertiary": 4, "tertiary_link": 5,
     "unclassified": 6, "residential": 7,
     "living_street": 8, "pedestrian": 9, "service": 10,
+    "motorway": 11, "motorway_link": 12,
+    "trunk": 13, "trunk_link": 14,
 }
 CLASS_NAMES = {v: k for k, v in CLASS_CODES.items()}
 
-# Classes the 3D RoadNetwork already draws (its polylines come from
-# vipava_osm.json). Measured with `--report`: primary is 88% RoadNetwork
-# covered, secondary 1.6%, the link classes 6-21%. A way of a listed class is
-# dropped only when at least ROADNET_DUP_FRACTION of its length is already
-# drawn by the RoadNetwork, so the uncovered remainder still gets a ribbon.
-ROADNET_DUPLICATE_CLASSES = ("primary",)
+# Motorway / trunk ways take the road SDF's carriageway width (8.5 m / 10 m)
+# instead of lanes * 3.0: a two-lane motorway carriageway is 6 m by lanes, but
+# the paint it replaces is 8.5 m, and a width step at the ribbon edge would show.
+ROAD_LADDER_CLASSES = ("motorway", "motorway_link", "trunk", "trunk_link")
+
+# Classes the 3D RoadNetwork already draws. Empty since the World builds the
+# RoadNetwork in bridges-only mode (src/world/world.js): it draws no ground
+# road, so every paved ground way needs its ribbon here. Re-enabling a class
+# here drops those ways whose length is already drawn by the RoadNetwork.
+ROADNET_DUPLICATE_CLASSES = ()
 ROADNET_DUP_FRACTION = 0.8
 
 SKIP_SERVICE = ("parking_aisle", "driveway", "drive-through")
@@ -312,10 +321,12 @@ def parse_lanes(value):
 
 def way_width(tags, hw, ladder):
     w = parse_width_m(tags.get("width"))
-    if w is not None:
+    # A motorway/trunk `width` can be the whole dual carriageway (22 m): only a
+    # single-carriageway value (<= 12 m) is trusted for those classes.
+    if w is not None and (hw not in ROAD_LADDER_CLASSES or w <= 12.0):
         return w, "tag"
     lanes = parse_lanes(tags.get("lanes"))
-    if lanes is not None:
+    if lanes is not None and hw not in ROAD_LADDER_CLASSES:
         return lanes * 3.0, "lanes"
     return float(ladder.get(hw, ladder.get("other", 4.0))), "ladder"
 
@@ -521,7 +532,8 @@ def write_preview(path, tiles, grid, classes_kept):
     draw = ImageDraw.Draw(img)
     colours = {0: (230, 120, 90), 1: (230, 120, 90), 2: (240, 180, 80), 3: (240, 180, 80),
                4: (230, 230, 120), 5: (230, 230, 120), 6: (170, 170, 170),
-               7: (200, 200, 200), 8: (160, 200, 240), 9: (120, 220, 160), 10: (150, 150, 150)}
+               7: (200, 200, 200), 8: (160, 200, 240), 9: (120, 220, 160), 10: (150, 150, 150),
+               11: (255, 90, 90), 12: (255, 90, 90), 13: (255, 140, 60), 14: (255, 140, 60)}
     for key, recs in tiles.items():
         for cls, _flags, _wdm, rec in recs:
             if cls not in classes_kept:

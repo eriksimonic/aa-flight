@@ -1,0 +1,5 @@
+[
+  { "name": "bridge_ng_top", "x": -19453.7, "z": -10062.6, "agl": 1500, "heading": 0, "pitch": -89, "fov": 60, "hour": 13.97, "weather": "clear", "quality": "high" },
+  { "name": "bridge_ng_river", "x": -18716, "z": -9578, "agl": 45, "heading": 34, "pitch": -12, "fov": 60, "hour": 13.97, "weather": "few", "quality": "high" },
+  { "name": "bridge_ng_river_top", "x": -18566, "z": -9798, "agl": 350, "heading": 0, "pitch": -89, "fov": 60, "hour": 13.97, "weather": "clear", "quality": "high" }
+]

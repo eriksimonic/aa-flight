@@ -29,38 +29,53 @@ const UV_METRES = 24;     // one texture repeat per 24 m of road
 // Real-world OSM roads: only ribbons this close to the camera are built.
 const CUSTOM_ROAD_RANGE = 26000;
 
+// Deck texture built from bytes, not a 2D canvas: Chrome may drop the backing
+// store of a GPU-accelerated canvas (context loss under memory pressure, and
+// always in some headless setups), which uploaded an all-zero texture and drew
+// every bridge deck pitch black. A DataTexture has no such failure mode and also
+// works headless.
 function makeRoadTexture() {
-  if (typeof document === 'undefined' || !document || typeof document.createElement !== 'function') {
-    return null;
-  }
   const W = 64, H = 256;
-  const c = document.createElement('canvas');
-  if (!c) return null;
-  c.width = W; c.height = H;
-  const ctx = c.getContext && c.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = '#333633';
-  ctx.fillRect(0, 0, W, H);
+  const data = new Uint8Array(W * H * 4);
+  // Alpha-blend an axis-aligned rect (canvas fillRect semantics, pixel-snapped).
+  const fill = (x, y, w, h, r, g, b, a) => {
+    const x0 = Math.max(0, Math.round(x)), x1 = Math.min(W, Math.max(x0 + 1, Math.round(x + w)));
+    const y0 = Math.max(0, Math.round(y)), y1 = Math.min(H, Math.max(y0 + 1, Math.round(y + h)));
+    for (let yy = y0; yy < y1; yy++) {
+      for (let xx = x0; xx < x1; xx++) {
+        const i = (yy * W + xx) * 4;
+        data[i] = data[i] * (1 - a) + r * a;
+        data[i + 1] = data[i + 1] * (1 - a) + g * a;
+        data[i + 2] = data[i + 2] * (1 - a) + b * a;
+        data[i + 3] = 255;
+      }
+    }
+  };
+  // Same weathered warm grey as the baked ground asphalt (roads.glsl.js
+  // rwAsphalt, ~0.07 linear) and the town street ribbons (0x4c4a48), so a deck
+  // reads as the same road as the ground it leaves.
+  fill(0, 0, W, H, 0x4c, 0x4a, 0x48, 1);
   const rng = (() => { let a = 1234567; return () => { a = (a * 1103515245 + 12345) & 0x7fffffff; return a / 0x7fffffff; }; })();
   for (let i = 0; i < 900; i++) {
-    const v = 40 + Math.floor(rng() * 35);
-    ctx.fillStyle = `rgba(${v},${v},${v},${0.15 + rng() * 0.3})`;
-    ctx.fillRect(rng() * W, rng() * H, 1 + rng() * 4, 1 + rng() * 2);
+    const v = 62 + Math.floor(rng() * 36);
+    const al = 0.12 + rng() * 0.22;
+    fill(rng() * W, rng() * H, 1 + rng() * 4, 1 + rng() * 2, v, v, v, al);
   }
-  // dashed centre line
-  ctx.fillStyle = 'rgba(224,214,160,0.75)';
-  for (let y = 4; y < H; y += 34) ctx.fillRect(W / 2 - 1.5, y, 3, 16);
-  // edge lines
-  ctx.fillStyle = 'rgba(220,220,210,0.35)';
-  ctx.fillRect(3, 0, 1.5, H);
-  ctx.fillRect(W - 4.5, 0, 1.5, H);
-  const t = new THREE.CanvasTexture(c);
+  // dashed centre line (subtle) and edge lines
+  for (let y = 4; y < H; y += 34) fill(W / 2 - 1.5, y, 3, 16, 214, 205, 150, 0.5);
+  fill(3, 0, 1.5, H, 210, 210, 200, 0.28);
+  fill(W - 4.5, 0, 1.5, H, 210, 210, 200, 0.28);
+  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
   t.colorSpace = THREE.SRGBColorSpace;
   // Sharper anisotropic filtering (Three.js clamps to maxAnisotropy on GPU) so
   // the dashed centre line and shoulder lines stay smooth on distant highway
   // ribbons at shallow grazing angles instead of flickering.
   t.anisotropy = 8;
+  t.needsUpdate = true;
   return t;
 }
 
@@ -131,7 +146,10 @@ function resamplePolyline(points, step) {
  * @param {Array<{width:number, points:Array<{x:number,z:number}>}>} polylines
  * @param {(x:number,z:number)=>number} heightAt
  * @returns {{positions:Float32Array, normals:Float32Array, uvs:Float32Array,
- *            indices:Uint32Array, segmentCount:number, bridgeCount:number}}
+ *            indices:Uint32Array, asphaltIndexCount:number, segmentCount:number,
+ *            bridgeCount:number, piers:Array}}
+ * `indices[0 .. asphaltIndexCount)` are asphalt (deck + ground skirts); the rest
+ * are bridge fascia.
  *
  * Vertex order per sample: left deck, right deck, left skirt, right skirt.
  * Pure and DOM-free so it can run in Node.
@@ -142,6 +160,7 @@ export function buildRoadRibbonData(polylines, heightAt) {
   const normals = [];
   const uvs = [];
   const indices = [];
+  const fasciaIndices = [];
   const piers = [];
   let vbase = 0;
   let segmentCount = 0;
@@ -310,25 +329,34 @@ export function buildRoadRibbonData(polylines, heightAt) {
       uvs.push(0, v, 1, v, 0, v, 1, v);
     }
 
+    // Bridge fascia (the 1.6 m skirts under a deck) goes to its own list so it
+    // can take the concrete material; ground embankment skirts stay with the
+    // asphalt material.
+    const skirtIdx = isBridge ? fasciaIndices : indices;
     for (let i = 0; i < n - 1; i++) {
       const b0 = vbase + i * 4;
       // deck quad
       indices.push(b0, b0 + 1, b0 + 5, b0, b0 + 5, b0 + 4);
       // left embankment skirt (faces -right)
-      indices.push(b0, b0 + 6, b0 + 2, b0, b0 + 4, b0 + 6);
+      skirtIdx.push(b0, b0 + 6, b0 + 2, b0, b0 + 4, b0 + 6);
       // right embankment skirt (faces +right)
-      indices.push(b0 + 1, b0 + 7, b0 + 5, b0 + 1, b0 + 3, b0 + 7);
+      skirtIdx.push(b0 + 1, b0 + 7, b0 + 5, b0 + 1, b0 + 3, b0 + 7);
     }
 
     segmentCount += n - 1;
     vbase += n * 4;
   }
 
+  // Asphalt indices first (group 0), then bridge fascia (group 1).
+  const asphaltCount = indices.length;
+  for (const v of fasciaIndices) indices.push(v);
+
   return {
     positions: Float32Array.from(positions),
     normals: Float32Array.from(normals),
     uvs: Float32Array.from(uvs),
     indices: Uint32Array.from(indices),
+    asphaltIndexCount: asphaltCount,
     segmentCount,
     bridgeCount,
     piers,
@@ -457,8 +485,9 @@ export class RoadNetwork {
       uRoadSunColor: { value: new THREE.Color(0xfff2d0) },
       uRoadSkyColor: { value: new THREE.Color(0x8fb4c8) },
     };
-    this.material.customProgramCacheKey = () => 'road-aerial-v1';
-    this.material.onBeforeCompile = (shader) => {
+    const applyAerial = (material) => {
+    material.customProgramCacheKey = () => 'road-aerial-v1';
+    material.onBeforeCompile = (shader) => {
       shader.uniforms.uRoadSunDir = this._atmosUniforms.uRoadSunDir;
       shader.uniforms.uRoadSunColor = this._atmosUniforms.uRoadSunColor;
       shader.uniforms.uRoadSkyColor = this._atmosUniforms.uRoadSkyColor;
@@ -502,8 +531,19 @@ export class RoadNetwork {
         #include <opaque_fragment>`,
         );
     };
+    };
+    applyAerial(this.material);
 
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
+    // Bridge fascia: concrete, the same tone as the piers, never asphalt-black.
+    this.fasciaMaterial = new THREE.MeshLambertMaterial({
+      color: 0x8f8e88,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    applyAerial(this.fasciaMaterial);
+
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), [this.material, this.fasciaMaterial]);
     this.mesh.name = 'highways';
     // Drawn after inland water (renderOrder 0) so highways/viaducts layer on
     // top of rivers and lakes instead of z-fighting with them.
@@ -686,6 +726,11 @@ export class RoadNetwork {
     geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
+    // Group 0: asphalt deck + ground skirts; group 1: bridge fascia (concrete).
+    const total = data.indices.length;
+    const split = Math.min(total, data.asphaltIndexCount ?? total);
+    geo.addGroup(0, split, 0);
+    if (total > split) geo.addGroup(split, total - split, 1);
     if (data.positions.length > 0) geo.computeBoundingSphere();
     this.mesh.geometry = geo;
     if (old && old !== geo) old.dispose();
@@ -851,6 +896,7 @@ export class RoadNetwork {
     this.mesh.geometry.dispose();
     this.material.map?.dispose();
     this.material.dispose();
+    this.fasciaMaterial?.dispose();
     this.pierMesh?.geometry.dispose();
     this.pierMaterial?.dispose();
     this.mesh.removeFromParent();

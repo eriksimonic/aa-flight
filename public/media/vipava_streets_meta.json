@@ -67,9 +67,11 @@
    13.42
   ]
  ],
- "bytes": 1249288,
+ "bytes": 1344916,
  "classCodes": {
   "living_street": 8,
+  "motorway": 11,
+  "motorway_link": 12,
   "pedestrian": 9,
   "primary": 0,
   "primary_link": 1,
@@ -79,6 +81,8 @@
   "service": 10,
   "tertiary": 4,
   "tertiary_link": 5,
+  "trunk": 13,
+  "trunk_link": 14,
   "unclassified": 6
  },
  "classes": {
@@ -87,15 +91,25 @@
    "roadNetCoveragePct": 0.0,
    "ways": 520
   },
+  "motorway": {
+   "lengthKm": 100.578,
+   "roadNetCoveragePct": 100.0,
+   "ways": 154
+  },
+  "motorway_link": {
+   "lengthKm": 27.16,
+   "roadNetCoveragePct": 14.2,
+   "ways": 139
+  },
   "pedestrian": {
    "lengthKm": 61.269,
    "roadNetCoveragePct": 0.5,
    "ways": 1018
   },
   "primary": {
-   "lengthKm": 23.924,
-   "roadNetCoveragePct": 9.1,
-   "ways": 268
+   "lengthKm": 198.644,
+   "roadNetCoveragePct": 88.4,
+   "ways": 1315
   },
   "primary_link": {
    "lengthKm": 6.901,
@@ -132,6 +146,16 @@
    "roadNetCoveragePct": 6.2,
    "ways": 95
   },
+  "trunk": {
+   "lengthKm": 99.789,
+   "roadNetCoveragePct": 82.5,
+   "ways": 191
+  },
+  "trunk_link": {
+   "lengthKm": 18.934,
+   "roadNetCoveragePct": 17.5,
+   "ways": 149
+  },
   "unclassified": {
    "lengthKm": 1205.9,
    "roadNetCoveragePct": 0.4,
@@ -146,27 +170,25 @@
  "originX": -40500.0,
  "originZ": -35000.0,
  "roadNetDupFraction": 0.8,
- "roadNetDuplicateClasses": [
-  "primary"
- ],
+ "roadNetDuplicateClasses": [],
  "simplifyToleranceM": 0.5,
  "skipped": {
   "area": 6311,
-  "bridge": 35175,
+  "bridge": 39231,
   "degenerate": 7,
-  "dup": 2121,
-  "kept_ways": 20608,
-  "outside": 884607,
+  "dup": 2176,
+  "kept_ways": 22288,
+  "outside": 901979,
   "parking": 249365,
-  "roadnet_dup": 1047,
-  "tunnel": 9099,
-  "ways_seen_highway": 1208340
+  "roadnet_dup": 0,
+  "tunnel": 9837,
+  "ways_seen_highway": 1231194
  },
  "sources": [
   "nord-est-latest.osm.pbf",
   "slovenia-latest.osm.pbf"
  ],
- "tileCount": 3642,
+ "tileCount": 3777,
  "tileSizeM": 500.0,
  "unpavedSurfaces": [
   "gravel",
@@ -183,5 +205,5 @@
   "grass"
  ],
  "version": 1,
- "wayCount": 29898
+ "wayCount": 32647
 }
