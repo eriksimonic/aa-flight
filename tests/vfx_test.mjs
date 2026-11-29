@@ -5,7 +5,7 @@
 // high-G wingtip vapor, transonic Mach cone + sonic-boom edge, pooled
 // explosions/plumes/trails with wind drift and expiry, and reset().
 import * as THREE from 'three';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CombatVFX } from '../src/sim/vfx.js';
 
@@ -17,7 +17,10 @@ function ok(cond, msg, detail = '') {
 }
 
 const SRC = fileURLToPath(new URL('../src/sim/vfx.js', import.meta.url));
-const source = readFileSync(SRC, 'utf8');
+// vfx.js is split into src/sim/vfx/*.js: the source scan covers every module.
+const VFX_DIR = fileURLToPath(new URL('../src/sim/vfx/', import.meta.url));
+const source = [readFileSync(SRC, 'utf8'),
+  ...readdirSync(VFX_DIR).filter((f) => f.endsWith('.js')).sort().map((f) => readFileSync(VFX_DIR + f, 'utf8'))].join('\n');
 
 function weather(windX = 0, windZ = 0, coverage = 0.12, density = 0, rain = 0) {
   return { state: { windX, windZ, coverage, density, rain } };
