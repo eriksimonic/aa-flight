@@ -47,6 +47,14 @@ uniform vec4 uRiverRegBounds;
 uniform float uHasSeaMap;
 uniform float uHasRiverMap;
 
+// Baked per-lake map (scripts/bake_lake_colors.py): RGB = the lake's own sRGB
+// photo colour (decoded in the shader), A = clarity + reservoir flags, sampled at
+// texel centres. Inert while uHasLakes < 0.5 (teal fallback).
+uniform sampler2D uLakeColor;
+uniform vec4 uLakeBounds;     // xMin, zMin, 1/spanX, 1/spanZ
+uniform vec2 uLakeSize;       // texels, for the nearest-texel A lookup
+uniform float uHasLakes;
+
 // Baked coastline SDF (COAST_TIER): linear RGBA. R/G = 16-bit signed distance
 // (high/low byte), B = land(1)/sea(0). Authoritative land/sea edge when
 // uHasCoast > 0.5 and the fragment lies inside uCoastBounds.

@@ -2,7 +2,7 @@
 // TerrainView prototype by terrainview.js (see applyMixin).
 import * as THREE from 'three';
 import { TERRAIN_DETAILS } from './palettes.js';
-import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
+import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, LAKE_META_URL, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { buildUrbanNightLights } from './night_lights.js';
 
 export class TerrainTextureMethods {
@@ -65,7 +65,7 @@ export class TerrainTextureMethods {
    * (`coast`, see COAST_TIER). Any tier may be null; the shader then falls back
    * to its neutral 1x1 map for that slot and the coast feature stays off.
    */
-  setWaterTextures({ sea = null, hd = null, reg = null, coast = null, meta = null } = {}) {
+  setWaterTextures({ sea = null, hd = null, reg = null, coast = null, lakes = null, meta = null } = {}) {
     const u = this.detailUniforms;
     const prep = (tex) => {
       if (!tex) return;
@@ -117,10 +117,43 @@ export class TerrainTextureMethods {
     u.uHasSeaMap.value = sea ? 1 : 0;
     u.uHasRiverMap.value = (hd || reg) ? 1 : 0;
     u.uHasCoast.value = coast ? 1 : 0;
+    this.setLakeTexture(lakes ? lakes.tex : null, lakes ? lakes.meta : null);
 
     const any = sea || hd || reg || coast;
     this._waterState = any ? 'ready' : 'failed';
-    if (any) this._waterBind = { sea, hd, reg, coast, meta };
+    if (any) this._waterBind = { sea, hd, reg, coast, lakes, meta };
+  }
+
+  /**
+   * Bind the baked per-lake colour map (scripts/bake_lake_colors.py). Linear
+   * data: RGB is sRGB-encoded colour (decoded in the shader), A is packed
+   * clarity/reservoir flags sampled at texel centres. `meta` carries the box.
+   * Passing null keeps the neutral A = 0 map, i.e. the teal fallback.
+   */
+  setLakeTexture(tex = null, meta = null) {
+    const u = this.detailUniforms;
+    if (tex) {
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.flipY = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+    }
+    const m = meta || {};
+    u.uLakeBounds.value.copy(waterBoundsVec4({
+      xMin: m.xMin ?? LAKE_TIER.xMin,
+      xMax: m.xMax ?? LAKE_TIER.xMax,
+      zMin: m.zMin ?? LAKE_TIER.zMin,
+      zMax: m.zMax ?? LAKE_TIER.zMax,
+    }));
+    const w = (tex && tex.image && tex.image.width) || m.width || LAKE_TIER.width;
+    const h = (tex && tex.image && tex.image.height) || m.height || LAKE_TIER.height;
+    u.uLakeSize.value.set(w, h);
+    u.uLakeColor.value = tex || this._neutralLake;
+    u.uHasLakes.value = tex ? 1 : 0;
   }
 
   /** Disable the baked water maps (keeps the textures for a later re-bind). */
@@ -129,6 +162,7 @@ export class TerrainTextureMethods {
     u.uHasSeaMap.value = 0;
     u.uHasRiverMap.value = 0;
     u.uHasCoast.value = 0;
+    u.uHasLakes.value = 0;
   }
 
   /**
@@ -325,19 +359,39 @@ export class TerrainTextureMethods {
           load(urlFor('riversReg')).catch(() => null),
           // Optional baked coastline SDF: absent file = feature off, old shoreline.
           load(coastUrl).catch(() => null),
-        ]).then(([sea, hd, reg, coast]) => {
-          this.setWaterTextures({ sea, hd, reg, coast, meta });
+          // Optional baked lake colours: absent file = teal lake fallback.
+          this._loadLakeTier(load),
+        ]).then(([sea, hd, reg, coast, lakes]) => {
+          this.setWaterTextures({ sea, hd, reg, coast, lakes, meta });
           // A theater switch during the download keeps the bind cached but
           // must not paint Adriatic water over a procedural theater.
           if (this.theater !== 'vipava') this.clearWaterTextures();
           if (!sea) console.warn('VIPAVA · EMODnet sea map unavailable, using height-field sea');
           if (!hd && !reg) console.warn('VIPAVA · river SDF maps unavailable, rivers fall back to meshes');
           if (!coast) console.warn('VIPAVA · coastline SDF unavailable, using the sea-mask shoreline');
+          if (!lakes) console.warn('VIPAVA · lake colour map unavailable, lakes use the teal fallback');
         });
       })
       .catch((err) => {
         this._waterState = 'failed';
         console.warn('VIPAVA · water map load failed', err);
+      });
+  }
+
+  /**
+   * Fetch the optional per-lake colour map. Resolves to `{ tex, meta }`, or null
+   * when the meta file or the PNG is missing (the lake tier then stays inert).
+   */
+  _loadLakeTier(load) {
+    return fetch(LAKE_META_URL)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((meta) => {
+        if (!meta) return null;
+        const url = (meta.url) || './media/' + LAKE_TIER.f;
+        return load(url)
+          .then((tex) => ({ tex, meta }))
+          .catch(() => null);
       });
   }
 

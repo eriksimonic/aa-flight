@@ -1,7 +1,7 @@
 // Terrain detail material: the stock Lambert material with the shared detail
 // uniforms layered on top through onBeforeCompile. Split out of terrainview.js.
 import * as THREE from 'three';
-import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
+import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, neutralLakeTexture, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_ALBEDO, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
 
 /**
@@ -11,6 +11,9 @@ import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_AL
  * rewrites values, never recompiles the program.
  */
 export function createDetailUniforms(view) {
+  // Shared neutral lake map (A = 0): stored on the view so the water binder can
+  // fall back to the same texture when a lake bind is cleared.
+  if (!view._neutralLake) view._neutralLake = neutralLakeTexture();
   return {
     uTerrRockLight: { value: new THREE.Color(0xffffff) },
     uTerrRockMid: { value: new THREE.Color(0xffffff) },
@@ -55,6 +58,12 @@ export function createDetailUniforms(view) {
     uRiverRegBounds: { value: waterBoundsVec4(WATER_TIERS.riversReg) },
     uHasSeaMap: { value: 0 },
     uHasRiverMap: { value: 0 },
+    // Baked per-lake colour + clarity/reservoir map (LAKE_TIER): neutral A = 0
+    // until vipava_lakes.png loads; the shader keeps the teal fallback meanwhile.
+    uLakeColor: { value: view._neutralLake },
+    uLakeBounds: { value: waterBoundsVec4(LAKE_TIER) },
+    uLakeSize: { value: new THREE.Vector2(LAKE_TIER.width, LAKE_TIER.height) },
+    uHasLakes: { value: 0 },
     // Baked coastline SDF (task C1): neutral 1x1 (land everywhere), feature off
     // until the Vipava coast bake arrives. d in metres, see COAST_TIER.
     uCoastSdf: { value: view._neutralCoast },

@@ -40,6 +40,19 @@ export const COAST_TIER = {
   rangeM: 400,
 };
 
+// Baked per-lake colour map (scripts/bake_lake_colors.py, task L1). RGB = the
+// lake's own sRGB colour from the HD ortho (decoded to linear in the shader);
+// A = packed flags, nearest-sampled: 0 = not a still lake, else low7 = A*255 mod
+// 128 -> clarity = (low7 - 64) / 63 and reservoir = A*255 >= 128. Same HD box and
+// uv convention as the ortho tiers. Optional: the file is absent until baked, and
+// the shader keeps its teal fallback (uHasLakes = 0).
+export const LAKE_META_URL = './media/vipava_lakes_meta.json';
+export const LAKE_TIER = {
+  f: 'vipava_lakes.png',
+  xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000,
+  width: 4096, height: 3072,
+};
+
 // Baked road SDFs + the city bump / night-light map (scripts/bake_road_sdf.py).
 // Defaults mirror vipava_landscape_meta.json and are used until that metadata
 // arrives. All three are linear RGBA data maps (NoColorSpace).
@@ -147,6 +160,27 @@ export function neutralRiverTexture() {
 export function neutralCoastTexture() {
   const tex = new THREE.DataTexture(
     new Uint8Array([255, 255, 255, 255]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 1x1 neutral lake map: A = 0 (not a lake), so the lake tier stays inert until
+// vipava_lakes.png arrives and the shader keeps its teal fallback.
+export function neutralLakeTexture() {
+  const tex = new THREE.DataTexture(
+    new Uint8Array([0, 0, 0, 0]),
     1,
     1,
     THREE.RGBAFormat,

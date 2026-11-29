@@ -249,6 +249,38 @@ export const DETAIL_WATER = /* glsl */`
     terrAlb = mix( terrAlb, swGravel * swDayLum, swBank * 0.62 );
   }
 
+  // -- Baked lake map (LAKE_TIER): the lake's own photo colour + clarity/reservoir.
+  // Both taps run unconditionally at main() scope so fwidth() stays defined.
+  // A is packed as low7 + 128 * reservoir with low7 = 64 + clarity * 63, sampled
+  // at the texel centre so neighbouring lakes never blend their flags.
+  vec2 swLkUv = ( swP - uLakeBounds.xy ) * uLakeBounds.zw;
+  vec2 swLkTexel = ( floor( clamp( swLkUv, 0.0, 0.9999 ) * uLakeSize ) + 0.5 ) / uLakeSize;
+  vec4 swLkRgbTex = texture2D( uLakeColor, clamp( swLkUv, 0.0, 1.0 ) );
+  vec4 swLkFlagTex = texture2D( uLakeColor, clamp( swLkTexel, 0.0, 1.0 ) );
+  float swLkBox = step( 0.0, swLkUv.x ) * step( swLkUv.x, 1.0 )
+                * step( 0.0, swLkUv.y ) * step( swLkUv.y, 1.0 );
+  float swLkCode = floor( swLkFlagTex.a * 255.0 + 0.5 );
+  float swLkHas = uHasLakes * swLkBox * step( 0.5, swLkCode );
+  float swLkRes = step( 128.0, swLkCode );
+  float swLkClar = clamp( ( mod( swLkCode, 128.0 ) - 64.0 ) / 63.0, 0.0, 1.0 );
+  // Photo colour is sRGB-encoded: decode once to the linear space the rest of the
+  // terrain albedo lives in (same exposure as the surrounding ortho land).
+  vec3 swLkRgb = pow( swLkRgbTex.rgb, vec3( 2.2 ) );
+
+  // -- Drawdown band: a reservoir's pale bare mud / rock shelf 0..~7 m outside the
+  // waterline replaces grass. Still water only (no flow), soft noisy upper edge.
+  // It lies outside swRiverMask, so it is painted here and not in the lake branch.
+  float swMudN = thNoise( swP * ( 1.0 / 9.0 ), 659.0 ).x * 0.65
+               + thNoise( swP * ( 1.0 / 2.4 ), 661.0 ).x * 0.35;
+  float swMudEdge = 6.2 + ( swMudN - 0.5 ) * 3.2;
+  float swMud = swLkHas * swLkRes * ( 1.0 - swHasFlow )
+              * smoothstep( 0.0, 0.6, swSdfW )
+              * ( 1.0 - smoothstep( swMudEdge - 1.2, swMudEdge, swSdfW ) );
+  if ( swMud > 0.001 ) {
+    vec3 swMudCol = vec3( 0.235, 0.215, 0.175 ) * ( 0.80 + 0.36 * swMudN ) * swDayLum;
+    terrAlb = mix( terrAlb, swMudCol, swMud * 0.92 );
+  }
+
   if ( swRiverMask > 0.001 ) {
     // Two surface models blended by the baked flow, so a reservoir that feeds a
     // spillway can never tear between still glass and flowing current.
@@ -270,11 +302,19 @@ export const DETAIL_WATER = /* glsl */`
       swCapG *= min( 1.0, 0.012 / max( length( swCapG ), 1e-5 ) );
       swLakeN = normalize( vec3( -swCapG.x, 1.0, -swCapG.y ) );
 
-      // Smooth emerald-teal body: bright shallow shelf at the bank, deeper
-      // green-blue in the basin. No current lines, no whitewater.
+      // Body colour. A baked lake (swLkHas) carries its own photo colour. Clear
+      // water shows the bottom lighter over shallows and darker in the basin;
+      // turbid water is nearly flat and gets a short silty olive-brown fringe at
+      // the waterline. A lake without a baked colour keeps the old teal body
+      // (bright shelf at the bank, deeper green-blue in the basin).
       float swLakeDeep = smoothstep( 1.5, 18.0, -swSdfW );
       vec3 swLakeBody = mix( vec3( 0.052, 0.165, 0.145 ),
                              vec3( 0.018, 0.072, 0.085 ), swLakeDeep );
+      if ( swLkHas > 0.5 ) {
+        vec3 swBaked = swLkRgb * mix( 1.0, mix( 1.30, 0.74, swLakeDeep ), swLkClar );
+        float swSilt = ( 1.0 - smoothstep( 2.0, 6.0, -swSdfW ) ) * ( 1.0 - swLkClar ) * 0.75;
+        swLakeBody = mix( swBaked, vec3( 0.16, 0.13, 0.07 ), swSilt );
+      }
       swLakeBody *= 0.94 + 0.12 * swCapA.x;
       swLakeBody *= swDayLum;
 
@@ -287,6 +327,11 @@ export const DETAIL_WATER = /* glsl */`
       float swLLum = dot( swLSky, vec3( 0.2126, 0.7152, 0.0722 ) );
       swLSky = mix( vec3( swLLum ), swLSky,
                     0.24 + 0.30 * smoothstep( 0.0, 0.60, max( swLakeRefl.y, 0.0 ) ) );
+      // Near the forested banks the sky mirror darkens at grazing angles, as if
+      // the far tree line were reflected. Fades out 80..150 m from the shore.
+      float swBankRefl = ( 1.0 - smoothstep( 80.0, 150.0, -swSdfW ) )
+                       * ( 1.0 - swLCosV ) * 0.5;
+      swLSky = mix( swLSky, vec3( 0.05, 0.075, 0.055 ) * swDayLum, clamp( swBankRefl, 0.0, 0.5 ) );
       swLakeCol = mix( swLakeBody, swLSky * swDayLum, clamp( swLFres * 0.92, 0.0, 0.80 ) );
     }
 
