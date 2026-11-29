@@ -1,0 +1,6 @@
+[
+  { "name": "lake_vog_oblique", "x": -13300, "z": -600, "agl": 450, "heading": 45, "pitch": -22, "fov": 60, "hour": 14.0, "weather": "few", "quality": "high" },
+  { "name": "lake_vog_low", "x": -12560, "z": -1900, "agl": 60, "heading": 100, "pitch": -8, "fov": 60, "hour": 14.0, "weather": "few", "quality": "high" },
+  { "name": "lake_vog_top", "x": -11900, "z": -2050, "agl": 1800, "heading": 0, "pitch": -89, "fov": 60, "hour": 14.0, "weather": "few", "quality": "high" },
+  { "name": "lake_vog_far", "x": -16500, "z": 1500, "agl": 1200, "heading": 50, "pitch": -15, "fov": 60, "hour": 14.0, "weather": "few", "quality": "high" }
+]
