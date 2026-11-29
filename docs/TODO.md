@@ -11,19 +11,20 @@ the primary agent plans, reviews `git diff`, runs the gate and looks at shots.
 - [x] `scripts/shot.mjs` headless-Chrome (NVIDIA via ANGLE/Vulkan) view runner + `views_baseline.json` (11 views)
 - [x] `scripts/img_diff.py` (Pillow) — noise floor between identical runs ≈ 0.04 mean
 - [x] `scripts/agents/haiku_task.sh` worker launcher
-- [ ] Capture the full 11-view **pre-refactor baseline**:
+- [x] Capture the full 11-view **pre-refactor baseline** (`.temp/shots/baseline`, from `f166508`):
       `node scripts/shot.mjs --views scripts/shots/views_baseline.json --out .temp/shots/baseline`
       (keep it — every refactor step diffs against it; `.temp/` is gitignored and survives reboots; re-capture from the
       Phase-0 commit if needed)
-- [ ] Check the quality preset the user flies with vs. the headless default (the user's screenshots
-      show diagonal stripes that the headless "village_branik_low" shot does not) — add a `quality`
-      field to views / `set_environment` if they differ
+- [x] Quality preset check: added `quality` to `set_environment` / shot views. Stripes do **not**
+      reproduce headless at low/medium/high nor at 09:00/13:00/17:30 → need the user's camera
+      position/altitude, display DPR or GPU to reproduce (ask)
+- [x] `scripts/dump_shaders.mjs --check .temp/shader_hashes_baseline.txt` — byte-identical shader gate
 
 ## Phase 1 — Refactor into small modules (pure moves, zero visual change)
 Rule per step: one file per worker, no behaviour change, tests + build green, all 11 views
 mean diff < 0.2 vs baseline. Target: no source file > ~800 lines.
 
-1. [ ] `src/world/terrainview.js` (4157) →
+1. [x] `src/world/terrainview.js` (4157 → 211; `terrain/` + `terrain/shaders/` + mixins) →
    - `src/world/terrain/shaders/` — one module per GLSL chunk: `vertex.glsl.js` (DETAIL_VERTEX_*),
      `fragment_pars.glsl.js` (108–492), `water.glsl.js` (493–775), `albedo/*.glsl.js`
      (DETAIL_ALBEDO 776–1934 is itself ~1150 lines — split by its numbered passes: base/ortho,
@@ -49,7 +50,12 @@ mean diff < 0.2 vs baseline. Target: no source file > ~800 lines.
 Target: as photoreal as possible, cinematic, mostly low level; 8 GB GPU / WebGL2 budget.
 
 1. [ ] **Kill the global pattern artifacts** (cheapest, biggest win)
-   - diagonal stripe lattice over everything (field-row / vine-row pass not masked, or aliasing)
+   - **grid/stripe lattice over everything = terrain SHADOW ACNE** (diagnosed 2026-11-29 from a
+     live grab of the user's tab, `scripts/grab_view.mjs`): strong on `high` at 15:58, faint on
+     `medium`, ~gone at 13:00; worst from altitude looking down (shadow frustum → big texels).
+     Repro: `node scripts/shot.mjs --views scripts/shots/views_artifacts.json --width 1610 --height 1198`.
+     Fix candidates: shadow bias/normalBias per preset, terrain receive-only with slope-scaled bias,
+     tighter/cascaded shadow frustum, fade terrain self-shadow with distance (sky.js setShadowQuality)
    - cobblestone-like cellular pattern on meadows/forest floor (visible in `village_branik_low`)
    - pale blotches on hillsides
 2. [ ] **Towns** — remove the pink tiled-roof grid stamped on the urban mask; urban ground =

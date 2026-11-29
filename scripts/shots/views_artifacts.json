@@ -1,0 +1,4 @@
+[
+  { "name": "acne_ajdovscina_high", "place": "ajdovscina", "z": 3500, "agl": 2200, "heading": 0, "pitch": -40, "hour": 15.97, "weather": "few", "quality": "high" },
+  { "name": "acne_ajdovscina_noon", "place": "ajdovscina", "z": 3500, "agl": 2200, "heading": 0, "pitch": -40, "hour": 13, "weather": "few", "quality": "high" }
+]
