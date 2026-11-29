@@ -13,6 +13,8 @@ import { createF16, updateF16Visual } from '../aircraft/f16.js';
 import { createCockpit } from '../aircraft/cockpit.js';
 import { createApron, createSkyDome, TIME_OF_DAY } from './hangar_scene.js';
 import { CONFIG } from '../config.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { LENS_GLSL } from '../sim/lens.js';
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -80,6 +82,39 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.92);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// Same GoPro fisheye as the game's cockpit (sim/lens.js), with rim CA + blur.
+const lensPass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null }, uFisheye: { value: 0 }, uTanHalfV: { value: 1 },
+    uAspect: { value: 16 / 9 }, uChroma: { value: 0.0042 }, uBlur: { value: 0.0055 },
+  },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uFisheye; uniform float uTanHalfV;
+    uniform float uAspect; uniform float uChroma; uniform float uBlur;
+    varying vec2 vUv;
+    ${LENS_GLSL}
+    void main() {
+      vec2 p = vUv * 2.0 - 1.0;
+      if (uFisheye <= 0.0) { gl_FragColor = texture2D(tDiffuse, vUv); return; }
+      vec2 ps = lensSource(p, uTanHalfV, uAspect, uFisheye);
+      float r2 = dot(p, p);
+      float edge = smoothstep(0.24, 1.28, r2);
+      vec2 uv = 0.5 + 0.5 * ps / (1.0 + 4.5 * uChroma);
+      vec2 ca = ps * (r2 * r2 * 0.5 + r2) * uChroma;
+      vec3 c = texture2D(tDiffuse, uv).rgb;
+      vec3 b = vec3(0.0);
+      for (int i = 0; i < 6; i++) {
+        float a = float(i) * 1.0472 + 0.26;
+        b += texture2D(tDiffuse, uv + vec2(cos(a) / uAspect, sin(a)) * uBlur * edge).rgb;
+      }
+      c = mix(c, b / 6.0, edge * 0.65);
+      c.r = mix(c.r, texture2D(tDiffuse, uv + ca).r, edge);
+      c.b = mix(c.b, texture2D(tDiffuse, uv - ca).b, edge);
+      gl_FragColor = vec4(c * (1.0 - smoothstep(0.38, 1.58, r2) * 0.34), 1.0);
+    }`,
+});
+composer.addPass(lensPass);
 
 // ---- lighting presets ----------------------------------------------------
 let tod = 'day';
@@ -128,7 +163,7 @@ function setCam(name) {
   if (c.cockpit) {
     lookYaw = 0;
     lookPitch = CONFIG.camera.cockpitLookPitch;
-    camera.fov = CONFIG.camera.cockpitFov;
+    camera.fov = CONFIG.camera.cockpitLensFov;
   } else {
     camera.fov = 38;
     camera.position.set(...c.pos);
@@ -257,12 +292,16 @@ function frame() {
   });
   if (inCockpit) {
     jet.updateMatrixWorld(true);
-    camera.position.set(0, CONFIG.camera.cockpitEyeY, -2.13).applyMatrix4(jet.matrixWorld);
+    camera.position.set(0, CONFIG.camera.cockpitEyeY, CONFIG.camera.cockpitEyeZ).applyMatrix4(jet.matrixWorld);
     _e.set(lookPitch, lookYaw, 0, 'YXZ');
     camera.quaternion.copy(jet.quaternion).multiply(new THREE.Quaternion().setFromEuler(_e));
   } else {
     controls.update();
   }
+  const lu = lensPass.uniforms;
+  lu.uFisheye.value = inCockpit ? CONFIG.camera.cockpitFisheye : 0;
+  lu.uTanHalfV.value = Math.tan((camera.fov * Math.PI) / 360);
+  lu.uAspect.value = camera.aspect;
   composer.render();
   if (debugTitle) document.title = `ab=${jet.userData._ab.toFixed(3)} sz=${jet.userData.burnerGroup.scale.z.toFixed(3)} gi=${jet.userData.burnerGlow.material.uniforms.uIntensity.value.toFixed(2)} t=${jet.userData._time.toFixed(2)}`;
   requestAnimationFrame(frame);

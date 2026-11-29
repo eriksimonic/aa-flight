@@ -185,9 +185,9 @@ function flight(over = {}) {
     'MIP sits at (0, 0.726, −3.22)', mip.position.toArray().join(','));
   const sl = cockpit.group.getObjectByName('mfdScreenL');
   const sr = cockpit.group.getObjectByName('mfdScreenR');
-  ok(Math.abs(Math.abs(sl.position.x) - 0.153) < 1e-6
-    && Math.abs(Math.abs(sr.position.x) - 0.153) < 1e-6,
-    'MFDs sit at x = ±0.153', `${sl.position.x}/${sr.position.x}`);
+  ok(Math.abs(Math.abs(sl.position.x) - 0.205) < 1e-6
+    && Math.abs(Math.abs(sr.position.x) - 0.205) < 1e-6,
+    'MFDs flank the centre column at x = ±0.205 (Block 50 layout)', `${sl.position.x}/${sr.position.x}`);
   const glass = cockpit.group.getObjectByName('hudGlass');
   const hudGroup = cockpit.group.getObjectByName('hud');
   ok(!!hudGroup && close(hudGroup.position.y, 1.24) && close(hudGroup.position.z, -3.15),

@@ -778,15 +778,18 @@ export function drawConsoleAtlas(ctx, W, H) {
 // MIP gauge field: 9 instruments on one 3 × 3 face atlas (one mesh, one 10 Hz
 // redraw) — left wing ASI/ALT/VVI, right wing engine cluster + oil/hyd.
 export const GAUGE_LAYOUT = [
-  { key: 'asi', label: 'ASI', max: 600, unit: '', x: -0.290, y: 0.797, dia: 0.083 },
-  { key: 'alt', label: 'ALT', max: 50000, unit: '', x: -0.290, y: 0.674, dia: 0.083 },
-  { key: 'vvi', label: 'VVI', max: 6000, unit: '', x: -0.290, y: 0.550, dia: 0.083 },
-  { key: 'rpm', label: 'RPM', max: 110, unit: '', x: 0.255, y: 0.882, dia: 0.060 },
-  { key: 'ftit', label: 'FTIT', max: 1000, unit: '', x: 0.315, y: 0.882, dia: 0.060 },
-  { key: 'noz', label: 'NOZ', max: 100, unit: '', x: 0.255, y: 0.756, dia: 0.060 },
-  { key: 'ff', label: 'FF', max: 10000, unit: '', x: 0.315, y: 0.756, dia: 0.060 },
-  { key: 'oil', label: 'OIL', max: 100, unit: '', x: 0.255, y: 0.631, dia: 0.045 },
-  { key: 'hyd', label: 'HYD', max: 3000, unit: '', x: 0.315, y: 0.631, dia: 0.045 },
+  // Centre column top: airspeed / Mach and altimeter side by side.
+  { key: 'asi', label: 'ASI', max: 600, unit: '', x: -0.042, y: 0.748, dia: 0.072 },
+  { key: 'alt', label: 'ALT', max: 50000, unit: '', x: 0.042, y: 0.748, dia: 0.072 },
+  // VVI right of the ADI.
+  { key: 'vvi', label: 'VVI', max: 6000, unit: '', x: 0.082, y: 0.655, dia: 0.034 },
+  // Engine stack down the right edge, outboard of the right MFD.
+  { key: 'noz', label: 'NOZ', max: 100, unit: '', x: 0.318, y: 0.880, dia: 0.052 },
+  { key: 'rpm', label: 'RPM', max: 110, unit: '', x: 0.318, y: 0.812, dia: 0.052 },
+  { key: 'ftit', label: 'FTIT', max: 1000, unit: '', x: 0.318, y: 0.744, dia: 0.052 },
+  { key: 'oil', label: 'OIL', max: 100, unit: '', x: 0.318, y: 0.676, dia: 0.046 },
+  { key: 'ff', label: 'FF', max: 10000, unit: '', x: 0.318, y: 0.612, dia: 0.046 },
+  { key: 'hyd', label: 'HYD', max: 3000, unit: '', x: 0.318, y: 0.552, dia: 0.042 },
 ];
 
 export function drawGaugeAtlas(ctx, W, H, vals) {

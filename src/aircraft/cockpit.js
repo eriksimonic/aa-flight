@@ -198,15 +198,17 @@ export function createCockpit() {
   mipDark.box(0.70, 0.028, 0.02, 0, -0.185, 0.030);
 
   // ---- MFDs: 141 mm bezel, 100 mm raster, 20 OSBs each -------------------
-  const mfdGeo = new THREE.PlaneGeometry(0.100, 0.100);
+  // Block 50 layout (reference photo): big MFDs flank the centre instrument
+  // column at mid-panel height.
+  const mfdGeo = new THREE.PlaneGeometry(0.112, 0.112);
   const mfdL = canvasTex(256, 256, (ctx, w, h) => drawADI(ctx, w, h, {
     roll: 0, pitch: 0, kts: 0, altFt: 0, g: 1, aoa: 0, vs: 0, gear: true, stall: false,
   }));
   const mfdR = canvasTex(256, 256, (ctx, w, h) => drawHSI(ctx, w, h, { heading: 0 }));
   const mfdMatL = screenMaterial(mfdL);
   const mfdMatR = screenMaterial(mfdR);
-  const MFD_X = 0.153;
-  const MFD_DY = mipDy(0.802);
+  const MFD_X = 0.205;
+  const MFD_DY = mipDy(0.730);
 
   const screenL = new THREE.Mesh(mfdGeo, mfdMatL);
   screenL.name = 'mfdScreenL';
@@ -218,11 +220,11 @@ export function createCockpit() {
 
   for (const cx0 of [-MFD_X, MFD_X]) {
     // recessed back plate + four raised bezel lips
-    mipBlack.box(0.141, 0.141, 0.012, cx0, MFD_DY, 0.034);
-    mipAnod.box(0.141, 0.020, 0.030, cx0, MFD_DY + 0.0605, 0.045);
-    mipAnod.box(0.141, 0.020, 0.030, cx0, MFD_DY - 0.0605, 0.045);
-    mipAnod.box(0.020, 0.101, 0.030, cx0 - 0.0605, MFD_DY, 0.045);
-    mipAnod.box(0.020, 0.101, 0.030, cx0 + 0.0605, MFD_DY, 0.045);
+    mipBlack.box(0.165, 0.165, 0.012, cx0, MFD_DY, 0.034);
+    mipAnod.box(0.165, 0.026, 0.030, cx0, MFD_DY + 0.0695, 0.045);
+    mipAnod.box(0.165, 0.026, 0.030, cx0, MFD_DY - 0.0695, 0.045);
+    mipAnod.box(0.026, 0.113, 0.030, cx0 - 0.0695, MFD_DY, 0.045);
+    mipAnod.box(0.026, 0.113, 0.030, cx0 + 0.0695, MFD_DY, 0.045);
   }
 
   // 20 OSB pushbuttons per MFD — 5 per edge, one InstancedMesh for both.
@@ -235,11 +237,11 @@ export function createCockpit() {
     let oi = 0;
     for (const cx0 of [-MFD_X, MFD_X]) {
       for (let i = 0; i < 5; i++) {
-        const off = (i - 2) * 0.025;
-        setInstance(osb, oi++, cx0 + off, MFD_DY + 0.0705, 0.0615);
-        setInstance(osb, oi++, cx0 + off, MFD_DY - 0.0705, 0.0615);
-        setInstance(osb, oi++, cx0 - 0.0705, MFD_DY + off, 0.0615);
-        setInstance(osb, oi++, cx0 + 0.0705, MFD_DY + off, 0.0615);
+        const off = (i - 2) * 0.0225;
+        setInstance(osb, oi++, cx0 + off, MFD_DY + 0.0700, 0.0615);
+        setInstance(osb, oi++, cx0 + off, MFD_DY - 0.0700, 0.0615);
+        setInstance(osb, oi++, cx0 - 0.0700, MFD_DY + off, 0.0615);
+        setInstance(osb, oi++, cx0 + 0.0700, MFD_DY + off, 0.0615);
       }
     }
     osb.instanceMatrix.needsUpdate = true;
@@ -250,23 +252,36 @@ export function createCockpit() {
     roll: 0, pitch: 0, kts: 0, altFt: 0, g: 1, aoa: 0, vs: 0, gear: true, stall: false,
   }));
   const hsiTex = canvasTex(128, 128, (ctx, w, h) => drawHSI(ctx, w, h, { heading: 0 }));
-  const centerDy = mipDy(0.588);
-  for (const [x, tex, nm] of [[-0.055, adiTex, 'adiScreen'], [0.055, hsiTex, 'hsiScreen']]) {
-    mipBlack.cyl(0.0415, 0.0415, 0.012, 20, x, centerDy, 0.040, Math.PI / 2, 0, 0);
-    mipAnod.torus(0.0405, 0.006, 6, 20, x, centerDy, 0.052);
-    const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.0385, 24), screenMaterial(tex));
+  // Centre column (top -> bottom): ASI + ALT pair, ADI, HSI.
+  for (const [x, y, r, tex, nm] of [[0, 0.655, 0.0400, adiTex, 'adiScreen'], [0, 0.563, 0.0380, hsiTex, 'hsiScreen']]) {
+    const dy = mipDy(y);
+    mipBlack.cyl(r + 0.003, r + 0.003, 0.012, 24, x, dy, 0.040, Math.PI / 2, 0, 0);
+    mipAnod.torus(r + 0.002, 0.006, 6, 24, x, dy, 0.052);
+    const mesh = new THREE.Mesh(new THREE.CircleGeometry(r, 28), screenMaterial(tex));
     mesh.name = nm;
-    mesh.position.set(x, centerDy, 0.047);
+    mesh.position.set(x, dy, 0.047);
     mip.add(mesh);
   }
+  // Square instrument cases behind the round faces (the real bezels are
+  // square), and the AOA / VVI 'OFF' flag windows beside the ADI.
+  mipAnod.box(0.092, 0.090, 0.016, 0, mipDy(0.655), 0.036);
+  mipAnod.box(0.088, 0.086, 0.016, 0, mipDy(0.563), 0.036);
   {
-    const imDy = mipDy(0.544);
-    mipBlack.box(0.083, 0.040, 0.020, -0.160, imDy, 0.040);
+    const flagMat = new THREE.MeshStandardMaterial({ color: 0x5a2a08, emissive: 0xff7a1a, emissiveIntensity: 0.35, roughness: 0.6 });
+    const bFlags = new GeoBatch(flagMat);
+    for (const sx of [-1, 1]) bFlags.box(0.012, 0.022, 0.004, sx * 0.060, mipDy(0.675), 0.051);
+    bFlags.build(mip, 'adiOffFlags');
+  }
+  {
+    const imDy = mipDy(0.563);
+    mipBlack.box(0.060, 0.040, 0.020, -0.090, imDy, 0.040);
     const tex = canvasTex(158, 72, drawInstrMode);
-    const im = new THREE.Mesh(new THREE.PlaneGeometry(0.078, 0.036), screenMaterial(tex));
+    const im = new THREE.Mesh(new THREE.PlaneGeometry(0.056, 0.030), screenMaterial(tex));
     im.name = 'instrModePanel';
-    im.position.set(-0.160, imDy, 0.0505);
+    im.position.set(-0.090, imDy, 0.0505);
     mip.add(im);
+    // HSI course / heading knobs on the right of the HSI
+    for (const ky of [0.585, 0.541]) mipMetal.cyl(0.008, 0.009, 0.014, 12, 0.068, mipDy(ky), 0.052, Math.PI / 2, 0, 0);
   }
 
   // ---- left wing: AOA tape, airspeed, altimeter, VVI ---------------------
@@ -274,12 +289,12 @@ export function createCockpit() {
 
   // AOA tape: rectangular, 0.045 × 0.078, top of the left wing (sits a little
   // below the reference y so it clears the overhanging eyebrow annunciators).
-  const aoaTapeDy = mipDy(0.892);
-  mipBlack.box(0.053, 0.086, 0.018, -0.245, aoaTapeDy, 0.040);
+  const aoaTapeDy = mipDy(0.655);
+  mipBlack.box(0.040, 0.086, 0.018, -0.086, aoaTapeDy, 0.040);
   const aoaTex = canvasTex(90, 166, (ctx, w, h) => drawAoaTape(ctx, w, h, 11));
-  const aoaTapeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.078), screenMaterial(aoaTex));
+  const aoaTapeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.032, 0.078), screenMaterial(aoaTex));
   aoaTapeMesh.name = 'aoaTape';
-  aoaTapeMesh.position.set(-0.245, aoaTapeDy, 0.0515);
+  aoaTapeMesh.position.set(-0.086, aoaTapeDy, 0.0515);
   mip.add(aoaTapeMesh);
 
   // ---- gauge field: ASI/ALT/VVI left wing, RPM/FTIT/NOZ/FF + OIL/HYD right
@@ -321,7 +336,7 @@ export function createCockpit() {
   const icpBlack = new GeoBatch(matBlack);
   icpAnod.box(0.146, 0.128, 0.045, 0, 0, 0);
   icpAnod.box(0.160, 0.030, 0.060, 0, 0.070, -0.006);
-  icpAnod.box(0.160, 0.060, 0.070, 0, -0.072, -0.010);
+  icpAnod.box(0.160, 0.034, 0.070, 0, -0.059, -0.010);
   // dark recess the painted keypad plate is seated in (front face at z 0.0265)
   icpBlack.box(0.140, 0.120, 0.006, 0, 0, 0.0235);
   // 4 knurled thumbwheels along the top edge (SYM / BRT / RET DEPR / CONT)

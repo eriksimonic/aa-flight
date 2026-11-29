@@ -5,8 +5,8 @@
 // canopy sill rails (|x| 0.565, y 0.80) — the angular "∩" outline that frames
 // the main instrument panel. Under each cheek a dark side panel closes the
 // gap between the MIP edge (|x| 0.35) and the tub wall: switches and placards
-// on the left (IFF IDENT, LASER ARM, MASTER ARM, ALT REL), the stacked engine
-// dials on the right (NOZ POS, RPM, FTIT). Below the MIP, black louvered knee-
+// on the left (IFF IDENT, LASER ARM, MASTER ARM, ALT REL), the fuel quantity
+// and EPU fuel dials on the right. Below the MIP, black louvered knee-
 // well grilles sit either side of the centre pedestal.
 import * as THREE from 'three';
 
@@ -80,8 +80,8 @@ export function buildHood(b) {
         b.switches.add(new THREE.BoxGeometry(0.012, 0.012, 0.014), -0.420, y, -3.094);
       }
     } else {
-      // Right: stacked engine dials outboard of the right MFD.
-      for (const [y, r] of [[0.790, 0.030], [0.712, 0.030], [0.628, 0.034], [0.540, 0.030]]) {
+      // Right: fuel quantity (big) and EPU fuel dials (engine stack is on the MIP).
+      for (const [y, r] of [[0.735, 0.042], [0.585, 0.030]]) {
         b.black.add(new THREE.CylinderGeometry(r, r, 0.010, 20), 0.440, y, -3.094, Math.PI / 2, 0, 0);
         b.metal.add(new THREE.TorusGeometry(r, 0.0035, 5, 20), 0.440, y, -3.088);
         b.light.add(new THREE.BoxGeometry(0.003, r * 0.8, 0.003), 0.440, y + r * 0.3, -3.086, 0, 0, -0.6 - y);
