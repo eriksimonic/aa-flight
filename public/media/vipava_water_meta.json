@@ -25,6 +25,34 @@
       "a": "seaMask"
     }
   },
+  "coast": {
+    "url": "./media/vipava_coast_sdf.png",
+    "width": 4096,
+    "height": 4096,
+    "xMin": -51000.0,
+    "xMax": -4000.0,
+    "zMin": 8000.0,
+    "zMax": 48000.0,
+    "pxSizeX": 11.4746,
+    "pxSizeZ": 9.7656,
+    "rangeM": 400.0,
+    "encoding": {
+      "distance": "d metres, positive land, negative sea, clamped to +-rangeM",
+      "v16": "v = round((d + rangeM) / (2 * rangeM) * 65535)",
+      "R": "v >> 8",
+      "G": "v & 255",
+      "B": "255 land, 0 sea (full resolution sign)",
+      "A": 255,
+      "decode": "d = (R * 256 + G) / 65535 * (2 * rangeM) - rangeM"
+    },
+    "rowOrder": "row 0 = zMin (north), column 0 = xMin; flipY = false; uv = ((x - xMin) / (xMax - xMin), (z - zMin) / (zMax - zMin))",
+    "landSide": "OSM land-left rule; stored-frame land normal is (dz, -dx)",
+    "source": {
+      "coastline": "OpenStreetMap natural=coastline via Geofabrik slovenia-latest + nord-est-latest PBF",
+      "projection": "scripts/osm_pbf.py project(), lat0 45.8878, lon0 13.8869"
+    },
+    "generatedAt": "2026-11-29T17:17:34+00:00"
+  },
   "riversHd": {
     "url": "./media/vipava_rivers_sdf_hd.png",
     "width": 4096,
