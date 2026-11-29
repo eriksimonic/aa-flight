@@ -579,7 +579,12 @@ export const MARCH_FRAG = /* glsl */`
     vec4 hist = texture(tHistory, puv);
     // Reject history that disagrees wildly (disocclusion at terrain edges).
     float diff = abs(hist.a - cur.a);
-    float k = mix(0.9, 0.55, smoothstep(0.35, 0.8, diff)) * nearW;
+    // Far cloud is undersampled (long strides hop on and off small cumulus,
+    // per-pixel jitter decides hit or miss): there a big alpha difference is
+    // sampling noise, not disocclusion, so keep more history and let it
+    // converge instead of re-showing the raw noise every frame.
+    float farT = smoothstep(4000.0, 14000.0, length(P - uCamPos));
+    float k = mix(0.9, mix(0.55, 0.8, farT), smoothstep(0.35, 0.8, diff)) * nearW;
     return mix(cur, hist, k);
   }
 
@@ -784,6 +789,29 @@ export const COMPOSITE_FRAG = /* glsl */`
     return exp(-uSigma * od * 0.6);
   }
 
+  // 0..1: how far this view ray travels before it can reach cloud, i.e. how
+  // undersampled any cloud on it is (0 within ~2.5 km, 1 beyond ~12 km).
+  float cloudFarBlur(vec2 uv, float sceneZ) {
+    vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 rd = normalize((uCamWorld * vec4(normalize(vp.xyz / vp.w), 0.0)).xyz);
+    float hc = uCamPos.y;
+    float t;
+    if (hc < uShellBottom) {
+      t = shell(uCamPos, rd, uShellBottom).y;
+    } else if (hc <= uShellTop) {
+      // Inside the layer: cloud can be anywhere along the ray; only rays
+      // that stay in the layer for long (near-level) see far cloud.
+      vec2 o = shell(uCamPos, rd, uShellTop);
+      vec2 b = shell(uCamPos, rd, uShellBottom);
+      t = 0.5 * (b.x > 0.0 ? b.x : o.y);
+    } else {
+      t = shell(uCamPos, rd, uShellTop).x;
+    }
+    // Geometry in front of the layer hides it: no cloud, no blur needed.
+    if (t <= 0.0 || sceneZ < t * 0.9) return 0.0;
+    return smoothstep(2500.0, 12000.0, t);
+  }
+
   void main() {
     vec4 scene = texture(tDiffuse, vUv);
     float dc = texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r;
@@ -823,7 +851,41 @@ export const COMPOSITE_FRAG = /* glsl */`
     }
 
     vec4 cloud;
-    if (uDepthAware > 0.5) {
+    float farBlur = uDepthAware > 0.5 ? cloudFarBlur(vUv, linZ(dc)) : 0.0;
+    if (farBlur > 0.001) {
+      // Far cloud: depth-aware 4x4 gather whose kernel widens from the
+      // bilinear tent to a ~1.25 texel Gaussian, so the undersampled
+      // horizon band (tiny cumulus, long march strides) reads as soft
+      // cloud rather than low-res blocks. Near cumulus stay crisp.
+      float zc = linZ(dc);
+      vec2 lp = vUv * uLowSize - 0.5;
+      vec2 base = floor(lp) - 1.0;
+      float sig = mix(0.6, 1.25, farBlur);
+      float inv2s2 = 1.0 / (2.0 * sig * sig);
+      vec4 acc = vec4(0.0);
+      float wsum = 0.0;
+      vec4 nearest = vec4(0.0, 0.0, 0.0, 1.0);
+      float bestDz = 1e20;
+      for (int j = 0; j < 4; j++) {
+        for (int i = 0; i < 4; i++) {
+          vec2 tp = base + vec2(float(i), float(j));
+          vec2 d = tp - lp;
+          float tent = max(0.0, 1.0 - abs(d.x)) * max(0.0, 1.0 - abs(d.y));
+          float bw = mix(tent, exp(-dot(d, d) * inv2s2), farBlur);
+          if (bw <= 1e-5) continue;
+          ivec2 lpx = clamp(ivec2(tp), ivec2(0), ivec2(uLowSize) - 1);
+          ivec2 fpx = ivec2((vec2(lpx) + 0.5) * uFullSize / uLowSize);
+          float zi = linZ(texelFetch(tDepth, fpx, 0).r);
+          vec4 ci = texelFetch(tCloud, lpx, 0);
+          float dzr = abs(zi - zc) / max(zc, 1.0);
+          float w = bw * exp(-dzr * 40.0) + 1e-6 * bw;
+          acc += ci * w;
+          wsum += w;
+          if (dzr < bestDz) { bestDz = dzr; nearest = ci; }
+        }
+      }
+      cloud = wsum > 1e-4 ? acc / wsum : nearest;
+    } else if (uDepthAware > 0.5) {
       float zc = linZ(dc);
       vec2 lp = vUv * uLowSize - 0.5;
       vec2 base = floor(lp);
