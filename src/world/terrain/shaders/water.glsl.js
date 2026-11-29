@@ -70,6 +70,15 @@ export const DETAIL_WATER = /* glsl */`
     swShoreDist = mix( swShoreDist, swSeaTex.g * 250.0, swSeaEdge );
     swSediment = mix( swSediment, swSeaTex.b, swSeaEdge );
   }
+  // Coast box: depth follows the offshore distance to the OSM shoreline, not the
+  // 97 m EMODnet grid (whose shoal cells painted pale blobs over open water).
+  // Both terms are continuous in space, so there is no handoff seam: EMODnet is
+  // ramped to 0 at the OSM shore over 250 m, and a shelf floor (0 m at the
+  // shore, ~6 m at 60 m, ~12 m from 300 m out) keeps fake EMODnet shoals from
+  // reading as sand. swCoW fades the whole term out at the coast-box edge.
+  float swCoShelf = 12.0 * ( 1.0 - exp( -swCoShore / 90.0 ) );
+  float swCoDepth = max( swDepth * smoothstep( 0.0, 250.0, swCoShore ), swCoShelf );
+  swDepth = mix( swDepth, swCoDepth, swCoW );
 
   float swSeaBlend = smoothstep( 0.18, 0.72, swSeaMask );
   // Inside the coast box the SDF replaces the blurred mask: a single edge at d = 0.
