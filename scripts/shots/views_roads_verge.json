@@ -1,0 +1,7 @@
+[
+  { "name": "verge_user_morning", "x": -15320.5, "z": -6361.1, "y": 1093.3, "heading": 89.6, "pitch": -15.3, "fov": 60, "hour": 7.97, "weather": "few", "quality": "high" },
+  { "name": "verge_user_noon", "x": -15320.5, "z": -6361.1, "y": 1093.3, "heading": 89.6, "pitch": -15.3, "fov": 60, "hour": 13.0, "weather": "few", "quality": "high" },
+  { "name": "verge_forest_top_far", "x": -13800, "z": -6600, "agl": 2200, "heading": 90, "pitch": -80, "fov": 60, "hour": 13.0, "weather": "few", "quality": "high" },
+  { "name": "verge_forest_top_mid", "x": -13800, "z": -6600, "agl": 900, "heading": 90, "pitch": -80, "fov": 60, "hour": 13.0, "weather": "few", "quality": "high" },
+  { "name": "verge_forest_top_near", "x": -13800, "z": -6600, "agl": 350, "heading": 90, "pitch": -75, "fov": 60, "hour": 13.0, "weather": "few", "quality": "high" }
+]
