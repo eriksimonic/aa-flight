@@ -8,3 +8,7 @@ scripts/__pycache__/
 # by scripts/osm_pbf.py, never committed.
 theaters/.bake_cache/
 theaters/.bake_state/vipava_landuse_osm.json
+
+# Project-local scratch/cache (survives reboots, unlike /tmp): worker task prompts,
+# screenshot runs, shader-hash baselines
+.temp/

@@ -1,0 +1,113 @@
+// Terrain detail material: the stock Lambert material with the shared detail
+// uniforms layered on top through onBeforeCompile. Split out of terrainview.js.
+import * as THREE from 'three';
+import { ORTHO_TIERS, WATER_TIERS, LAND_TIERS, LANDUSE_TIERS, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
+import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_ALBEDO, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
+
+/**
+ * Shared uniforms for the terrain detail pass. `view` must already carry the
+ * neutral 1x1 textures (`_neutralOrtho`, ...) so the fallbacks are shared.
+ * The returned object outlives onBeforeCompile: retuning a theater only
+ * rewrites values, never recompiles the program.
+ */
+export function createDetailUniforms(view) {
+  return {
+    uTerrRockLight: { value: new THREE.Color(0xffffff) },
+    uTerrRockMid: { value: new THREE.Color(0xffffff) },
+    uTerrRockDark: { value: new THREE.Color(0xffffff) },
+    uTerrScree: { value: new THREE.Color(0xffffff) },
+    uTerrFieldA: { value: new THREE.Color(0xffffff) },
+    uTerrFieldB: { value: new THREE.Color(0xffffff) },
+    uTerrFieldC: { value: new THREE.Color(0xffffff) },
+    uTerrFieldD: { value: new THREE.Color(0xffffff) },
+    uTerrShape: { value: new THREE.Vector4(1, 0.8, 0.9, 0.4) },
+    uTerrStrata: { value: new THREE.Vector2(9.5, 0.9) },
+    uTerrSheen: { value: 0.05 },
+    uTerrSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
+    uTerrSunColor: { value: new THREE.Color(0xfff2d0) },
+    uTerrTime: { value: 0 },
+    uTerrSkyColor: { value: new THREE.Color(0x8fb4c8) },
+    // Satellite ortho tiers: neutral 1x1 fallbacks, disabled until vipava.
+    uOrthoHD: { value: view._neutralOrtho },
+    uOrthoReg: { value: view._neutralOrtho },
+    uOrthoMacro: { value: view._neutralOrtho },
+    uOrthoHDBounds: { value: orthoBoundsVec4(ORTHO_TIERS.hd) },
+    uOrthoRegBounds: { value: orthoBoundsVec4(ORTHO_TIERS.regional) },
+    uOrthoMacroBounds: { value: orthoBoundsVec4(ORTHO_TIERS.macro) },
+    uOrthoBlend: {
+      value: new THREE.Vector3(
+        ORTHO_TIERS.hd.blendM,
+        ORTHO_TIERS.regional.blendM,
+        ORTHO_TIERS.macro.blendM,
+      ),
+    },
+    uOrthoFlags: { value: new THREE.Vector4(0, 0, 0, 0) },
+    // F9 painter: neutral 1x1 edit texture, disabled until vipava.
+    uEditColorTex: { value: view._neutralEditColor },
+    uEditBounds: { value: new THREE.Vector4(-50000, -50000, 1 / 100000, 1 / 100000) },
+    uEditEnabled: { value: 0 },
+    // Single-surface sea + baked river SDFs: neutral 1x1 linear fallbacks.
+    uSeaMap: { value: view._neutralSea },
+    uRiverSdfHd: { value: view._neutralRiver },
+    uRiverSdfReg: { value: view._neutralRiver },
+    uSeaBounds: { value: waterBoundsVec4(WATER_TIERS.sea) },
+    uRiverHdBounds: { value: waterBoundsVec4(WATER_TIERS.riversHd) },
+    uRiverRegBounds: { value: waterBoundsVec4(WATER_TIERS.riversReg) },
+    uHasSeaMap: { value: 0 },
+    uHasRiverMap: { value: 0 },
+    // Baked road SDFs + city/night map: neutral 1x1 linear fallbacks.
+    uRoadSdfHd: { value: view._neutralRoad },
+    uRoadSdfReg: { value: view._neutralRoad },
+    uCityNight: { value: view._neutralCity },
+    uCityNightHd: { value: view._neutralCity },
+    uRoadHdBounds: { value: waterBoundsVec4(LAND_TIERS.roadsHd) },
+    uRoadRegBounds: { value: waterBoundsVec4(LAND_TIERS.roadsReg) },
+    uCityBounds: { value: waterBoundsVec4(LAND_TIERS.cityNight) },
+    uCityHdBounds: { value: waterBoundsVec4(LAND_TIERS.cityNightHd) },
+    // Metres per texel for the two city tiers (regional XZ, HD XZ). The
+    // shader uses them for the one-texel roof-relief gradient taps.
+    uCityPx: { value: new THREE.Vector4(48.852, 48.852, 9.768, 7.334) },
+    uHasRoadMap: { value: 0 },
+    uRoadSdfRangeM: { value: 60 },
+    uRoadMaxWidthM: { value: 32 },
+    uHasCityNight: { value: 0 },
+    uHasCityHd: { value: 0 },
+    // OSM land-use map: neutral 1x1 zero map until the Vipava bake arrives.
+    uLanduse: { value: view._neutralLanduse },
+    uLanduseBounds: { value: waterBoundsVec4(LANDUSE_TIERS.hd) },
+    uHasLanduse: { value: 0 },
+    uTime: { value: 0 },
+  };
+}
+
+/**
+ * Build the terrain material: a stock Lambert material whose shader is patched
+ * to read `detailUniforms` (see createDetailUniforms).
+ */
+export function createDetailMaterial(detailUniforms) {
+  // Keep the stock Lambert material: fog, directional/hemisphere lights and
+  // shadow lookups stay exactly as Three.js computes them, and the detail is
+  // layered on top through onBeforeCompile.
+  const material = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+    side: THREE.DoubleSide,
+    emissive: 0x1e2620,
+    emissiveIntensity: 0.42,
+  });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, detailUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + DETAIL_VERTEX_PARS)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + DETAIL_VERTEX_MAIN);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + DETAIL_FRAGMENT_PARS)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + DETAIL_ALBEDO)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + DETAIL_NORMAL)
+      .replace(
+        'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
+        'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;\n' + DETAIL_SHEEN,
+      );
+  };
+  material.customProgramCacheKey = () => 'terrain-detail-v3';
+  return material;
+}

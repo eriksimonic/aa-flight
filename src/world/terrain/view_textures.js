@@ -1,0 +1,506 @@
+// Satellite / baked-map texture binding for TerrainView. Mixed into the
+// TerrainView prototype by terrainview.js (see applyMixin).
+import * as THREE from 'three';
+import { TERRAIN_DETAILS } from './palettes.js';
+import { ORTHO_TIERS, WATER_TIERS, LAND_TIERS, LANDUSE_TIERS, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
+import { buildUrbanNightLights } from './night_lights.js';
+
+export class TerrainTextureMethods {
+  /**
+   * Bind the baked satellite tiers. Any tier may be null (a failed download
+   * just disables that level); `meta` is the parsed vipava_ortho_meta.json.
+   */
+  setOrthoTextures({ hd = null, regional = null, macro = null, meta = null } = {}) {
+    const u = this.detailUniforms;
+    const tiers = { hd, regional, macro };
+    const slots = [
+      ['hd', 'uOrthoHD', 'uOrthoHDBounds'],
+      ['regional', 'uOrthoReg', 'uOrthoRegBounds'],
+      ['macro', 'uOrthoMacro', 'uOrthoMacroBounds'],
+    ];
+    let any = 0;
+    for (const [key, texUniform, boundsUniform] of slots) {
+      const tex = tiers[key] || null;
+      if (tex) {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        // flipY = false + uv = (x-xMin)/spanX, (z-zMin)/spanZ: row 0 is zMin.
+        tex.flipY = false;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = 8;
+        tex.generateMipmaps = true;
+        tex.needsUpdate = true;
+        any++;
+      }
+      // Fill any missing bound from the meta entry or the bake defaults.
+      const src = ORTHO_TIERS[key];
+      const m = (meta && meta[key]) || {};
+      const merged = {
+        xMin: m.xMin ?? src.xMin,
+        xMax: m.xMax ?? src.xMax,
+        zMin: m.zMin ?? src.zMin,
+        zMax: m.zMax ?? src.zMax,
+        blendM: m.blendM ?? src.blendM,
+      };
+      u[texUniform].value = tex || this._neutralOrtho;
+      u[boundsUniform].value.copy(orthoBoundsVec4(merged));
+      u.uOrthoBlend.value.setComponent(['hd', 'regional', 'macro'].indexOf(key), merged.blendM);
+    }
+    u.uOrthoFlags.value.set(hd ? 1 : 0, regional ? 1 : 0, macro ? 1 : 0, any ? 1 : 0);
+    this._orthoState = any ? 'ready' : 'failed';
+    if (any) this._orthoBind = { hd, regional, macro, meta };
+  }
+
+  /** Disable the satellite drape (keeps the textures for a later re-bind). */
+  clearOrthoTextures() {
+    this.detailUniforms.uOrthoFlags.value.set(0, 0, 0, 0);
+  }
+
+  /**
+   * Bind the baked single-surface water tiers: the EMODnet sea bathymetry map
+   * (depth / shore distance / sediment / mask) and the two river SDF tiers
+   * (signed distance / flow direction / width). Any tier may be null; the
+   * shader then falls back to its neutral 1x1 map for that slot.
+   */
+  setWaterTextures({ sea = null, hd = null, reg = null, meta = null } = {}) {
+    const u = this.detailUniforms;
+    const prep = (tex) => {
+      if (!tex) return;
+      // Linear data, NOT sRGB: these channels are physical metres / masks.
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.flipY = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+    };
+    prep(sea);
+    prep(hd);
+    prep(reg);
+
+    const boundsFor = (key, texUniform, boundsUniform) => {
+      const src = WATER_TIERS[key];
+      const m = (meta && meta[key]) || {};
+      const merged = {
+        xMin: m.xMin ?? src.xMin,
+        xMax: m.xMax ?? src.xMax,
+        zMin: m.zMin ?? src.zMin,
+        zMax: m.zMax ?? src.zMax,
+      };
+      u[boundsUniform].value.copy(waterBoundsVec4(merged));
+    };
+    boundsFor('sea', 'uSeaMap', 'uSeaBounds');
+    boundsFor('riversHd', 'uRiverSdfHd', 'uRiverHdBounds');
+    boundsFor('riversReg', 'uRiverSdfReg', 'uRiverRegBounds');
+
+    u.uSeaMap.value = sea || this._neutralSea;
+    u.uRiverSdfHd.value = hd || this._neutralRiver;
+    u.uRiverSdfReg.value = reg || this._neutralRiver;
+    u.uHasSeaMap.value = sea ? 1 : 0;
+    u.uHasRiverMap.value = (hd || reg) ? 1 : 0;
+
+    const any = sea || hd || reg;
+    this._waterState = any ? 'ready' : 'failed';
+    if (any) this._waterBind = { sea, hd, reg, meta };
+  }
+
+  /** Disable the baked water maps (keeps the textures for a later re-bind). */
+  clearWaterTextures() {
+    const u = this.detailUniforms;
+    u.uHasSeaMap.value = 0;
+    u.uHasRiverMap.value = 0;
+  }
+
+  /**
+   * Bind the baked road SDF tiers and the city bump / night-light map. Any tier
+   * may be null; the shader then falls back to its neutral 1x1 map for that
+   * slot and keeps the corresponding pass disabled.
+   */
+  setLandscapeTextures({ roadsHd = null, roadsReg = null, cityNight = null,
+                         cityNightHd = null, meta = null } = {}) {
+    const u = this.detailUniforms;
+    const prep = (tex) => {
+      if (!tex) return;
+      // Linear data, NOT sRGB: these channels are physical metres / masks.
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.flipY = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+    };
+    prep(roadsHd);
+    prep(roadsReg);
+    prep(cityNight);
+    prep(cityNightHd);
+
+    const boundsFor = (key, boundsUniform) => {
+      const src = LAND_TIERS[key];
+      const m = (meta && meta[key]) || {};
+      u[boundsUniform].value.copy(waterBoundsVec4({
+        xMin: m.xMin ?? src.xMin,
+        xMax: m.xMax ?? src.xMax,
+        zMin: m.zMin ?? src.zMin,
+        zMax: m.zMax ?? src.zMax,
+      }));
+    };
+    boundsFor('roadsHd', 'uRoadHdBounds');
+    boundsFor('roadsReg', 'uRoadRegBounds');
+    boundsFor('cityNight', 'uCityBounds');
+    boundsFor('cityNightHd', 'uCityHdBounds');
+    // R/A decoding constants straight from the bake metadata, so a change in
+    // sdfRangeM or the width denominator can never silently reshape the roads.
+    const roadTierMeta = (meta && (meta.roadsHd || meta.roadsReg)) || {};
+    u.uRoadSdfRangeM.value = Number.isFinite(roadTierMeta.sdfRangeM)
+      ? roadTierMeta.sdfRangeM : 60;
+    u.uRoadMaxWidthM.value = Number.isFinite(roadTierMeta.maxWidthM)
+      ? roadTierMeta.maxWidthM : 32;
+    // One-texel world size per tier, straight from the bake metadata, so the
+    // roof-relief gradient taps always land exactly one texel apart.
+    const pxOf = (key) => {
+      const src = LAND_TIERS[key];
+      const m = (meta && meta[key]) || {};
+      const bx = (m.xMax ?? src.xMax) - (m.xMin ?? src.xMin);
+      const bz = (m.zMax ?? src.zMax) - (m.zMin ?? src.zMin);
+      return [
+        Math.abs(m.pxSizeX ?? bx / Math.max(1, (m.width ?? 2048) - 1)),
+        Math.abs(m.pxSizeZ ?? bz / Math.max(1, (m.height ?? 2048) - 1)),
+      ];
+    };
+    const [regPxX, regPxZ] = pxOf('cityNight');
+    const [hdPxX, hdPxZ] = pxOf('cityNightHd');
+    u.uCityPx.value.set(regPxX, regPxZ, hdPxX, hdPxZ);
+
+    u.uRoadSdfHd.value = roadsHd || roadsReg || this._neutralRoad;
+    // If only the HD bitmap arrived, the regional slot stays neutral (roads
+    // then end at the HD box instead of being smeared across the valley); if
+    // only the regional one arrived, the HD slot reuses it AND the HD bounds
+    // collapse onto the regional box, so the inset mix is exactly seamless.
+    if (roadsReg && !roadsHd) u.uRoadHdBounds.value.copy(u.uRoadRegBounds.value);
+    u.uRoadSdfReg.value = roadsReg || this._neutralRoad;
+    u.uCityNight.value = cityNight || this._neutralCity;
+    // Without an HD city map the shader falls back to the regional one; if only
+    // the HD map arrived its bounds collapse onto the regional box so the
+    // inset mix is a no-op instead of a hard edge.
+    u.uCityNightHd.value = cityNightHd || this._neutralCity;
+    if (cityNightHd && !cityNight) u.uCityBounds.value.copy(u.uCityHdBounds.value);
+    u.uHasRoadMap.value = (roadsHd || roadsReg) ? 1 : 0;
+    u.uHasCityNight.value = cityNight ? 1 : 0;
+    u.uHasCityHd.value = cityNightHd ? 1 : 0;
+
+    const any = roadsHd || roadsReg || cityNight || cityNightHd;
+    this._landState = any ? 'ready' : 'failed';
+    if (any) {
+      this._landBind = { roadsHd, roadsReg, cityNight, cityNightHd, meta };
+    }
+  }
+
+  /** Disable the baked roads + city/night maps (keeps them for a re-bind). */
+  clearLandscapeTextures() {
+    const u = this.detailUniforms;
+    u.uHasRoadMap.value = 0;
+    u.uHasCityNight.value = 0;
+    u.uHasCityHd.value = 0;
+  }
+
+  /**
+   * Bind the baked OSM land-use / cultivation map (R cultivation, G forest,
+   * B bare rock, A urban). The HD tier is used when it arrives, otherwise the
+   * regional bake; either way it occupies the single `uLanduse` sampler so the
+   * terrain shader stays at 12 sampler2D uniforms (well under the 16 limit).
+   */
+  setLanduseTextures({ hd = null, reg = null, meta = null } = {}) {
+    const u = this.detailUniforms;
+    const tex = hd || reg || null;
+    const key = hd ? 'hd' : 'reg';
+    if (tex) {
+      // Linear data, NOT sRGB: these channels are masks / class ramps.
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.flipY = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      // Mipmaps + anisotropy keep the 19.5 m HD land-use texels from aliasing
+      // into confetti on distant fields; the shader also band-limits every
+      // procedural row pattern with twNyquist().
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 8;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+    }
+    const src = LANDUSE_TIERS[key];
+    const metaKey = key === 'hd' ? 'landuseHd' : 'landuseReg';
+    const m = (meta && (meta[metaKey] || meta[key])) || {};
+    u.uLanduseBounds.value.copy(waterBoundsVec4({
+      xMin: m.xMin ?? src.xMin,
+      xMax: m.xMax ?? src.xMax,
+      zMin: m.zMin ?? src.zMin,
+      zMax: m.zMax ?? src.zMax,
+    }));
+    u.uLanduse.value = tex || this._neutralLanduse;
+    u.uHasLanduse.value = tex ? 1 : 0;
+    this._landuseState = tex ? 'ready' : 'failed';
+    if (tex) this._landuseBind = { hd, reg, meta };
+  }
+
+  /** Disable the baked land-use map (keeps the texture for a later re-bind). */
+  clearLanduseTextures() {
+    this.detailUniforms.uHasLanduse.value = 0;
+  }
+
+  /**
+   * Build the single-draw-call distant urban night-light sprite layer from the
+   * baked OSM urban zones, optionally refined with the OSM building records so
+   * active towns also get scattered facade/window pinpoints. Lights sit 3-7 m
+   * above the terrain, fade in beyond ~800 m (where the 3D houses recede) and
+   * are only visible at night. The whole layer is one THREE.Points cloud
+   * capped at ~2000 sprites.
+   * Returns the number of sprites placed (0 when there is nothing to draw).
+   */
+  setNightLightSources(zones, buildings = null) {
+    this.clearNightLightSources();
+    const points = buildUrbanNightLights(zones, 2000, buildings);
+    if (!points) return 0;
+    this._nightLights = points;
+    points.userData.count = points.userData.lightCount;
+    this.group.add(points);
+    return points.userData.lightCount;
+  }
+
+  /** Remove the urban night-light sprite layer from the scene. */
+  clearNightLightSources() {
+    if (!this._nightLights) return;
+    this.group.remove(this._nightLights);
+    this._nightLights.geometry.dispose();
+    this._nightLights.material.dispose();
+    this._nightLights = null;
+  }
+
+  /** Lazily load the baked water tiers once the Vipava theater is active. */
+  _ensureWaterTextures() {
+    if (this._waterState !== 'idle') return;
+    // Headless Node: no Image/TextureLoader, so stay on the neutral fallbacks.
+    if (typeof window === 'undefined' || typeof document === 'undefined'
+        || typeof fetch !== 'function') {
+      this._waterState = 'failed';
+      return;
+    }
+    this._waterState = 'loading';
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    fetch(this._waterMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((meta) => {
+        const urlFor = (key) => (meta && meta[key] && meta[key].url)
+          || './media/' + WATER_TIERS[key].f;
+        return Promise.all([
+          load(urlFor('sea')).catch(() => null),
+          load(urlFor('riversHd')).catch(() => null),
+          load(urlFor('riversReg')).catch(() => null),
+        ]).then(([sea, hd, reg]) => {
+          this.setWaterTextures({ sea, hd, reg, meta });
+          // A theater switch during the download keeps the bind cached but
+          // must not paint Adriatic water over a procedural theater.
+          if (this.theater !== 'vipava') this.clearWaterTextures();
+          if (!sea) console.warn('VIPAVA · EMODnet sea map unavailable, using height-field sea');
+          if (!hd && !reg) console.warn('VIPAVA · river SDF maps unavailable, rivers fall back to meshes');
+        });
+      })
+      .catch((err) => {
+        this._waterState = 'failed';
+        console.warn('VIPAVA · water map load failed', err);
+      });
+  }
+
+  /** Lazily load the baked road SDFs + city/night map for the Vipava theater. */
+  _ensureLandscapeTextures() {
+    if (this._landState !== 'idle') return;
+    // Headless Node: no Image/TextureLoader, so stay on the neutral fallbacks.
+    if (typeof window === 'undefined' || typeof document === 'undefined'
+        || typeof fetch !== 'function') {
+      this._landState = 'failed';
+      return;
+    }
+    this._landState = 'loading';
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    fetch(this._landMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((meta) => {
+        const urlFor = (key) => (meta && meta[key] && meta[key].url)
+          || './media/' + LAND_TIERS[key].f;
+        return Promise.all([
+          load(urlFor('roadsHd')).catch(() => null),
+          load(urlFor('roadsReg')).catch(() => null),
+          load(urlFor('cityNight')).catch(() => null),
+          load(urlFor('cityNightHd')).catch(() => null),
+        ]).then(([roadsHd, roadsReg, cityNight, cityNightHd]) => {
+          this.setLandscapeTextures({ roadsHd, roadsReg, cityNight, cityNightHd, meta });
+          // A theater switch during the download keeps the bind cached but must
+          // not paint baked roads or night lights over a procedural theater.
+          if (this.theater !== 'vipava') this.clearLandscapeTextures();
+          if (!roadsHd && !roadsReg) console.warn('VIPAVA · road SDF maps unavailable, keeping 3D road ribbons');
+          if (!cityNight) console.warn('VIPAVA · city/night map unavailable, distant towns stay flat');
+        });
+      })
+      .catch((err) => {
+        this._landState = 'failed';
+        console.warn('VIPAVA · landscape map load failed', err);
+      });
+  }
+
+  /** Lazily load the baked OSM land-use / cultivation map for the Vipava theater. */
+  _ensureLanduseTextures() {
+    if (this._landuseState !== 'idle') return;
+    // Headless Node: no Image/TextureLoader, so stay on the neutral fallback.
+    if (typeof window === 'undefined' || typeof document === 'undefined'
+        || typeof fetch !== 'function') {
+      this._landuseState = 'failed';
+      return;
+    }
+    this._landuseState = 'loading';
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    fetch(this._landuseMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((meta) => {
+        const urlFor = (key, metaKey) => (meta && meta[metaKey] && meta[metaKey].url)
+          || './media/' + LANDUSE_TIERS[key].f;
+        return Promise.all([
+          load(urlFor('hd', 'landuseHd')).catch(() => null),
+          load(urlFor('reg', 'landuseReg')).catch(() => null),
+        ]).then(([hd, reg]) => {
+          this.setLanduseTextures({ hd, reg, meta });
+          // A theater switch during the download keeps the bind cached but must
+          // not paint OSM cultivation over a procedural theater.
+          if (this.theater !== 'vipava') this.clearLanduseTextures();
+          if (!hd && !reg) console.warn('VIPAVA · land-use map unavailable, cultivation stays procedural');
+        });
+      })
+      .catch((err) => {
+        this._landuseState = 'failed';
+        console.warn('VIPAVA · land-use map load failed', err);
+      });
+  }
+
+  /**
+   * Bind the F9 painter's RGBA tint/saturation grid. `bounds` is the painter's
+   * world rectangle; omitting it reuses whatever the texture was baked against.
+   * Passing null restores the neutral 1x1 texture and disables the overlay.
+   */
+  setEditColorTexture(tex, bounds = null) {
+    const u = this.detailUniforms;
+    u.uEditColorTex.value = tex || this._neutralEditColor;
+    if (bounds) {
+      const spanX = bounds.xMax - bounds.xMin;
+      const spanZ = bounds.zMax - bounds.zMin;
+      if (spanX > 0 && spanZ > 0) {
+        u.uEditBounds.value.set(bounds.xMin, bounds.zMin, 1 / spanX, 1 / spanZ);
+      }
+    }
+    u.uEditEnabled.value = tex ? 1 : 0;
+  }
+
+  /** Hide the painted colour overlay (the edit grid itself stays in memory). */
+  clearEditColorTexture() {
+    const u = this.detailUniforms;
+    u.uEditColorTex.value = this._neutralEditColor;
+    u.uEditEnabled.value = 0;
+  }
+
+  /**
+   * Drop every cached tile that overlaps the world rectangle so freshly
+   * streamed DEM (live AWS Terrarium tiles) is re-sampled into geometry.
+   * Returns the number of tiles invalidated.
+   */
+  invalidateBounds(xMin, xMax, zMin, zMax) {
+    let dropped = 0;
+    for (const [key, mesh] of this.tiles) {
+      const parts = key.split(':');
+      const x = Number(parts[1]);
+      const z = Number(parts[2]);
+      const size = mesh.userData?.size ?? 0;
+      if (x > xMax || x + size < xMin || z > zMax || z + size < zMin) continue;
+      // Do not remove the mesh: it keeps drawing until the replacement tile
+      // (freshly sampled from the streamed DEM) is built and swapped in.
+      this.tiles.delete(key);
+      this._stale.delete(key);
+      this._staleTiles.set(key, mesh);
+      dropped++;
+    }
+    // Force the next update() to re-queue the missing leaves immediately.
+    if (dropped) this.lastBuildX = Infinity;
+    return dropped;
+  }
+
+  /** Lazily load the baked satellite tiers once the Vipava theater is active. */
+  _ensureOrthoTextures() {
+    if (this._orthoState !== 'idle') return;
+    // Headless Node: no Image/TextureLoader, so stay on the neutral fallbacks.
+    if (typeof document === 'undefined' || typeof fetch !== 'function') {
+      this._orthoState = 'failed';
+      return;
+    }
+    this._orthoState = 'loading';
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
+    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    fetch(this._orthoMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((meta) => {
+        const resolved = {};
+        for (const key of ['hd', 'regional', 'macro']) {
+          const m = (meta && meta[key]) || {};
+          resolved[key] = m.url || './media/' + ORTHO_TIERS[key].f;
+        }
+        return Promise.all([
+          load(resolved.hd).catch(() => null),
+          load(resolved.regional).catch(() => null),
+          load(resolved.macro).catch(() => null),
+        ]).then(([hd, regional, macro]) => {
+          this.setOrthoTextures({ hd, regional, macro, meta });
+          // A theater switch during the download leaves the bind cached but
+          // must not paint satellite imagery over a procedural theater.
+          if (this.theater !== 'vipava') this.clearOrthoTextures();
+          if (!hd && !regional && !macro) {
+            console.warn('VIPAVA · ortho imagery unavailable, keeping procedural terrain');
+          }
+        });
+      })
+      .catch((err) => {
+        this._orthoState = 'failed';
+        console.warn('VIPAVA · ortho imagery load failed', err);
+      });
+  }
+
+  /** Copy the active theater's rock/field tuning into the shader uniforms. */
+  _applyDetailPalette() {
+    const d = TERRAIN_DETAILS[this.theater] || TERRAIN_DETAILS.temperate;
+    const u = this.detailUniforms;
+    const col = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+    u.uTerrRockLight.value.copy(col(d.rockColors[0]));
+    u.uTerrRockMid.value.copy(col(d.rockColors[1]));
+    u.uTerrRockDark.value.copy(col(d.rockColors[2]));
+    u.uTerrScree.value.copy(col(d.rockColors[3]));
+    u.uTerrFieldA.value.copy(col(d.fieldColors[0]));
+    u.uTerrFieldB.value.copy(col(d.fieldColors[1]));
+    u.uTerrFieldC.value.copy(col(d.fieldColors[2]));
+    u.uTerrFieldD.value.copy(col(d.fieldColors[3]));
+    u.uTerrShape.value.set(d.detailAlbedo, d.bump, d.rock, d.field);
+    u.uTerrStrata.value.set(d.strataPeriod, d.strataContrast);
+    u.uTerrSheen.value = d.sheen;
+  }
+}

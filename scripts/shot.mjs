@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Headless screenshot runner for Falcon Infinite. See scripts/shots/README.md.
 //
-//   node scripts/shot.mjs --views scripts/shots/views_baseline.json --out /tmp/shots/run1 [--only a,b]
+//   node scripts/shot.mjs --views scripts/shots/views_baseline.json --out .temp/shots/run1 [--only a,b]
 //   node scripts/shot.mjs --out DIR --name foo --place ajdovscina --agl 400 --heading 90 --pitch -25
 //   add --quality low|medium|high to either form (a view's own "quality" overrides it)
 

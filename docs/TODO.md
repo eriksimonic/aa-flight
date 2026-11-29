@@ -12,8 +12,8 @@ the primary agent plans, reviews `git diff`, runs the gate and looks at shots.
 - [x] `scripts/img_diff.py` (Pillow) — noise floor between identical runs ≈ 0.04 mean
 - [x] `scripts/agents/haiku_task.sh` worker launcher
 - [ ] Capture the full 11-view **pre-refactor baseline**:
-      `node scripts/shot.mjs --views scripts/shots/views_baseline.json --out /tmp/shots/baseline`
-      (keep it — every refactor step diffs against it; /tmp is wiped on reboot, re-capture from the
+      `node scripts/shot.mjs --views scripts/shots/views_baseline.json --out .temp/shots/baseline`
+      (keep it — every refactor step diffs against it; `.temp/` is gitignored and survives reboots; re-capture from the
       Phase-0 commit if needed)
 - [ ] Check the quality preset the user flies with vs. the headless default (the user's screenshots
       show diagonal stripes that the headless "village_branik_low" shot does not) — add a `quality`

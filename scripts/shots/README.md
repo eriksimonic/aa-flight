@@ -7,11 +7,11 @@
 
 ```bash
 # Batch from the view list (reuses a running dev server on :5173, else starts vite)
-node scripts/shot.mjs --views scripts/shots/views_baseline.json --out /tmp/shots/before
-node scripts/shot.mjs --views scripts/shots/views_baseline.json --only town_ajdovscina_top,night_valley_high --out /tmp/shots/x
+node scripts/shot.mjs --views scripts/shots/views_baseline.json --out .temp/shots/before
+node scripts/shot.mjs --views scripts/shots/views_baseline.json --only town_ajdovscina_top,night_valley_high --out .temp/shots/x
 
 # One view
-node scripts/shot.mjs --out /tmp/shots/one --name foo --place ajdovscina --agl 400 --heading 90 --pitch -25
+node scripts/shot.mjs --out .temp/shots/one --name foo --place ajdovscina --agl 400 --heading 90 --pitch -25
 ```
 
 Options: `--url` (default `http://127.0.0.1:5173/`), `--width`/`--height` (1600x900),
@@ -25,7 +25,7 @@ Each run uses a fresh profile in a temp dir, which is removed on exit.
 ## Diff
 
 ```bash
-python3 -I scripts/img_diff.py /tmp/shots/before /tmp/shots/after --out /tmp/shots/diff --threshold 12
+python3 -I scripts/img_diff.py .temp/shots/before .temp/shots/after --out .temp/shots/diff --threshold 12
 ```
 
 Prints per-image mean diff per channel, max diff, and `% pixels with max channel diff > threshold`.
@@ -35,5 +35,9 @@ The last line is `MAX_MEAN_DIFF=<value>`, the largest per-image mean diff (avera
 ## Interpreting results
 
 Measured noise floor between two identical runs: ~0.04 mean (night views are the noisiest).
+**Discard the first run after a reboot / cold start** (cold GPU shader + texture caches): it
+differed by ~6 mean (clouds) from every later run of the same commit. Warm up with one throwaway run.
+The coast view's animated water can exceed 0.2% changed pixels on its own; judge it by mean.
+
 Treat a refactor as visually identical when every view has mean diff < 0.2 and < 0.2% changed pixels.
 Check the amplified diff images before trusting a small number.
