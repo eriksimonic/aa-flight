@@ -77,10 +77,20 @@ Target: as photoreal as possible, cinematic, mostly low level; 8 GB GPU / WebGL2
      `node scripts/shot.mjs --views scripts/shots/views_artifacts.json --width 1610 --height 1198`
    - cobblestone-like cellular pattern on meadows/forest floor (visible in `village_branik_low`)
    - pale blotches on hillsides
-2. [ ] **Towns** — remove the pink tiled-roof grid stamped on the urban mask; urban ground =
-   ortho + asphalt/courtyard/garden mix driven by building + road SDF; better building
-   materials (wall/roof variation, real roof shapes per footprint, LiDAR heights later)
-3. [ ] **Roads** — near-black ribbons → real asphalt albedo / wear / verge blending
+2. [ ] **Towns** — diagnosis 2026-11-29 (Nova Gorica, `.temp/shots/live/ng_overlay_1km.png`):
+   OSM buildings ARE used, but `bake_vipava_osm.py` reduces each footprint to one min-area OBB
+   (clamped 4–120 m) under a 35k stratified budget; ortho is Esri z13 ≈ 9.8 m/px (roofs = 1 px);
+   urban ground is a pink/orange fill with stripes. Plan (standard GIS-autogen pipeline):
+   - [ ] T1 bake every footprint polygon + height/levels/roof:shape/kind → `vipava_footprints.bin` (FPRT, 500 m tiles)
+   - [ ] T2 extrude real footprints: walls + roofs (gable/hip via OBB when rectangular, straight-skeleton-lite
+     or flat otherwise), metre-UV facades per kind, merged per tile, near/mid/far LOD; far = roofs baked into ground
+   - [ ] T4 urban ground = ortho + neutral grade, no pink tint/stripes
+   - [ ] high-res town ortho (item 4, GURS DOF) so photo roofs sit under 3D roofs
+3. [ ] **Roads** — T3: near streets as real-width ribbons from OSM centre lines (`vipava_streets.bin`),
+   SDF road paint fades out inside the ribbon range (raster SDF is 9.8 m/px, min render width 10.7 m
+   → 4.5 m streets drawn 2.4× too wide); asphalt albedo, not black
+3b. [ ] **Coast** — C1/C2 landed 2026-11-29 (OSM coast SDF drawn on the terrain mesh, ocean plane removed);
+   C3 = DEM coast conditioning (sea texels = 0 m, coastal land ≥ 0.5 m) + shallow tint from offshore distance
 4. [ ] **Imagery** — fetch Slovenian GURS DOF orthophoto (0.25–0.5 m) for the HD tier, Italian
    AGEA/Regione FVG ortho for the west; cache in `theaters/.bake_cache/` (gitignored);
    harmonize seams (existing `harmonize_vipava_ortho.py` / planned CIELAB pass)
