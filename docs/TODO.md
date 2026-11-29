@@ -95,6 +95,15 @@ Target: as photoreal as possible, cinematic, mostly low level; 8 GB GPU / WebGL2
    → 4.5 m streets drawn 2.4× too wide); asphalt albedo, not black
 3b. [ ] **Coast** — C1/C2 landed 2026-11-29 (OSM coast SDF drawn on the terrain mesh, ocean plane removed);
    C3 = DEM coast conditioning (sea texels = 0 m, coastal land ≥ 0.5 m) + shallow tint from offshore distance
+   - [x] R2 (4599349) verge relative to ground + sub-pixel corridor averaging; gravel ribbons darker, tapered
+   - [ ] R3 main roads (motorway/trunk/primary) missing from street ribbons → vanish < 1.4 km (roadnet is
+     bridges-only); black bridge decks (#333633), deck stopping mid-Soča
+   - [ ] R4 road cuts on steep side-hills: DEM bench (≥ 2.5 px cosine blend) leaves a stretched-photo scar above
+     the road (user, minor) → narrower bench / cross-slope on side-hills + rock/earth cut-face material
+   - [ ] W1 river widths: Soča baked 68–146 m vs ~50 m in the photo; river SDF min half width 0.85 texel
+     (16.6 m channel) = same inflation as old roads; check OSM water=river polygons incl. gravel bars
+   - [ ] V2 3D trees from OSM land-use (cells.js used pure fbm noise → trees in fields); later ARSO LiDAR CHM
+   - [ ] backlit far trees turn into black dots at low sun (08:00 looking east)
 3c. [ ] **Lakes** (user 2026-11-29) — each lake keeps its real colour: per-lake colour map baked from the ortho
    (eroded polygon, robust, smoothed) + clarity + reservoir drawdown band; override table for lakes without photo.
    L1 = Vogršček only (muddy olive green, turbid). Bohinj (emerald, clear) / Cerknica (blue-green) later — no hi-res data yet
