@@ -250,7 +250,7 @@ export class BuildingSystem {
     this.customRoadMesh.visible = false;
     this.scene.add(this.customRoadMesh);
     this.customGravelMaterial = new THREE.MeshLambertMaterial({
-      color: 0x9a9184, // light gravel / dust, ~0.3 linear albedo
+      color: 0x6f6a61, // dusty grey-brown gravel, ~0.16 linear: matches the SDF dirt beside it (roads.glsl.js)
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -1,

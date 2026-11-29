@@ -563,8 +563,9 @@ export class BuildingRebuildMethods {
     }
   }
 
-  _rebuildStreetRibbons(streets, mesh = this.roadMesh, lift = undefined) {
-    const data = buildStreetRibbonData(streets, terrainHeight, lift === undefined ? {} : { lift });
+  _rebuildStreetRibbons(streets, mesh = this.roadMesh, lift = undefined, taper = 0) {
+    const data = buildStreetRibbonData(streets, terrainHeight,
+      { ...(lift === undefined ? {} : { lift }), taper });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
@@ -600,7 +601,7 @@ export class BuildingRebuildMethods {
 
     const { paved, gravel } = this._gatherCustomStreets(camX, camZ, STREET_MESH_RANGE + STREET_MESH_MARGIN);
     this._rebuildStreetRibbons(paved, this.customRoadMesh, 0.34);
-    this._rebuildStreetRibbons(gravel, this.customGravelMesh, 0.30);
+    this._rebuildStreetRibbons(gravel, this.customGravelMesh, 0.30, 3.0);
     this._customStreetX = camX;
     this._customStreetZ = camZ;
     this.stats.customStreets = paved.length + gravel.length;

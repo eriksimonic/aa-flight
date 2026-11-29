@@ -123,6 +123,14 @@ ${DETAIL_WATER}
           float hE = max( rwHalfW, 0.5 * max( fw, 0.6 * rwTexelM ) );
           float aa = max( fw * 0.5, 0.10 );
           float rwInk = rwHalfW / max( hE, 0.001 );
+          // Sub-pixel corridor: once a road is narrower than its pixel, the
+          // pixel sees asphalt PLUS its ~2.4 m verges / canopy clearing, so the
+          // thin line carries their area-weighted average (a faint light thread
+          // through forest, as in aerial photos) instead of vanishing.
+          float rwVergeOn = rwWidthGate * ( 1.0 - roadGravel ) * rwStreetFade;
+          float rwCorrHalf = rwHalfW + 2.4 * rwVergeOn;
+          float rwCorrInk = min( 1.0, rwCorrHalf / max( hE, 0.001 ) );
+          float rwSub = clamp( 1.0 - rwInk, 0.0, 1.0 );
           float rwLine = 1.0 - smoothstep( hE - aa, hE + aa, roadDistM );
 
           // -- Gravel / dusty verge, 0..2.5 m outside the paved asphalt edge
@@ -138,9 +146,21 @@ ${DETAIL_WATER}
                     + thNoise( rwP * ( 1.0 / 5.0 ), 733.0 ).x * 0.4;
               rwPeb = mix( 0.5, rwPeb, rwPebFade );
             }
-            vec3 rwGravel = mix( vec3( 0.30, 0.28, 0.24 ),
-                                 vec3( 0.50, 0.47, 0.40 ), rwPeb );
-            terrAlb = mix( terrAlb, rwGravel, rwShoulder * 0.55 );
+            // Verge is RELATIVE to the local ground, never an absolute tan: the
+            // ground luminance lifted 5-22% by grit, desaturated toward dusty
+            // grey-brown, and hard-capped at 1.28x the ground per channel. Forest
+            // floor therefore stays dark and cannot grow a pale outline.
+            float rwVergeLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
+            vec3 rwVerge = mix( vec3( rwVergeLum ), terrAlb, 0.55 )
+                         * mix( 1.05, 1.22, rwPeb )
+                         * vec3( 1.03, 1.00, 0.94 );
+            rwVerge = min( rwVerge, terrAlb * 1.28 + 0.01 );
+            // Strength: 0.55 on open land, <= 0.25 under forest.
+            float rwVergeStr = mix( 0.55, 0.25, smoothstep( 0.30, 0.85, forestMask ) );
+            // Pixel-footprint coverage of the ~2.4 m band: a verge narrower than
+            // a pixel fades out instead of drawing a bright double outline.
+            float rwVergeInk = clamp( 2.4 / max( pxM, 0.05 ), 0.0, 1.0 );
+            terrAlb = mix( terrAlb, rwVerge, rwShoulder * rwVergeStr * rwVergeInk );
           }
 
           // -- Weathered charcoal asphalt with Nyquist-filtered aggregate.
@@ -214,6 +234,19 @@ ${DETAIL_WATER}
             // while an unpaved track feathers into the surrounding ground at
             // ~half strength so its verges blend instead of striping.
             float rwSurfW = roadMask * mix( 1.0, 0.52, roadGravel );
+            if ( rwSub > 0.01 && rwVergeOn > 0.01 ) {
+              float rwCLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
+              float rwCForest = smoothstep( 0.30, 0.85, forestMask );
+              // Grass / gravel clearing: brighter than dark canopy, only a touch
+              // brighter than open ground; capped relative to the ground.
+              vec3 rwClear = mix( vec3( rwCLum ), terrAlb, 0.6 ) * mix( 1.12, 1.75, rwCForest );
+              rwClear = min( rwClear, terrAlb * 1.9 + 0.01 );
+              float rwClearShare = 2.4 * rwVergeOn / max( rwCorrHalf, 0.001 );
+              vec3 rwCorrCol = mix( rwSurface, rwClear, rwClearShare );
+              float rwCorrW = rwLine * rwCorrInk * rwWidthGate * mix( rwStreetFade, 1.0, roadGravel );
+              rwSurface = mix( rwSurface, rwCorrCol, rwSub );
+              rwSurfW = mix( rwSurfW, rwCorrW, rwSub );
+            }
             terrAlb = mix( terrAlb, rwSurface, rwSurfW );
 
             // -- Dashed white centreline + thin painted edge lines. Only for
@@ -238,7 +271,10 @@ ${DETAIL_WATER}
               float rwPaint = clamp( rwCentreLine * 0.85 + rwEdgeLine * 0.70, 0.0, 1.0 );
               // Worn paint fades where the aggregate has already dissolved.
               rwPaint *= 1.0 - smoothstep( 0.35, 0.9, rwAggFade );
-              terrAlb = mix( terrAlb, vec3( 0.82, 0.81, 0.76 ), rwPaint * rwMarkFade * 0.85 );
+              // Paint covers ~0.3 m per line: at distance it can never be
+              // brighter than its share of the pixel (no white dotted lines).
+              float rwPaintInk = clamp( 0.30 / max( pxM, 0.05 ), 0.0, 1.0 );
+              terrAlb = mix( terrAlb, vec3( 0.82, 0.81, 0.76 ), rwPaint * rwMarkFade * 0.85 * rwPaintInk );
             }
           }
         }

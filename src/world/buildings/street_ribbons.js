@@ -21,6 +21,21 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
   const lift = options.lift ?? 0.32;
   const skirt = options.skirt ?? 1.2;
 
+  // options.taper (metres): width tapers linearly to ~0 over this length at
+  // every segment END that no other segment shares, so a way that stops in a
+  // field fades out instead of ending in a blunt cut. Shared vertices (the
+  // polyline joints inside one way, and junctions) are never tapered.
+  const taperLen = options.taper ?? 0;
+  const endCount = new Map();
+  if (taperLen > 0) {
+    for (const r of streets) {
+      if (!r) continue;
+      for (const k of [`${r.x1},${r.z1}`, `${r.x2},${r.z2}`]) {
+        endCount.set(k, (endCount.get(k) ?? 0) + 1);
+      }
+    }
+  }
+
   const prep = [];
   let quads = 0;
   for (const r of streets) {
@@ -30,7 +45,9 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
     const l = Math.hypot(dx, dz);
     if (!(l > 0.5) || !(r.width > 0)) continue;
     const n = Math.max(1, Math.ceil(l / step));
-    prep.push({ r, dx, dz, l, n, tx: dx / l, tz: dz / l });
+    const freeA = taperLen > 0 && endCount.get(`${r.x1},${r.z1}`) === 1;
+    const freeB = taperLen > 0 && endCount.get(`${r.x2},${r.z2}`) === 1;
+    prep.push({ r, dx, dz, l, n, tx: dx / l, tz: dz / l, freeA, freeB });
     quads += n;
   }
 
@@ -45,7 +62,7 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
   let segments = 0;
 
   for (const p of prep) {
-    const { r, dx, dz, l, n, tx, tz } = p;
+    const { r, dx, dz, l, n, tx, tz, freeA, freeB } = p;
     const rx = -tz; // right-hand perpendicular
     const rz = tx;
     const half = r.width * 0.5;
@@ -55,10 +72,19 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
       const t = i / n;
       const cx = r.x1 + dx * t;
       const cz = r.z1 + dz * t;
-      const lx = cx + rx * half;
-      const lz = cz + rz * half;
-      const qx = cx - rx * half;
-      const qz = cz - rz * half;
+      // Taper factor for free (unshared) ends; 1 everywhere else. Floored at
+      // 2% so the cross-section never collapses to a zero-length normal.
+      let fT = 1;
+      if (taperLen > 0) {
+        if (freeA) fT = Math.min(fT, (t * l) / taperLen);
+        if (freeB) fT = Math.min(fT, ((1 - t) * l) / taperLen);
+        fT = Math.max(0.02, Math.min(1, fT));
+      }
+      const h = half * fT;
+      const lx = cx + rx * h;
+      const lz = cz + rz * h;
+      const qx = cx - rx * h;
+      const qz = cz - rz * h;
       const ly = heightAt(lx, lz) + lift;
       const qy = heightAt(qx, qz) + lift;
       const v = (t * l) / lane;
