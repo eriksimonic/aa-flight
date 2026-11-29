@@ -683,7 +683,9 @@ export class AppLoopMethods {
           sunFlare = smoothstep(0.12, 0.55, sunFacing)
             * smoothstep(-0.02, 0.18, sunElev)
             * (1 - overcast * 0.85)
-            * (1 - Math.min(1, Math.hypot(ndcX, ndcY) * 0.55));
+            * (1 - Math.min(1, Math.hypot(ndcX, ndcY) * 0.55))
+            // Volumetric clouds between the eye and the sun kill the flare.
+            * (this.clouds?.sunTransmittance ?? 1);
         }
 
         opt.sunScreenX = ndcX * 0.5 + 0.5;

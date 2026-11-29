@@ -1,8 +1,9 @@
 [
-  { "name": "clouds_user_dusk_overcast", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 95.8, "pitch": 0.2, "fov": 66, "hour": 18.27, "weather": "overcast", "quality": "high" },
-  { "name": "clouds_noon_few", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 95.8, "pitch": 3, "fov": 66, "hour": 13.0, "weather": "few", "quality": "high" },
-  { "name": "clouds_noon_scattered", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 200, "pitch": 4, "fov": 66, "hour": 13.0, "weather": "scattered", "quality": "high" },
-  { "name": "clouds_noon_overcast", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 95.8, "pitch": 3, "fov": 66, "hour": 13.0, "weather": "overcast", "quality": "high" },
-  { "name": "clouds_above_scattered", "x": -12873.4, "z": -1768.1, "y": 4200, "heading": 95.8, "pitch": -12, "fov": 66, "hour": 15.0, "weather": "scattered", "quality": "high" },
-  { "name": "clouds_morning_few_sun", "x": -15320.5, "z": -6361.1, "y": 1093.3, "heading": 89.6, "pitch": 6, "fov": 60, "hour": 7.97, "weather": "few", "quality": "high" }
+  {"name": "clouds_user_dusk_overcast", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 95.8, "pitch": 0.2, "fov": 66, "hour": 18.27, "weather": "overcast", "quality": "high"},
+  {"name": "clouds_noon_few", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 95.8, "pitch": 3, "fov": 66, "hour": 13.0, "weather": "few", "quality": "high"},
+  {"name": "clouds_noon_scattered", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 200, "pitch": 4, "fov": 66, "hour": 13.0, "weather": "scattered", "quality": "high"},
+  {"name": "clouds_noon_overcast", "x": -12873.4, "z": -1768.1, "y": 848.3, "heading": 95.8, "pitch": 3, "fov": 66, "hour": 13.0, "weather": "overcast", "quality": "high"},
+  {"name": "clouds_above_scattered", "x": -12873.4, "z": -1768.1, "y": 4200, "heading": 95.8, "pitch": -12, "fov": 66, "hour": 15.0, "weather": "scattered", "quality": "high"},
+  {"name": "clouds_morning_few_sun", "x": -15320.5, "z": -6361.1, "y": 1093.3, "heading": 89.6, "pitch": 6, "fov": 60, "hour": 7.97, "weather": "few", "quality": "high"},
+  {"name": "clouds_far_shadows", "x": -12873.4, "z": -1768.1, "y": 1100, "heading": 95.8, "pitch": -5, "fov": 60, "hour": 14.0, "weather": "scattered", "quality": "high"}
 ]

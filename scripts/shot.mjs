@@ -223,7 +223,16 @@ class Cdp {
   }
   _onMessage(data) {
     const msg = JSON.parse(String(data));
-    if (msg.id === undefined) return; // event
+    if (msg.id === undefined) { // event
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails;
+        log(`[page exception] ${(d.exception?.description || d.text || '').slice(0, 2000)}`);
+      } else if (msg.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(msg.params.type)) {
+        const txt = msg.params.args.map((a) => a.value ?? a.description ?? '').join(' ');
+        log(`[console.${msg.params.type}] ${txt.slice(0, 4000)}`);
+      }
+      return;
+    }
     const p = this.pending.get(msg.id);
     if (!p) return;
     this.pending.delete(msg.id);
@@ -390,6 +399,7 @@ async function main() {
   log(`chrome devtools port ${port}`);
   const cdp = await connectPage(port);
   try {
+    await cdp.send('Runtime.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     // nobridge: the page must not poll the shared MCP bridge (grab_view.mjs
     // would otherwise capture this headless page instead of the user's tab).
@@ -399,7 +409,17 @@ async function main() {
     if (nav.errorText) throw new Error(`navigate failed: ${nav.errorText}`);
     await waitReady(cdp);
     log('app ready');
+    // --pre-eval EXPR: evaluated in the page before the views (debug toggles).
+    if (args['pre-eval']) {
+      try { log(`[pre-eval] ${JSON.stringify(await evaluate(cdp, args['pre-eval'], true))}`); }
+      catch (e) { log(`[pre-eval error] ${e.message}`); }
+    }
     const failures = await runViews(cdp, views, outDir, width, height, url, globalQuality);
+    // --eval EXPR: print a JSON-able expression evaluated in the page after the views.
+    if (args.eval) {
+      try { log(`[eval] ${JSON.stringify(await evaluate(cdp, args.eval, true))}`); }
+      catch (e) { log(`[eval error] ${e.message}`); }
+    }
     return failures > 0 ? 1 : 0;
   } finally {
     cdp.close();

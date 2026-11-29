@@ -1344,8 +1344,12 @@ export class McpBridge {
     }
 
     // Render synchronously so the framebuffer is valid even without
-    // preserveDrawingBuffer.
-    attempt(() => app.renderer.render(app.scene, app.camera));
+    // preserveDrawingBuffer. Go through PostFX (volumetric clouds, bloom,
+    // tonemap, optics) so the capture matches what the player sees.
+    attempt(() => {
+      if (app.postfx && typeof app.postfx.render === 'function') app.postfx.render(app.scene, app.camera);
+      else app.renderer.render(app.scene, app.camera);
+    });
 
     const requested = Math.round(numberOr(args.maxWidth, source.width || 1600));
     const maxWidth = clamp(requested, 320, 3840);

@@ -635,6 +635,10 @@ export class PostFXSystem {
         samples: this.samples,
         depthBuffer: true,
       });
+      // Resolved scene depth for the volumetric cloud pass (ray clipping and
+      // depth-aware upsampling). The MSAA framebuffer keeps its own depth
+      // renderbuffer; this texture receives the resolve blit.
+      this.sceneTarget.depthTexture = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
       // Post target: receives the OutputPass/FXAA full-screen quads only. A
       // fullscreen triangle needs neither MSAA nor depth, so both are off
       // (PERF-04: the composer's default clone made this a second 4x MSAA HDR
@@ -694,6 +698,8 @@ export class PostFXSystem {
       this._pushOptics();
 
       this.composer.addPass(this.renderPass);
+      // Volumetric clouds composite over the HDR scene before bloom.
+      if (this.cloudPass) this.composer.addPass(this.cloudPass);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(this.outputPass);
       this.composer.addPass(this.fxaaPass);
@@ -801,6 +807,18 @@ export class PostFXSystem {
   }
 
   // ------------------------------------------------------------------- API
+  /**
+   * Insert the volumetric cloud pass right after the scene render. Safe to
+   * call before or after the composer exists (a later _build() re-adds it).
+   */
+  setCloudPass(pass) {
+    if (!pass || this.cloudPass === pass) return this;
+    this.cloudPass = pass;
+    pass.camera = this.camera;
+    if (this.composer) this.composer.insertPass(pass, 1);
+    return this;
+  }
+
   /** Toggle composer rendering; Low quality disables bloom for max FPS. */
   setEnabled(on) {
     const want = !!on;
@@ -1073,6 +1091,10 @@ export class PostFXSystem {
     const s = scene || this.scene;
     const c = camera || this.camera;
 
+    if (this.cloudPass) {
+      this.cloudPass.live = !!(this.composer && this.enabled);
+      if (c) this.cloudPass.camera = c;
+    }
     if (this.composer && this.enabled) {
       if (this.renderPass) {
         if (s) this.renderPass.scene = s;

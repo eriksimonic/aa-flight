@@ -729,9 +729,14 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
     'the stock FXAAShader pass is gone');
   ok(!/jsm\/shaders\/FXAAShader\.js/.test(postfx),
     'the stock FXAAShader module is no longer imported');
-  ok((postfx.match(/this\.composer\.addPass\(/g) || []).length === 4,
-    'the composer still receives exactly four passes',
-    `got ${(postfx.match(/this\.composer\.addPass\(/g) || []).length}`);
+  // Four core passes; the optional volumetric cloud pass goes in between the
+  // scene render and bloom (it composites over the HDR scene before bloom).
+  const corePasses = (postfx.match(/this\.composer\.addPass\((?!this\.cloudPass)/g) || []).length;
+  ok(corePasses === 4,
+    'the composer still receives exactly four core passes',
+    `got ${corePasses}`);
+  ok(/addPass\(this\.renderPass\);[\s\S]{0,200}addPass\(this\.cloudPass\);[\s\S]{0,40}addPass\(this\.bloomPass\)/.test(postfx),
+    'the cloud pass sits between the scene render and bloom');
   ok(/this\.opticsPass = this\.fxaaPass;/.test(postfx),
     'opticsPass aliases fxaaPass (no second swap / render target)');
   ok(/this\.renderTarget = this\.sceneTarget;/.test(postfx),

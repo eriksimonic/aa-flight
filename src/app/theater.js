@@ -23,6 +23,7 @@ export class AppTheaterMethods {
     this.sky.setShadowQuality?.(q.name);
     this.renderer.shadowMap.needsUpdate = true;
     this.world.setPreset(q);
+    this.clouds?.setPreset?.(q);
     this.postfx.setEnabled(q.name !== 'low');
     this.resize();
     this.ui.toast('QUALITY · ' + name.toUpperCase());

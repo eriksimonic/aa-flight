@@ -210,7 +210,7 @@ class App {
     this.aircraft.model.position.copy(this.aircraft.flight.position);
     this.aircraft.model.quaternion.copy(this.aircraft.flight.quaternion);
 
-    this.clouds = new CloudSystem(this.scene, this.preset);
+    this.clouds = new CloudSystem(this.scene, this.preset, this.renderer);
     this.vfx = new CombatVFX(this.scene);
     this.weapons = new WeaponSystem(this.scene);
     this.targets = new TargetSystem(this.scene);
@@ -248,6 +248,7 @@ class App {
     this.postfx = new PostFXSystem(this.renderer, this.scene, this.aircraft.camera, {
       enabled: this.preset.name !== 'low',
     });
+    if (this.clouds.pass) this.postfx.setCloudPass(this.clouds.pass);
     this.juice = new FlightJuiceSystem();
     this.weaponCam = new WeaponCamSystem();
     this.photoMode = new PhotoModeController();
