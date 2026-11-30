@@ -868,7 +868,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C32 | Live tuning panel (tunables) | IN PROGRESS (tune1) |
 | I-C33 | Review page for worker results | IN PROGRESS (rev1) |
 | I-C34 | Live tuning sessions (click → knob → tune) | OPEN |
-| I-C35 | Exposure darkens the whole picture; want a knob that darkens only the lights, linked to the item being tuned | OPEN — master knob in use (saved 1.08); exposure still 0.77 |
+| I-C35 | Exposure darkens the whole picture; want a knob that darkens only the lights, linked to the item being tuned | CLOSED (b1e15ae, user verified after reload) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
@@ -923,7 +923,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Quote: "aha can exposure be used to just darken the loghts overlal insted ofthe whole picture and the exposure should be linked to the current wrkingitem, the quere now look god tweaked."
 - Where: `render.exposure` (src/sim/sky.js) is global tone-mapping exposure, so it also darkens day, sky and terrain.
 - Expected: a master "All night lights" knob in the night group that scales only light emission. Exposure goes back to 1.18. Lights keep their current look: master starts at 0.77/1.18 ≈ 0.65.
-- Status: OPEN (knob part done). 7fdd432 (nm1) adds `night.lights.master` (Night · brightness → "All night lights (master)") and multiplies it into the terrain nightEmis, the 3D bulbs/pools/far points, building windows, town glow and footprint-city windows; c36e296 relabels the global exposure. Live in the user's tab: exposure 1.18, master 0.65 (shot `.temp/agent/shots/20261130-231449-245.png`: lights same warm level, scene back to normal exposure). User then said "the lights are tuned" and saved: master 1.08, windows 2.2, bake glow 1.2/2.4. But the tab had lost the session exposure 1.18 before the save, so `render.exposure` is still 0.77 and the whole picture stays darkened.
-- Gaps: ask the user whether to swap exposure back to 1.18 with master ≈ 1.08×0.77/1.18 ≈ 0.70 (lights roughly unchanged, sky/terrain/day brighter), or keep 0.77 because they like the darker scene.
+- Status: CLOSED. 7fdd432 (nm1) adds `night.lights.master` (Night · brightness → "All night lights (master)") and multiplies it into the terrain nightEmis, the 3D bulbs/pools/far points, building windows, town glow and footprint-city windows; c36e296 relabels the global exposure. Live in the user's tab: exposure 1.18, master 0.65 (shot `.temp/agent/shots/20261130-231449-245.png`: lights same warm level, scene back to normal exposure). User then said "the lights are tuned" and saved: master 1.08, windows 2.2, bake glow 1.2/2.4. But the tab had lost the session exposure 1.18 before the save, so `render.exposure` is still 0.77 and the whole picture stays darkened.
+- Verified: after a page reload the tab loads the saved values (master 1.08, windows 2.2, bake glow 1.2, exposure 0.77) and the user said "lighs look ok just refreshed the page". The user kept exposure 0.77. Swapping to exposure 1.18 with master ≈ 0.70 is still possible if daytime looks too dark.
 - Clarified by the user: "no when I adjisted the exposure I thought tat I am setng exposeure for light in global setting not for the whole scrreen". The plain "Exposure" label misled them, so the global knob is now labelled "Exposure (WHOLE picture, day + night)". A lights-only master is the whole ask.
 
