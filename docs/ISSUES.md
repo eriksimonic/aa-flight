@@ -454,6 +454,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Gaps:
   - Live run, live-vs-headless diff and lock test are not done.
   - No DOM/page capture in live mode (texlab panel shots stay headless).
+  - UPDATE: user restarted dev; the bridge now accepts set_render_size (refuses it on the user tab, as designed). BUT `close_tab` returns ok and the window stays open, so live runs may leak windows → ls1b (Haiku, worktree ls1b) running: close fix + live A/B + lock test.
   - ls1's failed runs left two stray `?agentshot=2787ef14fa787d31` windows (falcon-823bljkq and falcon-vpmslz5j) in the user's Chrome; the user must close them by hand.
   - ~~Every new page tool needs a dev-server restart~~ FIXED by bp1 66f07ff: the page advertises its TOOL_NAMES on poll/presence, and the server routes names it does not know if the target tab advertises them (mcp_test +6 checks). This one restart is the last one needed for new page tools.
 
