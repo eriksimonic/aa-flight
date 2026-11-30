@@ -489,7 +489,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Source: annotation 20261130-220945-tun (2026-11-30 22:09) | "the 3d lights can be extended to the horizon with density fall of that would add nother level of realism"
 - Where: dusk, free cam -15913,1594,-2065 hdg 307 pitch -7 fov 60, looking over Šempeter (mark 1, 3.38 km) to Gorizia (mark 2, 8.11 km).
 - Expected: the 3D HouseLights point lights (crisp near the camera, good) continue beyond today's 4.5 km range to the horizon, thinning with distance, so the far field is not only the flat texture.
-- Status: LANDED-UNVERIFIED ea401ba (nh1b): far 3D point layer 3.5-20 km, hash-thinned with keep = (3.5 km/d)^2.2, FAR_CAP 16000. Knobs 1956172: `night.far3d.{falloff,fadeStart,fadeEnd,gain}`, `night.bulb.handover*` (fade-out end is capped at 20 km by the CPU field FAR_RANGE). Gap: "to the horizon" means beyond 20 km. That needs FAR_RANGE as a knob plus a perf check (worker hz1, queued).
+- Status: LANDED-UNVERIFIED ea401ba (nh1b): far 3D point layer 3.5-20 km, hash-thinned with keep = (3.5 km/d)^2.2, FAR_CAP 16000. Knobs 1956172: `night.far3d.{falloff,fadeStart,fadeEnd,gain}`, `night.bulb.handover*` (fade-out end is capped at 20 km by the CPU field FAR_RANGE). Gap: "to the horizon" means beyond 20 km. hz1 landed d615da8: knob `night.far3d.range` (5-60 km, default 20 km); fadeStart/fadeEnd maxima raised to 60 km; FAR_CAP 65536; cache pruned beyond range+5 km. Measured in Node at 60 km: 11.5k cells, 12 MB cache, steps under the 3 ms budget, about 5k instances at falloff 2.2 and 19k at the user's falloff 1, so the cap is not hit. Set to 25000 live in the user's tab (session-only, not saved) to cover the saved fadeEnd of 24500. Gaps: no live shot of a >20 km horizon view yet (hz1 could not capture because the dev server served main); the user has not seen it; the default range is still 20 km until the user saves a value.
 - Evidence: annotated.png shows crisp points out to about 4 km, then the flat texture glow toward Gorizia.
 - Gaps: whole fix; overlap with the far texture (nd1) must not double the light.
 
@@ -612,7 +612,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A48 | Vipava valley high night view "looks good" (5af) | REFERENCE (no-regress view for nh1/nd1) |
 | I-A49 | Valley 7.6 km night: small villages are filled glow patches, want sparse points (yz9) | IN PROGRESS (nd1) |
 | I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
-| I-A51 | Extend 3D house lights to horizon with density falloff (tun) | IN PROGRESS (nh1b) |
+| I-A51 | Extend 3D house lights to horizon with density falloff (tun) | LANDED-UNVERIFIED (nh1b, hz1 d615da8) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | IN PROGRESS (nh1b + nd1) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
