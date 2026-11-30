@@ -61,6 +61,12 @@ export class AppInputMethods {
         }
         return;
       }
+      // T: exact clock entry (HH:MM + date). Plain T only; Ctrl/Alt/Meta chords pass through.
+      if (code === 'KeyT' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        this.openClockEntry();
+        return;
+      }
       if (this.inspectorMap.visible) return;
       if (code === 'BracketLeft') {
         this._stepTime(-1);

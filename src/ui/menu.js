@@ -230,6 +230,7 @@ export class UI {
 
     this.freeCamBar = this.$('freecam-bar');
     this.freeCamInfo = this.$('freecam-info');
+    this.freeCamClock = this.$('freecam-clock');
     this.freeCamMap = this.$('freecam-map');
     this.freeCamSpawn = this.$('freecam-spawn');
     this.freeCamExit = this.$('freecam-exit');
@@ -491,6 +492,11 @@ export class UI {
 
   setFreeCamInfo(text) {
     if (this.freeCamInfo) this.freeCamInfo.textContent = text;
+  }
+
+  /** Always-visible sim clock readout in the Free Cam bar ("HH:MM · YYYY-MM-DD"). */
+  setFreeCamClock(text) {
+    if (this.freeCamClock && this.freeCamClock.textContent !== text) this.freeCamClock.textContent = text;
   }
 
   /** Transient on-screen message; at most TOAST_MAX visible (see toasts.js). */

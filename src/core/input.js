@@ -19,6 +19,9 @@ export class Input {
     this.mouse = { buttons: 0, dx: 0, dy: 0, wheel: 0, x: 0, y: 0 };
     this.pointerLocked = false;
     this.captured = null;
+    // Set while a text overlay (Free Cam clock entry) owns the keyboard. Keydowns
+    // are ignored; keyups still clear `down`, so no key sticks.
+    this.suspended = false;
     // Analog stick from the touch overlay (src/ui/touch_controls.js), merged
     // into the flight command alongside the keys. Stays 0 on desktop.
     this.touch = { pitch: 0, roll: 0, yaw: 0 };
@@ -47,6 +50,7 @@ export class Input {
 
   _onKeyDown(e) {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (this.suspended) return;
     const code = e.code;
     if ((e.altKey && ALT_PREVENT.has(code)) || (e.ctrlKey && code === 'KeyF') || PREVENT.has(code)) {
       e.preventDefault();

@@ -36,6 +36,7 @@ import { InspectorMap, camYawToHeadingDeg } from './ui/inspector_map.js';
 import { TerrainEditorUI } from './ui/terrain_editor.js';
 import { AutopilotPromptUI } from './ui/autopilot_menu.js';
 import { UI } from './ui/menu.js';
+import { ClockEntry } from './ui/clock_entry.js';
 import { terrainHeight } from './world/terrain.js';
 import { applyMixin } from './core/mixin.js';
 import { AppTheaterMethods } from './app/theater.js';
@@ -308,6 +309,23 @@ class App {
     this._vipavaLandmarks = null;
     // Throttle clock for mid-stroke object re-grounding in the F9 editor.
     this._lastRegroundAt = 0;
+    // Free Cam "T" overlay: exact HH:MM / YYYY-MM-DD entry. While open it owns
+    // the keyboard (see the window keydown guard below and Input.suspended).
+    this.clockEntry = new ClockEntry({
+      root: document.getElementById('clock-entry'),
+      timeInput: document.getElementById('clock-entry-time'),
+      dateInput: document.getElementById('clock-entry-date'),
+      errorEl: document.getElementById('clock-entry-error'),
+      getClock: () => ({ hour: this.time.hour, dateString: this.time.dateString }),
+      onApply: (values) => this.commitClockEntry(values),
+      onOpen: () => {
+        this.input.suspended = true;
+        this.input.down.clear();
+      },
+      onClose: () => {
+        this.input.suspended = false;
+      },
+    });
     this.inspectorMap = new InspectorMap({
       onTeleport: (x, z, agl, closeMap) => {
         const ground = this.world.heightAt(x, z);
@@ -438,7 +456,11 @@ class App {
     window.addEventListener('mouseup', () => { this._photoDrag = null; }, true);
 
     window.addEventListener('resize', () => this.resize());
-    window.addEventListener('keydown', (e) => this.onKey(e));
+    window.addEventListener('keydown', (e) => {
+      // Clock entry owns the keyboard while open; game bindings must not fire.
+      if (this.clockEntry?.isOpen) return;
+      this.onKey(e);
+    });
     window.addEventListener('keyup', (e) => this.onKeyUp(e));
 
     // Feature 41: flush the Free Cam pose on tab hide / reload. Guarded so a

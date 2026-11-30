@@ -166,8 +166,8 @@
         <div class="keys">
           <div><kbd>V</kbd><span>Cockpit ↔ external</span></div>
           <div><kbd>C</kbd><span>Cycle camera</span></div>
-          <div><kbd>T</kbd><span>Time scale ×1 → ×300</span></div>
-          <div><kbd>[</kbd><kbd>]</kbd><span>Time of day − / + 1h</span></div>
+          <div><kbd>T</kbd><span>Time scale ×1 → ×300 (free cam: set exact time + date)</span></div>
+          <div><kbd>[</kbd><kbd>]</kbd><span>Time of day − / + 1h (SHIFT 10 min · CTRL 1 min)</span></div>
           <div><kbd>Y</kbd><span>Cycle weather</span></div>
           <div><kbd>U</kbd><span>Cycle wind</span></div>
           <div><kbd>Z</kbd><span>Autopilot (ALT_HDG / ATT)</span></div>
@@ -218,10 +218,28 @@
   <div id="freecam-bar" class="hidden">
     <span class="pb-title">FREE CAM</span>
     <span class="pb-hint" id="freecam-info">240 M/S</span>
-    <span class="pb-hint">WASD/QE · WHEEL SPEED · SHIFT ×4 · 1-9 JUMP</span>
+    <span class="pb-hint">WASD/QE · WHEEL SPEED · SHIFT ×4 · 1-9 JUMP · T TIME</span>
+    <span class="pb-clock" id="freecam-clock" title="Sim clock (T to set exact time)">--:-- · ----</span>
     <button id="freecam-map" type="button">MAP (M)</button>
     <button id="freecam-spawn" type="button">SPAWN F-16 (5000FT)</button>
     <button id="freecam-exit" type="button">EXIT (CTRL+F / ESC)</button>
+  </div>
+
+  <!-- Free Cam exact clock entry (T). Keys stay inside this panel while open. -->
+  <div id="clock-entry" class="hidden" role="dialog" aria-labelledby="clock-entry-title">
+    <form id="clock-entry-form" autocomplete="off">
+      <div class="ce-title" id="clock-entry-title">SET SIM CLOCK</div>
+      <label class="ce-row">
+        <span>TIME (24 H)</span>
+        <input id="clock-entry-time" type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" spellcheck="false">
+      </label>
+      <label class="ce-row">
+        <span>DATE</span>
+        <input id="clock-entry-date" type="text" inputmode="numeric" maxlength="10" placeholder="YYYY-MM-DD" spellcheck="false">
+      </label>
+      <div class="ce-error" id="clock-entry-error" aria-live="polite"></div>
+      <div class="ce-hint">ENTER APPLY · ESC CANCEL · DATE OPTIONAL</div>
+    </form>
   </div>
 
   <!-- Big Interactive Environment Inspector & Click-to-Teleport Map -->

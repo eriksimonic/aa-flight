@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { camYawToHeadingDeg } from '../ui/inspector_map.js';
 import { clamp } from '../world/noise.js';
+import { applyClockEntry, formatClockReadout } from '../sim/clock_entry.js';
 
 // Map / Free Cam "Spawn F-16" drop: 5,000 ft and 300 kts, heading wherever the
 // Free Camera is looking. The altitude is a floor so a spawn over the Julian
@@ -88,6 +89,7 @@ export class AppFreeCamMethods {
   exitFreeCam(silent = false) {
     if (!this.freeCam.active) return;
     if (this.inspectorMap.visible) this.inspectorMap.hide();
+    this.clockEntry?.close();
     this.freeCam.exit();
     this.ui.showFreeCamBar(false);
     this.camera.up.set(0, 1, 0);
@@ -254,7 +256,30 @@ export class AppFreeCamMethods {
         `${spd} M/S · AGL ${agl} M · (${Math.round(p.x)}, ${Math.round(p.z)}) · ` +
         `BLD ${bStats.buildings} · FPS ${Math.round(this.fps)}`,
       );
+      this.ui.setFreeCamClock(formatClockReadout(this.time));
       if (mapOpen) this.inspectorMap.render(this._inspectorState());
     }
+  }
+
+  /** T in Free Cam: open the exact HH:MM / YYYY-MM-DD entry overlay. */
+  openClockEntry() {
+    if (!this.freeCam.active || !this.clockEntry) return;
+    this.clockEntry.open();
+  }
+
+  /**
+   * Apply the overlay's values through the same TimeSystem setters the menu
+   * uses, then persist them. Returns the apply result; on failure nothing is
+   * written and the overlay stays open with a message.
+   */
+  commitClockEntry(values) {
+    const r = applyClockEntry(this.time, values);
+    if (!r.ok) return r;
+    this.ui.applySettings({ hour: this.time.hour, date: this.time.dateString });
+    this.ui.setFreeCamClock(formatClockReadout(this.time));
+    this.ui.toast('TIME ' + r.clock + ' · ' + r.date);
+    this._saveSettings();
+    this._saveLastView();
+    return r;
   }
 }
