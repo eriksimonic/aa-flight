@@ -621,7 +621,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
 | I-A53 | Nanos flank does not look like rock formation; test generative textures | IN PROGRESS (tg1b2, gi1) |
 | I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
-| I-C38 | Sharper near ortho from cached native z15 | IN PROGRESS (ot1) |
+| I-C38 | Sharper near ortho from cached native z15 | DESIGN (farmland-only near tier) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
@@ -970,5 +970,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: chat 2026-11-30 | "this one is a quick wn if we have 2x res laying inthe bin!" (re: the cached Esri z15 is about 3.3 m/px, but the streamed near-ortho tiles are 8.33 m/px)
 - Where: scripts/bake_ortho_tiles.py, public/media/ortho_tiles/, src/world/terrain/ortho_tiles.js.
 - Expected: nearby terrain uses the ortho at near-native z15 resolution (about 2.5x sharper), with no seams or colour shift and acceptable VRAM.
-- Status: IN PROGRESS (ot1: measures tile-size options A/B/C, rebakes, takes before/after shots at ngm/40i/vec).
+- Chat 2026-12-01 (user direction): "so no ai gen. lets discus how we can use the biger 2.5x resolution for near vew, and lower res fro far vew." / "withowt overloading the gpu" / "can we use the 2.x only for areas with farm land an no for the tree line as those gets the detaul from bump map."
+  - AI generation is parked: fm1 was stopped (pid-killed with its container); gi1, tg1c and tg3 are on hold, unlanded.
+  - ot1 stopped before baking: its python bake runs hit the approval prompt. Before shots are in its worktree (`.temp/shots/before_brief`). It parameterised the bake script (tile size, window size from meta); unlanded. Its full-theatre rebake (options A/B/C) is superseded by a sparse near tier limited to farmland (design under discussion with the user).
+- Status: DESIGN (sparse farmland-only near tier, see chat 2026-12-01).
 - Gaps: the tiles are tracked in git (63 MB today); a 4x tile count is a repo-size decision for the user.
