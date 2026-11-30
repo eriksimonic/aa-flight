@@ -111,6 +111,10 @@ function loadViews(path) {
     if (v.freeze !== undefined && typeof v.freeze !== 'boolean') {
       throw new Error(`${path}: view ${v.name} freeze must be a boolean`);
     }
+    // Optional Texture Lab state: {on, file|url, cls, scale, strength, mode, antiTile, fade, panel}.
+    if (v.texlab !== undefined && (v.texlab === null || typeof v.texlab !== 'object' || Array.isArray(v.texlab))) {
+      throw new Error(`${path}: view ${v.name} texlab must be an object`);
+    }
   }
   return data;
 }
@@ -390,6 +394,12 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
       // idle: freezing earlier skips the sim tick that applies set_environment's hour,
       // which left some frames at night (observed race). Absent = untouched.
       if (v.layers !== undefined) await call('set_layers', { layers: v.layers });
+      // Optional Texture Lab preview (I-C30): applied via the bridge; panel:true opens the Free Cam TEXLAB panel.
+      if (v.texlab !== undefined) {
+        const { panel, ...tl } = v.texlab;
+        if (Object.keys(tl).length) await call('texlab_preview', tl);
+        if (panel === true) await evaluate(cdp, "document.getElementById('freecam-texlab-btn')?.click(); true");
+      }
       let idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
       await sleep(v.settleMs ?? 1500);
       if (v.freeze !== undefined) {

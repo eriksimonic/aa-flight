@@ -3,8 +3,42 @@
 import * as THREE from 'three';
 import { createOrthoTileUniforms } from './ortho_tiles.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, neutralLakeTexture, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
-import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_ALBEDO, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
+import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
 import { DETAIL_CITYLIGHTS } from './shaders/citylights.glsl.js';
+import { DETAIL_ALBEDO_PRE, DETAIL_ALBEDO_POST } from './shaders/albedo/index.js';
+import { TEXLAB_PARS, TEXLAB_ALBEDO } from './shaders/albedo/texlab_preview.glsl.js';
+
+// Texture Lab preview (I-C30). The chunks are injected only while `texLab.on`;
+// off, the assembled shader and cache key are exactly the pre-preview ones.
+const texLab = { on: false, mats: new Set() };
+const neutralTexLab = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1, THREE.RGBAFormat);
+neutralTexLab.needsUpdate = true;
+// Shared by every view and material: one value object per uniform.
+export const TEXLAB_UNIFORMS = {
+  uTexLabTex: { value: neutralTexLab },
+  uTexLabScale: { value: 20 },
+  uTexLabStrength: { value: 0.8 },
+  uTexLabMode: { value: 0 },
+  uTexLabClass: { value: 1 },
+  uTexLabAntiTile: { value: 1 },
+  uTexLabFade: { value: 3000 },
+};
+
+/**
+ * Turn the Texture Lab shader on or off. Returns true when the state changed.
+ * Terrain materials recompile lazily on their next render (needsUpdate).
+ */
+export function setTexLabShaderOn(on) {
+  const next = !!on;
+  if (next === texLab.on) return false;
+  texLab.on = next;
+  for (const m of texLab.mats) m.needsUpdate = true;
+  return true;
+}
+
+export function isTexLabShaderOn() {
+  return texLab.on;
+}
 
 // 1x1 fully-lit red texture: the always-legal sampler default for the mountain
 // shadow (uTerrShadowOn = 0 keeps it out of the lighting).
@@ -117,6 +151,7 @@ export function createDetailUniforms(view) {
     uTerrShadowBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
     uTerrShadowOn: { value: 0 },
     uTime: { value: 0 },
+    ...TEXLAB_UNIFORMS,
   };
 }
 
@@ -140,14 +175,19 @@ export function createDetailMaterial(detailUniforms) {
       .replace('#include <common>', '#include <common>\n' + DETAIL_VERTEX_PARS)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + DETAIL_VERTEX_MAIN);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + DETAIL_FRAGMENT_PARS + DETAIL_CITYLIGHTS)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + DETAIL_ALBEDO)
+      .replace('#include <common>', '#include <common>\n' + DETAIL_FRAGMENT_PARS + DETAIL_CITYLIGHTS + (texLab.on ? TEXLAB_PARS : ''))
+      .replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\n' + (texLab.on ? DETAIL_ALBEDO_PRE + TEXLAB_ALBEDO + DETAIL_ALBEDO_POST : DETAIL_ALBEDO_PRE + DETAIL_ALBEDO_POST),
+      )
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + DETAIL_NORMAL)
       .replace(
         'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
         'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;\n' + DETAIL_SHEEN,
       );
   };
-  material.customProgramCacheKey = () => 'terrain-detail-v4';
+  material.customProgramCacheKey = () => (texLab.on ? 'terrain-detail-v4-texlab' : 'terrain-detail-v4');
+  texLab.mats.add(material);
+  material.addEventListener('dispose', () => texLab.mats.delete(material));
   return material;
 }

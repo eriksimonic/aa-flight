@@ -26,6 +26,7 @@ import {
   raycastHeight,
 } from './world_probe.js';
 import { sunTimes, moonIllumination, DEFAULT_GEO } from '../sim/astro.js';
+import { setTexLabPreview, texLabState } from '../app/texlab_preview.js';
 
 export const BRIDGE_URL = 'http://127.0.0.1:5179';
 export const BRIDGE_VERSION = '1.0.0';
@@ -60,6 +61,7 @@ const TOOL_NAMES = [
   'measure',
  'layers',
  'set_layers',
+ 'texlab_preview',
 ];
 
 const PRESENCE_INPUT_POST_MS = 2000;
@@ -834,6 +836,30 @@ export class McpBridge {
     return this.layersState();
   }
 
+  /**
+   * texlab_preview: { on?, file?: "run/name", url?, cls?, scale?, strength?, mode?, antiTile?, fade? }.
+   * `file` maps to /__texlab/file/<run>/<name>. Returns the applied state.
+   */
+  texLabPreview(args) {
+    const { file, url, ...rest } = args;
+    if (file !== undefined) {
+      if (typeof file !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(file) || file.includes('..')) {
+        throw new BridgeError('INVALID_ARGUMENT', 'file must look like "run/name"');
+      }
+    }
+    if (url !== undefined && typeof url !== 'string') throw new BridgeError('INVALID_ARGUMENT', 'url must be a string');
+    const patch = { ...rest };
+    if (file !== undefined) patch.url = '/__texlab/file/' + file;
+    else if (url !== undefined) patch.url = url;
+    try {
+      setTexLabPreview(patch);
+    } catch (err) {
+      throw new BridgeError('INVALID_ARGUMENT', err.message);
+    }
+    this.app.ui?.texLabPanel?.refresh?.();
+    return texLabState();
+  }
+
   async execute(tool, args = {}) {
     if (!TOOL_NAMES.includes(tool)) throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     if (args === null || typeof args !== 'object' || Array.isArray(args)) {
@@ -870,6 +896,8 @@ export class McpBridge {
         return this.layersState();
       case 'set_layers':
         return this.setLayers(args);
+      case 'texlab_preview':
+        return this.texLabPreview(args);
       default:
         throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     }

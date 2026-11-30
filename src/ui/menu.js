@@ -1,6 +1,7 @@
 import { dayPartHours, formatHourClock, parseDateString } from '../sim/time.js';
 import { CONFIG, THEATERS } from '../config.js';
 import { ToastStack } from './toasts.js';
+import { mountTexLabPanel } from './texlab_panel.js';
 import {
   DEFAULT_GEO, formatDayLabel, localClockToMs, moonIllumination, sunTimes,
 } from '../sim/astro.js';
@@ -239,6 +240,7 @@ export class UI {
     this.freeCamMap?.addEventListener('click', () => this.cb.onFreeCamMap?.());
     this.freeCamSpawn?.addEventListener('click', () => this.cb.onFreeCamSpawn?.());
     this.freeCamExit?.addEventListener('click', () => this.cb.onFreeCamExit?.());
+    this.texLabPanel = mountTexLabPanel(this.freeCamBar);
 
     this.toasts = new ToastStack(this.toastEl);
     this._atcTimer = 0;
