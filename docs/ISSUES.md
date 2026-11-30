@@ -971,7 +971,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Root cause (bc1): the city bake stamps a 120 m radial G halo around EVERY footprint (`scripts/bake_roads/city.py:102`, `URBAN_HALO_M` in common.py). base.glsl.js `smoothstep(0.10, 0.60, cityUrban)` turns it into urban weight, which drives the grey karst-city grade.
 - bc1 fix rejected by the primary: an 8-tap ring per terrain fragment is too heavy for the GPU, and it had no tunables. bc1b: at most 1 coarse-mip fetch, plus tunables, plus a description of the bake-side fix.
 - Chat 2026-12-01: "is this a bake problem". Answer: yes at the root. The cleanest fix is in the bake (halo only where buildings cluster, zero GPU cost), pending whether the city bake runs offline from the OSM cache.
-- Status: IN PROGRESS (bc1b).
+- Chat 2026-12-01 (user decision): "ok so we need to do a new bake and remove the circles it is better to rebake then modifiying it with sharers as that cost time and gpu, we nca use shaders but in the end we need to rebake". bc1b (shader version) was stopped and its changes discarded. bc2 (Haiku, worktree bc1) scales the urban G halo in `city.py` by settlement density (lone houses get no halo, towns are unchanged), then re-bakes `--city-only`. No shader change.
+- Status: IN PROGRESS (bc2 bake fix).
 
 ### I-C37 Texture generator as a persistent service shared by all workers
 - Source: chat 2026-11-30 | "model should be downlowded only one and reused for allworkers, if we need more gen it can stay loaded in memory (docker) adn we just call it over http"
