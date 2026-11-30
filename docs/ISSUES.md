@@ -868,7 +868,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C32 | Live tuning panel (tunables) | IN PROGRESS (tune1) |
 | I-C33 | Review page for worker results | IN PROGRESS (rev1) |
 | I-C34 | Live tuning sessions (click → knob → tune) | OPEN |
-| I-C35 | Exposure darkens the whole picture; want a knob that darkens only the lights, linked to the item being tuned | IN PROGRESS (nm1) |
+| I-C35 | Exposure darkens the whole picture; want a knob that darkens only the lights, linked to the item being tuned | LANDED-UNVERIFIED (7fdd432; awaiting user Save) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
@@ -923,6 +923,6 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Quote: "aha can exposure be used to just darken the loghts overlal insted ofthe whole picture and the exposure should be linked to the current wrkingitem, the quere now look god tweaked."
 - Where: `render.exposure` (src/sim/sky.js) is global tone-mapping exposure, so it also darkens day, sky and terrain.
 - Expected: a master "All night lights" knob in the night group that scales only light emission. Exposure goes back to 1.18. Lights keep their current look: master starts at 0.77/1.18 ≈ 0.65.
-- Status: IN PROGRESS. Worker nm1 adds `night.lights.master` and multiplies it into the terrain nightEmis, the 3D bulbs/pools/far points, building windows, town glow and footprint-city windows.
+- Status: LANDED-UNVERIFIED. 7fdd432 (nm1) adds `night.lights.master` (Night · brightness → "All night lights (master)") and multiplies it into the terrain nightEmis, the 3D bulbs/pools/far points, building windows, town glow and footprint-city windows; c36e296 relabels the global exposure. Live in the user's tab: exposure 1.18, master 0.65 (shot `.temp/agent/shots/20261130-231449-245.png`: lights same warm level, scene back to normal exposure). Waiting for the user to fine-tune the master and press Save; then commit tunables.json and close.
 - Clarified by the user: "no when I adjisted the exposure I thought tat I am setng exposeure for light in global setting not for the whole scrreen". The plain "Exposure" label misled them, so the global knob is now labelled "Exposure (WHOLE picture, day + night)". A lights-only master is the whole ask.
 
