@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vite';
+import { falconDevBridgePlugin } from './mcp/vite_plugin.mjs';
+import { annotationsDevPlugin } from './mcp/annotations.mjs';
 
 // Dev-only endpoint that lets the in-game Terrain & Color Paint Editor write its
 // `vipava_edits.json` straight into `public/media/` while running `npm run dev`.
@@ -90,7 +92,8 @@ const https = httpsCert && httpsKey
 
 export default defineConfig({
   base: './',
-  plugins: [terrainEditsDevSavePlugin()],
+  // Dev-only: agent bridge on 127.0.0.1:5179 + F8 annotation store (docs/features/42-*).
+  plugins: [terrainEditsDevSavePlugin(), falconDevBridgePlugin(), annotationsDevPlugin()],
   server: https ? { https } : {},
   build: {
     // three.js alone is ~590 kB minified even tree-shaken, so the vendor chunk

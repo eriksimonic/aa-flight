@@ -111,11 +111,20 @@ function describeMarkWorld(probe) {
   const ground = pick(probe, 'groundM', 'ground', 'groundHeight', 'groundY');
   if (Number.isFinite(ground)) parts.push(`ground ${Math.round(ground)} m`);
 
-  const range = pick(probe, 'rangeM', 'distM', 'range', 'distance');
-  const bearing = pick(probe, 'bearingDeg', 'bearing', 'brg');
-  if (Number.isFinite(range)) {
-    const brg = Number.isFinite(bearing) ? ` brg ${formatBearing(bearing)}` : '';
-    parts.push(`${formatDistance(range)} from camera${brg}`);
+  const agl = pick(probe, 'aglM');
+  if (Number.isFinite(agl) && Math.abs(agl) > 1) parts.push(`${Math.round(agl)} m above ground`);
+
+  // world_probe.describePoint: fromCamera / fromJet = {distM, rangeM, bearingDeg, dyM}
+  for (const [key, who] of [['fromCamera', 'camera'], ['fromJet', 'jet']]) {
+    const rel = probe[key];
+    if (rel && typeof rel === 'object' && Number.isFinite(rel.distM)) {
+      const brg = Number.isFinite(rel.bearingDeg) ? ` brg ${formatBearing(rel.bearingDeg)}` : '';
+      parts.push(`${formatDistance(rel.distM)} from ${who}${brg}`);
+    }
+  }
+  if (!probe.fromCamera) {
+    const range = pick(probe, 'rangeM', 'distM');
+    if (Number.isFinite(range)) parts.push(`${formatDistance(range)} from camera`);
   }
 
   const lat = pick(probe, 'lat', 'latitude');
@@ -124,18 +133,17 @@ function describeMarkWorld(probe) {
     parts.push(`${lat.toFixed(5)}, ${lon.toFixed(5)}`);
   }
 
-  const place = pick(probe, 'nearestPlace', 'place', 'nearest');
-  if (place && typeof place === 'object' && place.name) {
-    const pd = pick(place, 'distM', 'distance', 'rangeM');
-    const pb = pick(place, 'bearingDeg', 'bearing');
-    const detail =
-      Number.isFinite(pd) && Number.isFinite(pb)
-        ? ` (${formatDistance(pd)}, ${formatBearing(pb)} from it)`
-        : '';
-    parts.push(`near ${place.name}${detail}`);
-  } else if (typeof place === 'string' && place) {
-    parts.push(`near ${place}`);
-  }
+  // world_probe.nearestPlaces: [{name, kind, rangeM, bearingFromPlaceDeg}] (bearing FROM the town TO the point)
+  const nearest = Array.isArray(probe.nearest) ? probe.nearest : (probe.nearest ? [probe.nearest] : []);
+  const near = nearest.filter((pl) => pl && pl.name).map((pl) => {
+    const pd = pick(pl, 'rangeM', 'distM');
+    const pb = pick(pl, 'bearingFromPlaceDeg', 'bearingDeg');
+    const detail = Number.isFinite(pd)
+      ? ` (${formatDistance(pd)}${Number.isFinite(pb) ? `, ${formatBearing(pb)} from it` : ''})`
+      : '';
+    return `${pl.name}${detail}`;
+  });
+  if (near.length) parts.push(`near ${near.join(' / ')}`);
 
   return parts.join(', ');
 }
@@ -155,7 +163,8 @@ export function renderNoteMarkdown(noteJson) {
   if (images.raw) imgParts.push(`raw ${images.raw}`);
   if (imgParts.length) lines.push(`Images: ${imgParts.join(' · ')}`);
 
-  const cam = n.camera || {};
+  const snap = n.camera && typeof n.camera === 'object' ? n.camera : {};
+  const cam = { ...(snap.position || {}), fov: snap.fov, ...(n.view && typeof n.view === 'object' ? n.view : {}) };
   const camPos = [pick(cam, 'x'), pick(cam, 'y'), pick(cam, 'z')];
   const camHeading = pick(cam, 'heading', 'headingDeg');
   const camPitch = pick(cam, 'pitch', 'pitchDeg');
@@ -166,12 +175,13 @@ export function renderNoteMarkdown(noteJson) {
   ];
   const theater = pick(cam, 'theater') ?? pick(n.view || {}, 'theater') ?? pick(n.telemetry || {}, 'theater');
   if (theater !== undefined) camLine.push(`theater ${theater}`);
+  if (n.view && n.view.freeCam) camLine.push('free cam');
   if (n.href) camLine.push(String(n.href));
   lines.push(camLine.join(' · '));
 
   const tel = n.telemetry && typeof n.telemetry === 'object' ? n.telemetry : null;
   if (tel) {
-    const jet = tel.jet && typeof tel.jet === 'object' ? tel.jet : tel;
+    const jet = { ...tel, ...(tel.position || {}), ...(tel.jet && typeof tel.jet === 'object' ? tel.jet : {}) };
     const alt = pick(jet, 'altFt', 'alt');
     const kts = pick(jet, 'kts', 'knots');
     lines.push(

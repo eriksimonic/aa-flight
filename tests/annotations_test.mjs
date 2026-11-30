@@ -68,13 +68,14 @@ function makeBody(note, extra = {}) {
         anchor: { u: 0.5, v: 0.5 },
         probe: {
           hit: true,
-          world: { x: 1200, y: 120, z: -900 },
+          // world_probe.describePoint shape
+          x: 1200, y: 120, z: -900,
           groundM: 118,
-          rangeM: 1234,
-          bearingDeg: 45,
+          aglM: 2,
+          fromCamera: { distM: 1234, rangeM: 1200, bearingDeg: 45, dyM: -400 },
           lat: 45.9,
           lon: 13.8,
-          nearestPlace: { name: 'Ajdovscina', distM: 800, bearingDeg: 45 },
+          nearest: [{ name: 'Ajdovscina', kind: 'town', rangeM: 800, bearingFromPlaceDeg: 45 }],
         },
       },
       {
@@ -229,7 +230,7 @@ async function main() {
   check(md.includes('no terrain hit (sky)'), 'a sky mark must render the no-terrain-hit path');
   check(md.includes('Images: annotated '), 'note.md must list image paths');
   check(md.includes('Jet:'), 'note.md must include jet line when telemetry is present');
-  const small = renderNoteMarkdown({ id: 'x', note: 'n', marks: [{ n: 1, label: 'a', probe: { hit: true, world: { x: 1, y: 2, z: 3 }, rangeM: 850, bearingDeg: 5 } }] });
+  const small = renderNoteMarkdown({ id: 'x', note: 'n', marks: [{ n: 1, label: 'a', probe: { hit: true, x: 1, y: 2, z: 3, fromCamera: { distM: 850, rangeM: 850, bearingDeg: 5, dyM: 0 } } }] });
   check(small.includes('850 m') && small.includes('005°'), 'sub-kilometre distance and 3-digit bearing must render');
   const bare = renderNoteMarkdown({});
   check(typeof bare === 'string' && bare.includes('## Marks'), 'renderNoteMarkdown must tolerate missing fields');

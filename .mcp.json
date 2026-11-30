@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "falcon": {
+      "command": "node",
+      "args": ["mcp/server.mjs", "--quiet"]
+    }
+  }
+}

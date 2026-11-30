@@ -67,6 +67,30 @@ two runs; `node scripts/dump_shaders.mjs --check .temp/shader_hashes_baseline.tx
 assembled world shader is byte-identical (the primary gate for pure-move refactors). Measured noise floor between identical runs is ~0.04 mean; a refactor
 must stay pixel-equivalent (every view mean diff < 0.2, changed px < 0.2%).
 
+### 1d. Live dev bridge & user annotations (`docs/features/42-dev-agent-bridge-and-annotator.md`)
+
+While the user runs `npm run dev`, the Vite server hosts the game bridge on `127.0.0.1:5179`
+and routes every call to the **tab the user is actually looking at** (visible + most recently
+focused/used). Use it instead of guessing what the user sees:
+
+```bash
+node scripts/dev/falcon.mjs tabs                 # which tab will answer (* = active)
+node scripts/dev/falcon.mjs pos                  # jet/camera position, ground, lat/lon, nearest town, screen-centre hit
+node scripts/dev/falcon.mjs look 0.5 0.6         # world point + distance under a screen point (u,v 0..1, top-left)
+node scripts/dev/falcon.mjs measure '{"from":"jet","to":{"place":"Ajdovscina"}}'
+node scripts/dev/falcon.mjs shot                 # -> .temp/agent/shots/<time>.png, open it with Read
+node scripts/dev/falcon.mjs <tool> '<json>'      # any bridge tool (set_camera, set_environment, wait_for_idle, …)
+```
+
+**Annotations:** the user presses **F8** in the game, marks the frame (pin/arrow/box/pen), types
+what is wrong and sends. It lands in `.temp/annotations/<id>/` (`annotated.png`, `raw.png`,
+`note.md`, `note.json` with world positions/distances of every mark). At the start of a
+working session on visual problems, **keep `node scripts/dev/annot_wait.mjs` running in the
+background** (it exits — and wakes the agent — the moment an annotation is submitted; re-arm it
+after handling one). Read `note.md` and view `annotated.png`, then address every numbered mark.
+Undelivered annotations are also injected into the next user prompt by the
+`scripts/dev/annot_hook.mjs` UserPromptSubmit hook (`.claude/settings.json`).
+
 ## 2. Project Verification & Invariants
 
 - **Full test + build gate**: `npm test && npm run build` (must pass with 0 failures across all test suites and a clean Vite production bundle).
