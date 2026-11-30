@@ -659,7 +659,9 @@ export class AppLoopMethods {
       }
     }
 
-    if (this.ready) this.update(dt);
+    // Layers > Freeze: skip the simulation so animated time stays put.
+    if (this.ready && !this.layers?.frozen) this.update(dt);
+    this.layers?.apply();
     this.postfx.setNight(this.sky.night);
 
     // VIPER-OPTICS: hand the helmet-cam lens this frame's flight state. One

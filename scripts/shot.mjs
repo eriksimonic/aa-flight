@@ -105,6 +105,12 @@ function loadViews(path) {
     }
     checkQuality(v.quality, `${path}: view ${v.name}`);
     checkDate(v.date, `${path}: view ${v.name}`);
+    if (v.layers !== undefined && (v.layers === null || typeof v.layers !== 'object' || Array.isArray(v.layers))) {
+      throw new Error(`${path}: view ${v.name} layers must be an object of {id: boolean}`);
+    }
+    if (v.freeze !== undefined && typeof v.freeze !== 'boolean') {
+      throw new Error(`${path}: view ${v.name} freeze must be a boolean`);
+    }
   }
   return data;
 }
@@ -370,8 +376,18 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
         for (const k of CAMERA_KEYS) if (v[k] !== undefined && v[k] !== null) cam[k] = v[k];
         camera = await call('set_camera', cam);
       }
-      const idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
+      // Optional render-layer state (Free Cam LAYERS panel): {layers: {id: bool}, freeze: bool}.
+      // Layers apply after the camera is placed. Freeze is applied only after the first
+      // idle: freezing earlier skips the sim tick that applies set_environment's hour,
+      // which left some frames at night (observed race). Absent = untouched.
+      if (v.layers !== undefined) await call('set_layers', { layers: v.layers });
+      let idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
       await sleep(v.settleMs ?? 1500);
+      if (v.freeze !== undefined) {
+        await call('set_layers', { frozen: v.freeze });
+        idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
+        await sleep(300);
+      }
       // Optional probe evaluated right before capture; its value is logged.
       if (typeof v.probe === 'string') log(`${v.name} probe: ${JSON.stringify(await evaluate(cdp, v.probe))}`);
       const shot = await call('capture_screenshot', { hud: !!v.hud });

@@ -235,10 +235,14 @@
     <span class="pb-title">FREE CAM</span>
     <span class="pb-hint" id="freecam-info">240 M/S</span>
     <span class="pb-hint">WASD/QE · WHEEL · SHIFT ×4 · 1-9 · T TIME</span>
+    <button id="freecam-layers-btn" type="button" title="Toggle render layers (clouds, bloom, shadows...) and freeze time">LAYERS</button>
     <button id="freecam-map" type="button">MAP (M)</button>
     <button id="freecam-spawn" type="button">SPAWN F-16 (5000FT)</button>
     <button id="freecam-exit" type="button">EXIT (CTRL+F / ESC)</button>
   </div>
+
+  <!-- Free Cam render-layer panel (LAYERS button above the bar). Built by ui/freecam_layers.js. -->
+  <div id="freecam-layers" class="hidden" role="group" aria-label="Render layers"></div>
 
   <!-- Free Cam exact clock entry (T). Keys stay inside this panel while open. -->
   <div id="clock-entry" class="hidden" role="dialog" aria-labelledby="clock-entry-title">

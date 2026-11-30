@@ -58,6 +58,8 @@ const TOOL_NAMES = [
   'get_position',
   'probe_screen',
   'measure',
+ 'layers',
+ 'set_layers',
 ];
 
 const PRESENCE_INPUT_POST_MS = 2000;
@@ -793,6 +795,37 @@ export class McpBridge {
     return buildTelemetry(this.app, this.state);
   }
 
+  /** Render-layer state: { layers, frozen, list } (Free Cam LAYERS panel). */
+  layersState() {
+    const L = this.app && this.app.layers;
+    if (!L) throw new BridgeError('NOT_READY', 'Render layers are not initialised');
+    return { ...L.get(), list: L.list() };
+  }
+
+  /**
+   * set_layers: { layers?: {id: bool}, frozen?: bool, reset?: bool }.
+   * Applies in order reset -> layers -> frozen, then returns layersState().
+   */
+  setLayers(args) {
+    const L = this.app && this.app.layers;
+    if (!L) throw new BridgeError('NOT_READY', 'Render layers are not initialised');
+    if (args.layers !== undefined && (args.layers === null || typeof args.layers !== 'object' || Array.isArray(args.layers))) {
+      throw new BridgeError('INVALID_ARGUMENT', 'layers must be an object of {id: boolean}');
+    }
+    if (args.frozen !== undefined && typeof args.frozen !== 'boolean') {
+      throw new BridgeError('INVALID_ARGUMENT', 'frozen must be a boolean');
+    }
+    try {
+      if (args.reset === true) L.reset();
+      if (args.layers) L.setMany(args.layers);
+      if (typeof args.frozen === 'boolean') L.setFrozen(args.frozen);
+    } catch (err) {
+      throw new BridgeError('INVALID_ARGUMENT', err.message);
+    }
+    this.app.ui?.freeCamLayers?.refresh?.();
+    return this.layersState();
+  }
+
   async execute(tool, args = {}) {
     if (!TOOL_NAMES.includes(tool)) throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     if (args === null || typeof args !== 'object' || Array.isArray(args)) {
@@ -825,6 +858,10 @@ export class McpBridge {
         return this.probeScreens(args);
       case 'measure':
         return this.measure(args);
+      case 'layers':
+        return this.layersState();
+      case 'set_layers':
+        return this.setLayers(args);
       default:
         throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     }

@@ -21,6 +21,8 @@ Single-view defaults: heading 0, pitch -20. `CHROME_BIN` overrides the `google-c
 
 `date` (view key, or `--date YYYY-MM-DD` for a single view) sets the calendar date in the bridge's `set_environment` before the clock hour is applied. It drives the sun and moon for that day (sunrise, elevation, moon phase); omit it to keep the current date. Example: `"date": "2026-11-30", "hour": 15.75` for a late-November golden-hour frame. An invalid date fails the run before Chrome starts.
 
+Render layers (Free Cam LAYERS panel): a view may set `"layers": {"clouds": false, "bloom": false}` (layer id → bool) and/or `"freeze": true`. These are sent through the bridge's `set_layers` after the camera is placed and before `wait_for_idle`. `freeze` skips the simulation so animated time (water, clouds, traffic) stays put, which makes repeat captures comparable. Known gap: `stars.js` uses `performance.now()` and the postfx optics time is separate, so those are not frozen. Views without these keys are unchanged. Layer ids: `GET` the `layers` tool or see `src/app/layers.js` `LAYER_DEFS`.
+
 GPU flags used: `--headless=new --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist --enable-gpu`.
 Each run uses a fresh profile in a temp dir, which is removed on exit.
 

@@ -46,6 +46,8 @@ import { TouchControls, isTouchDevice, tunePresetForPhone, PHONE_FRAME_CAP_MS, P
 import { AppAutopilotMethods } from './app/autopilot_actions.js';
 import { AppTerrainEditorMethods } from './app/terrain_editor_mode.js';
 import { AppFreeCamMethods } from './app/freecam.js';
+import { RenderLayers } from './app/layers.js';
+import { FreeCamLayerPanel } from './ui/freecam_layers.js';
 import { AppPersistenceMethods } from './app/persistence.js';
 import { AppCameraModeMethods } from './app/camera_modes.js';
 import { AppSessionMethods } from './app/flight_session.js';
@@ -280,6 +282,8 @@ class App {
       enabled: this.preset.name !== 'low',
     });
     if (this.clouds.pass) this.postfx.setCloudPass(this.clouds.pass);
+    // Free Cam LAYERS panel: per-frame render-layer toggles and freeze.
+    this.layers = new RenderLayers(this);
     this.clouds.setTerrain((x, z) => this.world.heightAt(x, z));
     // Thunder follows each Lokavec lightning flash at the speed of sound.
     this.clouds.storm.onStrike = (d, cg) => this.audio?.thunder?.(d, cg);
@@ -334,6 +338,13 @@ class App {
         time: this.time,
         input: this.input,
         getFps: () => this.fps,
+      });
+    }
+    if (this.ui && document.getElementById('freecam-layers')) {
+      this.ui.freeCamLayers = new FreeCamLayerPanel({
+        root: document.getElementById('freecam-layers'),
+        toggle: document.getElementById('freecam-layers-btn'),
+        layers: this.layers,
       });
     }
     this.inspectorMap = new InspectorMap({

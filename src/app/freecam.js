@@ -279,7 +279,7 @@ export class AppFreeCamMethods {
       const bStats = this.world.buildings.stats;
       this.ui.setFreeCamInfo(
         `${spd} M/S · AGL ${agl} M · (${Math.round(p.x)}, ${Math.round(p.z)}) · ` +
-        `BLD ${bStats.buildings} · FPS ${Math.round(this.fps)}`,
+        `BLD ${bStats.buildings}`,
       );
       this.ui.setFreeCamClock(formatClockReadout(this.time));
       if (mapOpen) this.inspectorMap.render(this._inspectorState());

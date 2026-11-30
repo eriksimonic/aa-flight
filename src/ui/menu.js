@@ -490,6 +490,7 @@ export class UI {
   showFreeCamBar(on) {
     if (this.freeCamBar) this.freeCamBar.classList.toggle('hidden', !on);
     this.freeCamTime?.setVisible(on); // time panel rides above the bar
+    if (!on) this.freeCamLayers?.setOpen(false); // layers panel closes with the bar
   }
 
   setFreeCamInfo(text) {
