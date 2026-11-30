@@ -81,9 +81,9 @@ export const SEA_MASK_ALPHA = 51; // 0.2 * 255
 // and the vertex shader scales it toward its base: fully visible at
 // VEG_FADE_PX_FULL, gone (scale 0) at VEG_FADE_PX_GONE, smoothstep between.
 // Sub-pixel crowns only add speckle/aliasing; the terrain fur carries the forest.
-export const VEG_FADE_PX_FULL = 6.0;
+export const VEG_FADE_PX_FULL = 10.0; // user: distant trees add nothing over the terrain forest shading
 
-export const VEG_FADE_PX_GONE = 2.5;
+export const VEG_FADE_PX_GONE = 4.0;
 
 // Default camera / viewport used until the caller reports real values.
 export const VEG_DEFAULT_FOV_DEG = 60;
