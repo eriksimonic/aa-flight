@@ -319,9 +319,9 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "bled isle has no ground."
 - Where: Lake Bled, Blejski otok (world 15756,477,-52737; 46.36234, 14.09007)
 - Expected: The island (with its church) stands on land above the lake surface, not floating in water.
-- Status: LANDED 11da051, verified at Bled only — b1: inner rings and closed natural=island / place=islet|island ways (≥100 m²) are kept as holes, keyhole-joined to the lake outer ring (1294 islands in 159 lakes/riverbanks), plus a full theater re-bake. Bled shot `.temp/shots/b1_after/bled_island_6a3.png`: the island is land with its church. Spot-check of other islands for keyhole seam artefacts → b1c (Haiku) running.
+- Status: CLOSED (11da051) — verified at Bled — b1: inner rings and closed natural=island / place=islet|island ways (≥100 m²) are kept as holes, keyhole-joined to the lake outer ring (1294 islands in 159 lakes/riverbanks), plus a full theater re-bake. Bled shot `.temp/shots/b1_after/bled_island_6a3.png`: the island is land with its church. Spot-check of other islands for keyhole seam artefacts → b1c (Haiku) running. | b1c done (`.temp/tasks/b1c.report.md`, shots `.temp/shots/b1c/`): no keyhole seams in lake689, lake829, riv680 render views; islands read as land.
 - Evidence: root cause from code: scripts/bake_vipava_water.py drops inner rings of multipolygon lakes ("inner islands dropped, as for plain way lakes"), so the lake polygon fills over the island and the DEM is flattened under it.
-- Gaps: other islands not yet checked (b1c); keyhole seam could show as a thin line in the lakes raster.
+- Gaps: riv680 sandbar (-47631,-25495) has a teal diamond + rectangle water patch inside the land — likely separate small OSM ponds drawn in the old turquoise lake colour (tie-in with I-A40 gap b, lake shader palette); riv675 view missed its island (inconclusive); keyhole() nearest-vertex bridge (bake_vipava_water.py:185-198) could cross concave outlines — not observed.
 
 ---
 
@@ -466,7 +466,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A30 | Annotator distance and persist | LANDED-UNVERIFIED (2eac1a4) |
 | I-A31 | Mission target tanks visible at 10 km | LANDED-UNVERIFIED (6425e39) |
 | I-A32 | City lights at dawn too bright | LANDED-UNVERIFIED (615f119) |
-| I-A33 | Bled island has no ground | LANDED 11da051, Bled verified; other islands being checked (b1c) |
+| I-A33 | Bled island has no ground | CLOSED — 11da051, Bled verified; b1c found no seams (gap: riv680 teal pond patches) |
 | I-A34 | Lake Bled road over water / coarse shoreline | OPEN (ls1 queued) |
 | I-A35 | Bridges dip to ground mid-span / broken | LANDED-UNVERIFIED (14b8545); loop-crest gap |
 | I-A36 | Facade variety / weathering / palette | LANDED-UNVERIFIED (1177927; footprint walls unweathered) |
