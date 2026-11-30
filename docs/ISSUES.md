@@ -593,3 +593,35 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C21 | Weak night landscape | OPEN |
 | I-C22 | Volumetric clouds design | OPEN |
 | I-C23 | HD ortho landscape goal | LANDED-UNVERIFIED (a5ad9f7, 0483bb1) |
+
+### I-C24 Free Cam: 24 h time slider over the bar; clock must run
+- Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
+- Where: Free Cam bar (src/ui freecam panel)
+- Expected: 24 h slider above the Free Cam bar for scrubbing shadows/lighting; time advances in Free Cam at sim rate (with rate control), not frozen.
+- Status: IN-PROGRESS (worker t2, top priority)
+- Evidence: d50cff2 T overlay confirmed working by user, but slider requested.
+- Gaps: —
+
+### I-C25 Chase view (V) toggle to hide the plane and/or its effects
+- Source: chat 2026-11-30 | "a switch to togle the camera from the V behid the plane withowt the plane or withowt the effect is the only way so I can asses the progress"
+- Where: chase camera (V)
+- Expected: key cycles NORMAL → hide FX → hide plane+FX, with on-screen indicator; listed in help.
+- Status: IN-PROGRESS (worker v1, top priority)
+- Evidence: —
+- Gaps: —
+
+### I-C26 Condense the Free Cam bar and show FPS
+- Source: chat 2026-11-30 | "thsi can be condensed and fps shown"
+- Where: Free Cam bar
+- Expected: compact bar, FPS readout visible.
+- Status: IN-PROGRESS (worker t2, addendum 2)
+- Evidence: —
+- Gaps: —
+
+### I-C27 Detail-tile download size
+- Source: chat (detail-tile size request)
+- Where: public/media/detail_tiles, scripts/bake_detail_tiles.py
+- Expected: detail tiles within the size budget without visible loss.
+- Status: OPEN — decision needed: after a1c (landuse+citynight at 16 m, faint cut 2/255) total is 75.6 MB, 15.6 MB over the budget. Options: roads or rivers to 16 m, lossy citynight, higher faint threshold, or accept 75.6 MB.
+- Evidence: .temp/tasks/a1c.report.md (worktree a1, not landed)
+- Gaps: user decision
