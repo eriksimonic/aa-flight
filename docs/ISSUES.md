@@ -485,6 +485,14 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Status: REFERENCE / target for nd1 (I-A49). View `ann_j1a_target` added.
 - Evidence: annotated.png.
 
+### I-A51 Extend the 3D house lights toward the horizon with density falloff
+- Source: annotation 20261130-220945-tun (2026-11-30 22:09) | "the 3d lights can be extended to the horizon with density fall of that would add nother level of realism"
+- Where: dusk, free cam -15913,1594,-2065 hdg 307 pitch -7 fov 60, looking over Šempeter (mark 1, 3.38 km) to Gorizia (mark 2, 8.11 km).
+- Expected: the 3D HouseLights point lights (crisp near the camera, good) continue beyond today's 4.5 km range to the horizon, thinning with distance, so the far field is not only the flat texture.
+- Status: IN PROGRESS. Worker nh1b (Opus), together with the I-A45 tier rule.
+- Evidence: annotated.png shows crisp points out to about 4 km, then the flat texture glow toward Gorizia.
+- Gaps: whole fix; overlap with the far texture (nd1) must not double the light.
+
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
 - Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
 - Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
@@ -575,6 +583,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A48 | Vipava valley high night view "looks good" (5af) | REFERENCE (no-regress view for nh1/nd1) |
 | I-A49 | Valley 7.6 km night: small villages are filled glow patches, want sparse points (yz9) | IN PROGRESS (nd1) |
 | I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
+| I-A51 | Extend 3D house lights to horizon with density falloff (tun) | IN PROGRESS (nh1b) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
