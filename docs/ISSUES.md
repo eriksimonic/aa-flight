@@ -445,9 +445,15 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
   - A global lock means one capturer at a time; others wait.
   - Images come out at a fixed resolution.
   - The window closes afterwards and the bridge's active-tab routing stays on the user's tab.
-- Status: OPEN, ls1 (Haiku) running
-- Evidence: —
-- Gaps: no DOM/page capture in live mode (texlab panel shots stay headless)
+- Status: LANDED-UNVERIFIED (148710c). Live path not exercised yet: the user's running `npm run dev` loaded the old bridge_core server, so it answers set_render_size/close_tab with UNKNOWN_TOOL. Needs one restart of the user's dev server, then ls1b runs the live verification.
+- Evidence:
+  - Headless path unchanged: ls1_headless vs sea5b_base ≤0.14 mean on every non-animated view; clouds and coast stay within run-to-run noise.
+  - Gate passed and shader hashes are identical (17).
+- Gaps:
+  - Live run, live-vs-headless diff and lock test are not done.
+  - No DOM/page capture in live mode (texlab panel shots stay headless).
+  - ls1's failed runs left two stray `?agentshot=2787ef14fa787d31` windows (falcon-823bljkq and falcon-vpmslz5j) in the user's Chrome; the user must close them by hand.
+  - Every new page tool needs a dev-server restart, because the tool list is server-side. Follow-up: forward unknown tool names to the page.
 
 ---
 
@@ -497,7 +503,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | OPEN (sea4 landed+verified 7b483ba: colour, islets and marsh fixed; gaps: blotchy near-shore patches, slate-blue lagoon ponds → sea5b Opus running) |
 | I-A41 | Near roads flat black strips, joint wedges | CLOSED — d20ce68, wedges gone + grey asphalt in the hh9 view (gaps: slightly dark, 3-way junction ends) |
 | I-A42 | Fields blurry/moiré — local image-gen textures (Docker) | OPEN (moiré e3754ff landed-unverified; texgen generating) |
-| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | OPEN (ls1 running) |
+| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | LANDED-UNVERIFIED (148710c; needs dev restart → ls1b) |
 | I-C30 | Texture Lab: assess texgen tiles before bakes | CLOSED — 692cacf, masks/replace/panel verified on main (gaps: forest speckle, blocky masks) |
 | I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
 | I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | OPEN (nl1 running) |
