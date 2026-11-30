@@ -1492,7 +1492,8 @@ export class McpBridge {
     if (!app.freeCam) throw new BridgeError('UNAVAILABLE', 'Free camera is not integrated (window.__falcon.freeCam)');
 
     if (!app.freeCam.active) attempt(() => app.toggleFreeCam());
-    attempt(() => app.ui.showFreeCamBar(false));
+    // bar:true keeps the Free Cam bar (time/LAYERS) visible for the user; default hides it for clean shots.
+    attempt(() => app.ui.showFreeCamBar(args.bar === true));
     attempt(() => app.hud.setVisible(false));
 
     const ground = attempt(() => app.world.heightAt(x, z), null);
