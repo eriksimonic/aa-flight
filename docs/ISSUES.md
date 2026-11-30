@@ -392,6 +392,8 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Evidence: the annotated shot shows saturated turquoise water and a staircase-edged green slab offshore.
 - UPDATE: sea5 (Haiku) took no shots (dev server blocked); primary shot it (`.temp/shots/sea5_sbs/`, views `.temp/tasks/sea5_views.json` incl. grado_1km/piran/koper/open_gulf): lagoon ponds slate-blue→olive OK, open gulf bluer OK, Bled unchanged; near-shore blotches only softened; REGRESSION milky olive band in Piran shallows (olive override applies to all shallow water). → escalated sea5b (OPUS, same worktree) RUNNING.
 - Gaps: (a) blotchy teal/blue sediment patches in the near-shore band (visible in both views); (b) lagoon/marsh ponds are still slate-blue: a different lake shader draws them, and they need the same ortho palette; (c) open sea slightly too green; (d) no shots yet of Grado from 1 km, Piran/Koper or the open Adriatic.
+- UPDATE: sea5b (Opus) LANDED 836a43e (water.glsl.js only: blurred depth so near-shore sediment is smooth, parametric Isonzo plume, olive lagoon body). VERIFIED on main (`.temp/shots/sea5b_main_sea/`, side-by-sides `.temp/shots/sea5b_sbs2/`): (a) blotchy near-shore slab GONE (user_grado, annot_slab, grado_1km); (b) lagoon ponds slate-blue → olive-grey FIXED; Piran/Koper shallows clear blue-teal, the sea5 milky band GONE; (d) shot. Main vs worker after ≤0.35 mean (animation); inland day views unchanged (town_top 0.001, karst 0.12, `.temp/shots/sea5b_main_day_diff`). Shader baseline regenerated (terrain.material hash changed only).
+- Status: CLOSED (836a43e, verified). Residual, not reported by the user: the Isonzo river channel itself is still teal; the plume is parametric, not derived from ortho.
 
 ### I-A41 Near roads look like flat black geometry strips; wedge gaps at joints
 - Source: annotation 20261130-195723-hh9 (2026-11-30 18:57)
@@ -453,7 +455,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
   - Live run, live-vs-headless diff and lock test are not done.
   - No DOM/page capture in live mode (texlab panel shots stay headless).
   - ls1's failed runs left two stray `?agentshot=2787ef14fa787d31` windows (falcon-823bljkq and falcon-vpmslz5j) in the user's Chrome; the user must close them by hand.
-  - Every new page tool needs a dev-server restart, because the tool list is server-side. Follow-up: forward unknown tool names to the page.
+  - ~~Every new page tool needs a dev-server restart~~ FIXED by bp1 66f07ff: the page advertises its TOOL_NAMES on poll/presence, and the server routes names it does not know if the target tab advertises them (mcp_test +6 checks). This one restart is the last one needed for new page tools.
 
 ---
 
@@ -500,10 +502,10 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A37 | Alpine summit grass patch / no rock relief | LANDED-UNVERIFIED (2c2f79c) |
 | I-A38 | Roads vanish beyond ~2 km (not in low-res tiers) | LANDED-UNVERIFIED (0fb79e7) |
 | I-A39 | Low/high-res tier colour seam (Kranj) | OPEN (cs1 inconclusive: noise floor 0.83) |
-| I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | OPEN (sea4 landed+verified 7b483ba: colour, islets and marsh fixed; gaps: blotchy near-shore patches, slate-blue lagoon ponds → sea5b Opus running) |
+| I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | CLOSED (7b483ba + 836a43e, verified on main; residual: Isonzo channel teal) |
 | I-A41 | Near roads flat black strips, joint wedges | CLOSED — d20ce68, wedges gone + grey asphalt in the hh9 view (gaps: slightly dark, 3-way junction ends) |
 | I-A42 | Fields blurry/moiré — local image-gen textures (Docker) | OPEN (moiré e3754ff landed-unverified; texgen generating) |
-| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | LANDED-UNVERIFIED (148710c; needs dev restart → ls1b) |
+| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | LANDED-UNVERIFIED (148710c + bp1 66f07ff page-advertised tools; needs ONE dev restart → ls1b) |
 | I-C30 | Texture Lab: assess texgen tiles before bakes | CLOSED — 692cacf, masks/replace/panel verified on main (gaps: forest speckle, blocky masks) |
 | I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
 | I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | OPEN (nl1 running) |
