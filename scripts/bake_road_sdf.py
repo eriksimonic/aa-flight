@@ -215,6 +215,7 @@ from bake_roads.cleanup import (
     is_bridge_way,
     iter_segments,
     read_buildings,
+    read_footprints,
     way_length,
 )
 from bake_roads.raster import (
@@ -260,7 +261,19 @@ def main():
                         help="also bake the 4096 city/night map (default on)")
     parser.add_argument("--no-city-hd", dest="city_hd", action="store_false",
                         help="skip the 4096 city/night map")
+    parser.add_argument("--buildings", choices=("footprints", "fbld"),
+                        default="footprints",
+                        help="city/night building source: the FPRT footprint "
+                             "set over the whole theatre (default) or the "
+                             "named-town FBLD set (legacy)")
+    parser.add_argument("--city-only", dest="city_only", action="store_true",
+                        help="rebake ONLY the city/night maps: skip the road "
+                             "SDF rasters, the DEM flattening and the road "
+                             "meta; patch cityNight/cityNightHd in the existing "
+                             "landscape meta and leave everything else alone")
     args = parser.parse_args()
+    if args.city_only:
+        args.flatten_dem = False
 
     t_start = time.time()
     cfg = load_config(args.config)
@@ -392,6 +405,9 @@ def main():
          Grid(-half, half, -half, half, REG_GRID, REG_GRID)),
     ]
     road_meta = {}
+    if args.city_only:
+        tiers = []
+        print("[city-only] road SDF rasters skipped")
     for name, fname, grid in tiers:
         print(f"[roads:{name}] x[{grid.x_min:.0f}..{grid.x_max:.0f}] "
               f"z[{grid.z_min:.0f}..{grid.z_max:.0f}] {grid.w}x{grid.h} "
@@ -470,10 +486,14 @@ def main():
         }
 
     # -- City bump + night lights ------------------------------------------
-    buildings = read_buildings(
-        os.path.join(out_dir, f"{theatre_id}_buildings.bin"))
+    if args.buildings == "footprints":
+        bld_name = f"{theatre_id}_footprints.bin"
+        buildings = read_footprints(os.path.join(out_dir, bld_name))
+    else:
+        bld_name = f"{theatre_id}_buildings.bin"
+        buildings = read_buildings(os.path.join(out_dir, bld_name))
     print(f"[city] {theatre_id}: {len(buildings)} buildings decoded from "
-          f"{theatre_id}_buildings.bin")
+          f"{bld_name}")
 
     # Regional night map keeps ~49 m texels as the regional square grows.
     city_grid = max(CITY_GRID, min(4096, int(math.ceil(2.0 * half / 48.8 / 256.0)) * 256))
@@ -529,6 +549,7 @@ def main():
             "nightHaloM": BUILDING_GLOW_M,
             "nightHaloPeak": BUILDING_GLOW_PEAK,
             "buildings": len(buildings),
+            "buildingSource": bld_name,
             "nightIncludesBridgeWays": True,
             "channels": {
                 "r": "heightBump",
@@ -561,6 +582,21 @@ def main():
         print("[dem] road flattening disabled (--no-flatten-dem)")
 
     # -- Meta --------------------------------------------------------------
+    meta_path = os.path.join(out_dir, f"{theatre_id}_landscape_meta.json")
+    if args.city_only:
+        # Patch only the city/night entries; roads / DEM meta stay as they were.
+        meta = load_json(meta_path)
+        if not meta:
+            raise SystemExit(f"[city-only] {meta_path} missing or unreadable")
+        meta["cityNight"] = city_meta["regional"]
+        if "hd" in city_meta:
+            meta["cityNightHd"] = city_meta["hd"]
+        with open(meta_path, "w") as fh:
+            json.dump(meta, fh, indent=2)
+            fh.write("\n")
+        print(f"[city-only] patched cityNight in {meta_path}")
+        print(f"[city-only] done in {time.time() - t_start:.1f}s")
+        return 0
     meta = {
         "version": 1,
         "id": theatre_id,
@@ -574,7 +610,7 @@ def main():
         "cityNight": city_meta["regional"],
         "source": {
             "osm": f"./media/{theatre_id}_osm.json",
-            "buildings": f"./media/{theatre_id}_buildings.bin",
+            "buildings": f"./media/{bld_name}",
         },
     }
     if "hd" in city_meta:
@@ -582,7 +618,6 @@ def main():
     if dem_meta:
         meta["demFlatten"] = dem_meta
 
-    meta_path = os.path.join(out_dir, f"{theatre_id}_landscape_meta.json")
     with open(meta_path, "w") as fh:
         json.dump(meta, fh, indent=2)
         fh.write("\n")

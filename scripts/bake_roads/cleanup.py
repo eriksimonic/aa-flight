@@ -53,6 +53,84 @@ def read_buildings(path):
     return records
 
 
+FPRT_MAGIC = b"FPRT"
+FPRT_HEADER = struct.Struct("<4sIIIfffI")
+FPRT_TILE = struct.Struct("<hhIII")
+FPRT_REC = struct.Struct("<ffHHBBBBHH")
+
+
+def read_footprints(path):
+    """Decode the FPRT v1 footprint set (scripts/bake_footprints.py) into the
+    same ``(x, z, w, d, h, rot)`` oriented boxes that ``read_buildings`` yields,
+    so the city/night stamper can consume either source.
+
+    Each polygon becomes the box around its vertices in its own principal-axis
+    frame (axis = dominant direction of the vertex scatter). That is an
+    over-estimate for L/U-shaped buildings, which is harmless for a glow map.
+    The stamper's rotation convention is local a = (c, -s) . d, b = (s, c) . d,
+    so rot = atan2(-e1z, e1x) for the first principal axis e1.
+    """
+    if not os.path.isfile(path):
+        raise SystemExit(f"[city] building source missing: {path}")
+    raw = open(path, "rb").read()
+    if len(raw) < FPRT_HEADER.size:
+        raise SystemExit(f"[city] {path}: buffer shorter than the FPRT header")
+    magic, version, count, _tiles, _tile_m, _ox, _oz, _res = \
+        FPRT_HEADER.unpack_from(raw, 0)
+    if magic != FPRT_MAGIC or version != 1:
+        raise SystemExit(f"[city] {path}: not a FPRT v1 payload "
+                         f"(magic={magic!r} version={version})")
+    records = []
+    off = FPRT_HEADER.size + _tiles * FPRT_TILE.size
+    unpack_rec = FPRT_REC.unpack_from
+    head = FPRT_REC.size
+    for _ in range(count):
+        cx, cz, h10, _minh, _kind, _roof, _lv, _seed, nv, _flags = \
+            unpack_rec(raw, off)
+        if nv < 3:
+            raise SystemExit(f"[city] {path}: record with {nv} vertices")
+        pts = []
+        o = off + head
+        for k in range(nv):
+            dx, dz = struct.unpack_from("<hh", raw, o + 4 * k)
+            pts.append((cx + dx * 0.1, cz + dz * 0.1))
+        off = o + 4 * nv
+        mx = sum(p[0] for p in pts) / nv
+        mz = sum(p[1] for p in pts) / nv
+        sxx = szz = sxz = 0.0
+        for px, pz in pts:
+            ux, uz = px - mx, pz - mz
+            sxx += ux * ux
+            szz += uz * uz
+            sxz += ux * uz
+        theta = 0.5 * math.atan2(2.0 * sxz, sxx - szz)
+        e1x, e1z = math.cos(theta), math.sin(theta)
+        e2x, e2z = -e1z, e1x
+        lo1 = lo2 = math.inf
+        hi1 = hi2 = -math.inf
+        for px, pz in pts:
+            ux, uz = px - mx, pz - mz
+            p1 = ux * e1x + uz * e1z
+            p2 = ux * e2x + uz * e2z
+            if p1 < lo1:
+                lo1 = p1
+            if p1 > hi1:
+                hi1 = p1
+            if p2 < lo2:
+                lo2 = p2
+            if p2 > hi2:
+                hi2 = p2
+        w = max(hi1 - lo1, 0.5)
+        d = max(hi2 - lo2, 0.5)
+        m1 = 0.5 * (lo1 + hi1)
+        m2 = 0.5 * (lo2 + hi2)
+        x = mx + m1 * e1x + m2 * e2x
+        z = mz + m1 * e1z + m2 * e2z
+        rot = math.atan2(-e1z, e1x)
+        records.append((x, z, w, d, h10 * 0.1, rot))
+    return records
+
+
 # ---------------------------------------------------------------------------
 # Road-set hygiene: continuity, no micro-stubs, no doubled ribbons
 # ---------------------------------------------------------------------------

@@ -82,31 +82,37 @@ export const DETAIL_SHEEN = /* glsl */`
     float nightUrban = clamp( cityUrban, 0.0, 1.0 );   // baked built-up fabric
     float nightGlow  = clamp( cityGlow, 0.0, 1.0 );    // baked light energy
 
-    // A) Whisper-soft domed haze. Peak 3.2-5.5% (rising only toward the far
-    // horizon so distant towns stack into a faint dome), and multiplied by a
-    // block-scale dark-pocket mask: parks, yards and unlit blocks stay black
-    // ground while lit roofs and 3D windows read clearly brighter than it.
+    // A) Built-up area haze. Peak 10% near, rising to 22% beyond 12 km (the
+    // distance compensation for sub-pixel streets), gated smoothly by built-up
+    // density, and multiplied by a block-scale dark-pocket mask: parks, yards
+    // and unlit blocks stay black ground while lit roofs and 3D windows read
+    // clearly brighter than it.
     // Light follows the streets: the area haze pools along the baked road
     // centrelines (16 m e-fold from the kerb). Away from any road it keeps only
     // a very weak floor, so distant towns still stack into a faint glow and
     // yards/fields between streets stay dark instead of blotchy.
     float streetPool = uHasRoadMap > 0.5 ? exp( -abs( roadEdgeM ) / 16.0 ) : 0.0;
-    float areaFloor = mix( 0.10, 0.45, smoothstep( 4000.0, 18000.0, terrDist ) );
+    float areaFloor = mix( 0.25, 0.80, smoothstep( 4000.0, 18000.0, terrDist ) );
     float areaGate = mix( areaFloor, 1.0, streetPool );
 
     if ( uHasCityNight > 0.5 && nightUrban > 0.02 && nightGlow > 0.01 ) {
-      float hazeAmp = mix( 0.040, 0.062,
-                           smoothstep( 4000.0, 18000.0, terrDist ) );
+      // Distance-compensated: a 10% haze near, 22% beyond 12 km, where the
+      // sub-pixel streets and lamps have averaged away and this term carries
+      // the town's energy instead.
+      float hazeAmp = mix( 0.10, 0.22,
+                           smoothstep( 2000.0, 12000.0, terrDist ) );
       // Dark-pocket contrast fades with distance: at 3-8 km an 80 m noise cell
       // is sub-pixel, so full contrast only aliased into brown blotches with
       // black holes. Far towns average out to a soft even field instead.
       float darkPocketRaw = smoothstep( 0.30, 0.72,
                                         thNoise( vTerrWorld.xz * 0.012, 193.0 ).x );
-      float darkPocket = mix( darkPocketRaw, 0.62,
+      float darkPocket = mix( darkPocketRaw, 0.75,
                               smoothstep( 2500.0, 8000.0, terrDist ) );
       float coreGlow = clamp( nightUrban * nightGlow, 0.0, 1.0 );
+      // Smooth onset so mid-density suburbs light up, not just dense cores.
+      float coreGate = smoothstep( 0.0, 0.4, coreGlow );
       nightEmis += vec3( 1.0, 0.48, 0.12 )
-                 * ( pow( coreGlow, 1.10 ) * hazeAmp * darkPocket * areaGate
+                 * ( coreGate * hazeAmp * darkPocket * areaGate
                      * ( 1.0 + cityBump * 0.45 ) * ( 1.0 - terrWaterW ) );
 
       // (B) The random plaza/courtyard pinpoints were removed: they read as
@@ -129,8 +135,28 @@ export const DETAIL_SHEEN = /* glsl */`
       float litCore = nightUrban * nightGlow;
       float litGate = smoothstep( 0.05, 0.22, litCore ) * ( 1.0 - terrWaterW );
       float litSpill = exp( -max( roadEdgeM, 0.0 ) / 5.0 );
-      float litAmp = 0.035 + 0.17 * smoothstep( 0.15, 0.6, litCore );
+      float litAmp = 2.2 * ( 0.035 + 0.17 * smoothstep( 0.15, 0.6, litCore ) );
       nightEmis += vec3( 1.0, 0.56, 0.20 ) * ( litSpill * litGate * litAmp );
+    }
+
+    // A3) Footprint-compensated street term for distance. A street narrower
+    // than a pixel (or one that is only a few pixels across) cannot be resolved
+    // by A2 or C, so its averaged luminance is added instead: the fraction of
+    // the pixel the lit carriageway covers (width / pixel footprint) times the
+    // street's lit amplitude. Energy-conserving in the same way as the thin-line
+    // road albedo. It fades in beyond 3 km and is confined to pixels that
+    // straddle the road within about one pixel.
+    if ( uHasRoadMap > 0.5 && roadWidthM > 1.5 && nightUrban > 0.12 && nightGlow > 0.08 ) {
+      float far3 = smoothstep( 3000.0, 9000.0, terrDist );
+      if ( far3 > 0.001 ) {
+        float litCoreA3 = nightUrban * nightGlow;
+        float litGateA3 = smoothstep( 0.05, 0.22, litCoreA3 ) * ( 1.0 - terrWaterW );
+        float litAmpA3 = 2.2 * ( 0.035 + 0.17 * smoothstep( 0.15, 0.6, litCoreA3 ) );
+        float coverA3 = clamp( roadWidthM / pxL, 0.0, 1.0 );
+        float nearRoadA3 = 1.0 - smoothstep( 0.5 * pxL, 1.5 * pxL, abs( roadEdgeM ) );
+        nightEmis += vec3( 1.0, 0.56, 0.20 )
+                   * ( litGateA3 * litAmpA3 * coverA3 * nearRoadA3 * far3 );
+      }
     }
 
     // C) Razor-sharp sodium streetlamps strictly on the baked street network.

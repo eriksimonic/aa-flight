@@ -225,7 +225,8 @@
     "nightCoreM": 1.8,
     "nightHaloM": 60.0,
     "nightHaloPeak": 0.12,
-    "buildings": 88722,
+    "buildings": 664102,
+    "buildingSource": "vipava_footprints.bin",
     "nightIncludesBridgeWays": true,
     "channels": {
       "r": "heightBump",
@@ -255,7 +256,8 @@
     "nightCoreM": 1.8,
     "nightHaloM": 60.0,
     "nightHaloPeak": 0.12,
-    "buildings": 88722,
+    "buildings": 664102,
+    "buildingSource": "vipava_footprints.bin",
     "nightIncludesBridgeWays": true,
     "channels": {
       "r": "heightBump",
