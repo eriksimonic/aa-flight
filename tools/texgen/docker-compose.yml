@@ -1,0 +1,28 @@
+# Local SDXL texture generator. Normally driven by scripts/texgen.sh.
+# Paths below are relative to this file (tools/texgen/) -> repo root is ../..
+# Override with env: TEXGEN_HF_CACHE, TEXGEN_OUT, HOST_UID, HOST_GID.
+services:
+  texgen:
+    image: falcon-texgen:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    gpus: all
+    shm_size: "4gb"
+    # Run as the host user so outputs and the HF cache are not root-owned.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+      HF_HOME: /hf_cache
+      TEXGEN_OUT: /out
+    volumes:
+      - type: bind
+        source: ${TEXGEN_HF_CACHE:-../../.temp/texgen/hf_cache}
+        target: /hf_cache
+      - type: bind
+        source: ${TEXGEN_OUT:-../../.temp/texgen/out}
+        target: /out
+      - type: bind
+        source: ./presets.json
+        target: /app/presets.json
+        read_only: true

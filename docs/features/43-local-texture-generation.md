@@ -1,0 +1,272 @@
+# 43 — Local image-generation textures (SDXL in Docker)
+
+**Status:** tooling landed (tg1). Integration into the terrain bake is **pending — see tg2**.
+
+## What it is and why
+
+A small, fully local texture generator that produces **seamless, tileable, top-down (nadir)
+ground textures** for field and landuse classes: ripe wheat, ploughed soil, vineyards, karst
+grassland, and so on. The images are meant to be baked into the terrain detail layer later, in
+place of the flat or procedural ground colours used for fields today.
+
+- Model: **Stable Diffusion XL base 1.0** through Hugging Face `diffusers`, fp16 (about 7 GB of
+  weights). Fits in 16 GB of VRAM.
+- No cloud API. Once the model is cached, generation works offline.
+- Runs in a Docker container, so the Python and CUDA stack is pinned and the host stays clean.
+- Tileability comes from switching every `Conv2d` in the UNet and VAE to `padding_mode="circular"`,
+  then checking the wrap seam with a numeric score.
+
+Files:
+
+| Path | Purpose |
+| --- | --- |
+| `tools/texgen/Dockerfile` | PyTorch CUDA 12.4 runtime base + pinned diffusers stack |
+| `tools/texgen/docker-compose.yml` | GPU, user mapping, bind mounts (HF cache, outputs, presets read-only) |
+| `tools/texgen/generate.py` | CLI: generation, seamless patch, seam score, normal map, sidecars, contact sheet |
+| `tools/texgen/presets.json` | Prompt library (12 classes), model id, VAE id, shared negative prompt, defaults |
+| `tools/texgen/README.md` | Short pointer to this document |
+| `scripts/texgen.sh` | Host wrapper: builds the image if needed, then runs `generate.py` on the GPU |
+
+## Prerequisites
+
+1. **NVIDIA driver** with CUDA 12.4+ support. The development host runs driver 595 with an RTX 4070 Ti SUPER (16 GB).
+2. **Docker** (Compose v2, `docker compose`).
+3. **NVIDIA Container Toolkit**, so containers can see the GPU.
+
+Check the GPU is visible from Docker:
+
+```bash
+docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+```
+
+If that prints the GPU table, you are done. If it fails, see [Troubleshooting](#troubleshooting).
+
+## First build and first run
+
+```bash
+scripts/texgen.sh --list                                   # no GPU needed; prints presets
+scripts/texgen.sh --preset wheat_field_ripe --seeds 2      # builds the image on first run
+```
+
+What to expect the first time:
+
+- **Image build:** the PyTorch base image is several GB to download, plus the pip layer. Takes
+  several minutes. Check the actual size with `docker image ls falcon-texgen`.
+- **Model download:** about 7 GB of SDXL fp16 weights plus about 0.3 GB for the fp16-safe VAE,
+  written to the HF cache. This happens once; later runs reuse the cache.
+- **Generation:** on an RTX 4070 Ti SUPER, measured ~8.3 s per 1024² image at 30 steps (first run also downloads SDXL, ~10 min model load; later runs load from the cache). The
+  measured per-image times are recorded in the sidecar JSON files (`generation_seconds`).
+
+Measured numbers for this machine are recorded in `.temp/tasks/tg1.report.md` when that report
+exists.
+
+## Usage
+
+All outputs land under `.temp/texgen/out/<timestamp>_<preset>/` (see [Where outputs go](#where-outputs-go)).
+
+```bash
+# List presets with their positive prompts
+scripts/texgen.sh --list
+
+# Four seeds of one class, with a normal map and seam scores
+scripts/texgen.sh --preset vineyard_rows --seeds 4 --normal --check-seams
+
+# Every preset, two seeds each (24 images, one contact sheet)
+scripts/texgen.sh --preset all --seeds 2
+
+# Quick draft at lower resolution, fewer steps
+scripts/texgen.sh --preset karst_grassland --seeds 2 --size 768 --steps 20
+
+# Lower VRAM use (slower): offload idle sub-models to system RAM
+scripts/texgen.sh --preset maize_field --seeds 1 --cpu-offload
+```
+
+Options (see `scripts/texgen.sh --help` for the full list):
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--preset NAME\|all` | (required) | Preset from `presets.json`, or every preset |
+| `--seeds N` | 2 | Images per preset. Seeds come from the preset's list, first N |
+| `--size PX` | 1024 | Square output size, multiple of 64, at least 256 |
+| `--steps N` | per preset (30–35) | Diffusion steps |
+| `--cfg X` | per preset (6.0–7.0) | Classifier-free guidance scale |
+| `--normal` | off | Also write `<base>_normal.png` (OpenGL convention) |
+| `--normal-strength X` | 2.0 | Slope strength for the normal map |
+| `--check-seams` | off | Compute the seam score and store it in the sidecar |
+| `--cpu-offload` | off | `enable_model_cpu_offload()`, for low VRAM |
+| `--model ID` | from presets.json | Override the model id |
+| `--out DIR` | `$TEXGEN_OUT` (`/out` in the container) | Output root |
+
+### Output files per image
+
+For `--preset vineyard_rows --seeds 2 --normal --check-seams`, the run folder contains:
+
+```
+vineyard_rows_s11.png          1024² albedo (sRGB)
+vineyard_rows_s11_512.png      512² downsample
+vineyard_rows_s11_normal.png   normal map (only with --normal)
+vineyard_rows_s11.json         sidecar: prompt, negative prompt, seed, steps, cfg, model, VAE,
+                               seamless patch counts, seam score, timing, timestamp
+vineyard_rows_s22.*            same set for the second seed
+contact_sheet.png              all results in one sheet
+```
+
+The sidecar records everything needed to reproduce the image: the same preset, seed, steps,
+cfg, model and VAE give the same output on the same software stack.
+
+## Reviewing the results: the contact sheet
+
+`contact_sheet.png` shows each result as two panels side by side:
+
+- **Left:** the raw 512² image.
+- **Right:** the same image in a 2×2 tiling. Seams show up as lines or colour steps across the
+  centre cross.
+
+Each cell is labelled with the preset, seed and seam score. Judge each result on:
+
+1. **Top-down?** There should be no horizon, no perspective, no visible sky, and no cast shadows.
+2. **Tileable?** In the 2×2 panel, there should be no visible seam line along the centre cross
+   or a change of tone at the edges.
+3. **Natural colours?** Muted greens, browns and ochres, not neon or oversaturated.
+4. **Right scale?** Plant or stone size should match the "covering N m × N m" hint in the prompt.
+   Regenerate with a different hint if the texture reads as a close-up or as a wide field.
+
+## Seam score
+
+`--check-seams` rolls the image by half its width and half its height, so the wrap seam sits in
+the centre. It then compares the difference across that seam with the average difference between
+neighbouring pixels in the image.
+
+- **About 1.0:** the seam differs from ordinary texture detail by the same amount as neighbouring
+  pixels do. The seam is invisible.
+- **1.0–1.5:** acceptable. Check the 2×2 panel by eye.
+- **Above about 1.5:** a visible seam. Regenerate with another seed, or check the prompt for a
+  horizon or a large single object near the edge.
+
+The sidecar stores `seam_score` as `{x, y, max}`. `max` is the worse of the two axes and is the
+number shown on the contact sheet.
+
+The score is a numeric check and not a substitute for looking at the 2×2 panel. A noisy texture
+can score near 1.0 even when a large-scale gradient is visible.
+
+## Where outputs go
+
+- **Outputs:** `$TEXGEN_OUT` (default `<repo>/.temp/texgen/out`), one folder per run, named
+  `<YYYYmmdd-HHMMSS>_<preset|all>`.
+- **HF cache:** `$TEXGEN_HF_CACHE` (default `<repo>/.temp/texgen/hf_cache`). Holds the SDXL weights
+  and the VAE, about 7.5 GB.
+- Both folders are under the gitignored `.temp/`. Nothing is written to `/tmp`.
+- To keep the model and outputs across worktree cleanup, point both variables at a directory
+  outside the worktree:
+
+  ```bash
+  export TEXGEN_HF_CACHE=/home/erik/Documents/falcon-infinite/.temp/texgen/hf_cache
+  export TEXGEN_OUT=/home/erik/Documents/falcon-infinite/.temp/texgen/out
+  ```
+
+The container runs as your host uid and gid (`HOST_UID`/`HOST_GID`, set by the wrapper), so the
+output files are owned by you and not by root. The wrapper creates the bind-mount folders itself
+for the same reason: if Docker creates a missing bind-mount source, it makes it root-owned.
+
+## Adding a preset
+
+Edit `tools/texgen/presets.json`. No rebuild is needed, because the file is bind-mounted into the
+container.
+
+```json
+"my_class": {
+  "positive": "description of the ground, covering 20 m x 20 m",
+  "negative_extra": "things to avoid for this class",
+  "steps": 30,
+  "cfg": 6.0,
+  "seeds": [11, 22, 33, 44]
+}
+```
+
+- `positive` is combined with the shared `style_suffix`. Only the subject goes in `positive`.
+- `negative_extra` is appended to the shared `negative` list.
+- `negative` (instead of `negative_extra`) replaces the shared list entirely. Use it rarely.
+- `steps`, `cfg` and `seeds` override the `defaults` block.
+- Run `scripts/texgen.sh --list` to confirm the preset is picked up.
+
+## Prompting tips for nadir, tileable ground
+
+- **Name the viewpoint first, then the subject.** The shared suffix already says "top-down nadir
+  aerial photo, orthographic". Keep the subject short and concrete: a crop, a surface, a stone
+  type.
+- **Say what fills the frame.** "Covering the whole frame", "dense", "uniform" and "evenly spaced"
+  help the model fill the edges. Without them, you often get a centred object on a plain ground.
+- **Avoid single objects and focal points.** A lone tree, a path or a building will not tile.
+- **Use rows and repetition for crops.** Rows of vines or maize tile well when they run evenly
+  across the frame. Phrases like "running across the image" help.
+- **Keep prompts short.** SDXL's text encoders read about 77 tokens. Anything longer is silently
+  truncated, so the tail of the style suffix can disappear. Check the sidecar `prompt` if a result
+  ignores a late instruction.
+- **Avoid "grid" in negative prompts** for orchards and vineyards. It removes the regular pattern
+  that makes them read as crops.
+- **Moderate CFG works best.** 5.5–7.0 keeps colours natural. Higher values produce oversaturated
+  results and hard edges.
+
+## Integration — see tg2
+
+**Pending.** The generated textures are not yet baked into the terrain detail layer. The planned
+integration (task tg2 or tg3) will:
+
+- map each landuse class to a preset;
+- decide the world-space scale (the "covering N m" hint);
+- decide how the albedo and normal maps are sampled and blended with the existing procedural
+  ground.
+
+Until then, nothing in `src/` or `theaters/` reads these outputs.
+
+## Swapping models
+
+The model id is a config value (`presets.json` → `"model"`, or `--model` on the command line). The
+VAE id is `"vae"`.
+
+| Model | Notes |
+| --- | --- |
+| `stabilityai/stable-diffusion-xl-base-1.0` (default) | Good trade-off: about 7 GB, fits 16 GB, 30 steps, CFG 6. Pipeline is `StableDiffusionXLPipeline`. |
+| FLUX.1-schnell | Better prompt following and detail, fewer steps (about 4). Needs a different pipeline class (`FluxPipeline`), about 24 GB unquantised, so it needs offload or quantisation on this card. Not wired up. |
+| Other SDXL fine-tunes | Work through the same pipeline. Check the license and that the repo has an fp16 variant. |
+
+Switching to a non-SDXL model means changing the pipeline class in `generate.py` (`load_pipeline`).
+The circular padding patch applies to any `diffusers` model whose UNet and VAE use `Conv2d`. FLUX
+uses transformer blocks and needs its own patch.
+
+## Troubleshooting
+
+**Out of memory (CUDA OOM during generation or VAE decode)**
+
+1. Lower the size: `--size 768` (or `--size 512` for a quick check).
+2. Add `--cpu-offload`. It is slower, but cuts peak VRAM a lot.
+3. Close other GPU programs (games, the dev server with a browser on the GPU).
+4. Check `nvidia-smi` for other processes holding VRAM.
+
+**`permission denied` or root-owned files in `.temp/texgen/`**
+
+- The wrapper passes your uid and gid. If you ran `docker compose` directly, export `HOST_UID=$(id -u)`
+  and `HOST_GID=$(id -g)` first.
+- Root-owned files already exist: `sudo chown -R "$USER" .temp/texgen`, then rerun.
+
+**`could not select device driver "nvidia" with capabilities: [[gpu]]`**
+
+- The NVIDIA Container Toolkit is missing or not registered with Docker. Install it, then run
+  `sudo nvidia-ctk runtime configure --runtime=docker` and restart Docker.
+- If you use CDI instead of the legacy runtime, `gpus: all` may not work. Use the CDI device
+  directly, for example `docker run --device nvidia.com/gpu=all ...`. Check that CDI specs exist
+  under `/etc/cdi/` (`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`).
+
+**`nvidia-smi` works on the host but not in the container**
+
+- Run the check in [Prerequisites](#prerequisites). If it fails, the toolkit is the problem, not
+  this project.
+
+**Model download stalls or fails**
+
+- Re-run the same command. Hugging Face resumes partial downloads from the HF cache.
+- Check that `$TEXGEN_HF_CACHE` is writable and has about 8 GB free.
+
+**Black or NaN images**
+
+- The fp16-safe VAE is already the default. If you change `vae`, use an fp16-safe VAE.

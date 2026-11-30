@@ -1,0 +1,57 @@
+{
+  "_comment": "Prompt library for tools/texgen/generate.py. Edit freely; see docs/features/43-local-texture-generation.md (section 'Adding a preset'). Per-preset steps/cfg/seeds/negative override the defaults block.",
+  "model": "stabilityai/stable-diffusion-xl-base-1.0",
+  "vae": "madebyollin/sdxl-vae-fp16-fix",
+  "style_suffix": "top-down nadir aerial photo, orthographic, satellite survey imagery, flat uniform overcast lighting, no shadows, no horizon, no perspective, seamless tileable ground texture, natural muted colours",
+  "negative": "horizon, perspective, oblique view, side view, tilted camera, cast shadows, dramatic lighting, sky, clouds, buildings, roads, cars, people, animals, text, watermark, logo, border, frame, vignette, fisheye, blurry, saturated colours, neon, HDR, cartoon, painting, 3d render, bright highlights, focal object",
+  "defaults": {
+    "steps": 30,
+    "cfg": 6.0,
+    "seeds": [11, 22, 33, 44, 55, 66, 77, 88]
+  },
+  "presets": {
+    "wheat_field_ripe": {
+      "positive": "ripe golden wheat field, dense wheat ears on straw-coloured stalks, small gaps of bare soil, covering 20 m x 20 m",
+      "cfg": 6.5
+    },
+    "ploughed_soil": {
+      "positive": "freshly ploughed brown field, parallel furrows and clods of dark loamy earth, covering 20 m x 20 m",
+      "negative_extra": "green plants, grass, crops"
+    },
+    "meadow_mown": {
+      "positive": "mown green meadow, short cut grass with light stubble and thin straight windrows of cut hay, covering 20 m x 20 m"
+    },
+    "meadow_wild": {
+      "positive": "wild flower meadow, tall mixed grasses with scattered yellow and white wildflowers, covering 20 m x 20 m"
+    },
+    "vineyard_rows": {
+      "positive": "vineyard from above, evenly spaced parallel rows of grapevine canopy running across the image, bare brown soil alleys between the rows, covering 20 m x 20 m",
+      "steps": 35
+    },
+    "orchard": {
+      "positive": "fruit orchard from above, regular grid of round dark green tree crowns on mown grass between the trees, covering 40 m x 40 m",
+      "steps": 35
+    },
+    "karst_grassland": {
+      "positive": "dry karst grassland, sparse yellowish-brown grass over pale grey limestone outcrops and fractured rock slabs, covering 20 m x 20 m",
+      "cfg": 6.5
+    },
+    "scrub_maquis": {
+      "positive": "dense Mediterranean scrub maquis, dark olive-green shrubs and low bushes with patches of bare grey rock, covering 20 m x 20 m"
+    },
+    "maize_field": {
+      "positive": "mature maize field from above, dense dark green corn plants in regular rows, covering 20 m x 20 m",
+      "steps": 35
+    },
+    "fallow_field": {
+      "positive": "fallow field, bare dry brown earth with patches of weeds and dry stubble, covering 20 m x 20 m"
+    },
+    "gravel_bar": {
+      "positive": "dry river gravel bar, rounded grey and beige pebbles and cobbles with small sand patches, covering 10 m x 10 m",
+      "cfg": 7.0
+    },
+    "wet_meadow_reeds": {
+      "positive": "wet meadow with reeds and sedges, damp dark green vegetation and small shallow puddles, covering 20 m x 20 m"
+    }
+  }
+}

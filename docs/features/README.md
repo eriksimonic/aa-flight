@@ -16,6 +16,7 @@ Feature **06** runs sequentially once 01–05 pass their unit tests, wiring all 
 | 04 | [Combat VFX, Explosions & Mach Vapor](./04-combat-vfx-and-vapor.md) | Wave 1 (Parallel) | `src/sim/vfx.js`, `tests/vfx_test.mjs` | `node tests/vfx_test.mjs` |
 | 05 | [Tactical HUD/RWR, NVG, G-LOC & Combat Audio](./05-tactical-displays-and-nvg.md) | Wave 1 (Parallel) | `src/ui/tactical.js`, `src/core/combat_audio.js`, `tests/tactical_test.mjs` | `node tests/tactical_test.mjs` |
 | 06 | [Desert Strike Theater & Full Integration](./06-theater-and-integration.md) | Wave 2 (Sequential) | `src/main.js`, `src/config.js`, `src/ui/hud.js`, `src/ui/menu.js`, `src/world/terrainview.js`, `index.html` | `npm test && npm run build` |
+| 43 | [Local image-gen textures (SDXL in Docker)](./43-local-texture-generation.md) | Tooling (no `src/` changes) | `tools/texgen/*`, `scripts/texgen.sh` | `scripts/texgen.sh --list`; integration pending (tg2) |
 
 ## Shared Conventions (All Workers)
 - 1 world unit = 1 metre, `Y` up, sea level `y = 0`, North `-Z`, East `+X`.
