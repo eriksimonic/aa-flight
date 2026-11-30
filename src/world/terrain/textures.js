@@ -16,7 +16,7 @@ export const ORTHO_TIERS = {
   // these bounds are the tile grid and are replaced by vipava_ortho_tiles.json.
   // vipava_ortho_hd.jpg is no longer drawn (still read by offline bakes).
   hd: { f: 'vipava_ortho_hd.jpg', xMin: -50000, xMax: 62000, zMin: -70000, zMax: 66000, blendM: 1500 },
-  regional: { f: 'vipava_ortho.jpg', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000, blendM: 6000 },
+  regional: { f: 'vipava_ortho.jpg', xMin: -70000, xMax: 70000, zMin: -70000, zMax: 70000, blendM: 6000 },
   macro: { f: 'vipava_ortho_macro.jpg', xMin: -250000, xMax: 250000, zMin: -250000, zMax: 250000, blendM: 20000 },
 };
 export const ORTHO_META_URL = './media/vipava_ortho_meta.json';
@@ -62,8 +62,8 @@ export const LAKE_TIER = {
 export const LAND_META_URL = './media/vipava_landscape_meta.json';
 export const LAND_TIERS = {
   roadsHd: { f: 'vipava_roads_sdf_hd.png', xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000 },
-  roadsReg: { f: 'vipava_roads_sdf.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
-  cityNight: { f: 'vipava_city_night.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
+  roadsReg: { f: 'vipava_roads_sdf.png', xMin: -70000, xMax: 70000, zMin: -70000, zMax: 70000 },
+  cityNight: { f: 'vipava_city_night.png', xMin: -70000, xMax: 70000, zMin: -70000, zMax: 70000 },
   cityNightHd: { f: 'vipava_city_night_hd.png', xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000 },
 };
 
@@ -73,7 +73,7 @@ export const LAND_TIERS = {
 export const LANDUSE_META_URL = './media/vipava_landuse_meta.json';
 export const LANDUSE_TIERS = {
   hd: { f: 'vipava_landuse_hd.png', xMin: -25000, xMax: 15000, zMin: -15000, zMax: 15000 },
-  reg: { f: 'vipava_landuse.png', xMin: -50000, xMax: 50000, zMin: -50000, zMax: 50000 },
+  reg: { f: 'vipava_landuse.png', xMin: -70000, xMax: 70000, zMin: -70000, zMax: 70000 },
 };
 
 export function waterBoundsVec4(tier) {

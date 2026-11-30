@@ -82,7 +82,7 @@ ORTHO_META = os.path.join("public", "media", "vipava_ortho_meta.json")
 
 CELL_PX = 128                       # gain-map cells per tile (62.5 m)
 BLUR_RADIUS = 12                    # cells (~750 m): tone only
-GAIN_MIN, GAIN_MAX = 0.60, 1.40
+GAIN_MIN, GAIN_MAX = 0.50, 1.40
 
 
 # bvo.EsriMosaic reads/writes theaters/.bake_cache/esri_world_imagery/ itself
@@ -156,9 +156,11 @@ def tier_weight_mask(t, width, height):
 def build_reference(width, height):
     meta = json.load(open(ORTHO_META))
     ref = Image.new("RGB", (width, height), (0, 0, 0))
+    # Reference = macro <- regional only. The legacy HD layer is deliberately
+    # excluded: the baked HD tiles must match the tier the player sees at
+    # distance, not the pale legacy HD image (see d_col.report.md).
     for key, fname in (("macro", "vipava_ortho_macro.jpg"),
-                       ("regional", "vipava_ortho.jpg"),
-                       ("hd", "vipava_ortho_hd.jpg")):
+                       ("regional", "vipava_ortho.jpg")):
         t = meta[key]
         layer = tier_sample_grid(t, os.path.join("public", "media", fname), width, height)
         ref = Image.composite(layer, ref, tier_weight_mask(t, width, height))
@@ -174,15 +176,26 @@ def build_gain(raw_small, ref):
     base = [array("B", bytes(n)) for _ in range(3)]
     extra = [array("B", bytes(n)) for _ in range(3)]
     gsum = [0.0, 0.0, 0.0]
+    clamp_lo = [0, 0, 0]
+    clamp_hi = [0, 0, 0]
     for i in range(n):
         j = i * 3
         for c in range(3):
             g = (b[j + c] + 2.0) / (a[j + c] + 2.0)
-            g = GAIN_MIN if g < GAIN_MIN else (GAIN_MAX if g > GAIN_MAX else g)
+            if g < GAIN_MIN:
+                clamp_lo[c] += 1
+                g = GAIN_MIN
+            elif g > GAIN_MAX:
+                clamp_hi[c] += 1
+                g = GAIN_MAX
             gsum[c] += g
             base[c][i] = int(round(min(1.0, g) * 255.0))
             extra[c][i] = int(round(max(0.0, g - 1.0) * 255.0))
     print("[gain] mean R/G/B = " + " / ".join(f"{s / n:.3f}" for s in gsum))
+    print("[gain] clamped low (<%.2f) R/G/B = %s of %d cells" % (
+        GAIN_MIN, " / ".join(f"{k / n:.1%}" for k in clamp_lo), n))
+    print("[gain] clamped high (>%.2f) R/G/B = %s of %d cells" % (
+        GAIN_MAX, " / ".join(f"{k / n:.1%}" for k in clamp_hi), n))
     return ([Image.frombytes("L", (w, h), bytes(p)) for p in base],
             [Image.frombytes("L", (w, h), bytes(p)) for p in extra])
 
