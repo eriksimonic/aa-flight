@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { createOrthoTileUniforms } from './ortho_tiles.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, neutralLakeTexture, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_ALBEDO, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
+import { DETAIL_CITYLIGHTS } from './shaders/citylights.glsl.js';
 
 // 1x1 fully-lit red texture: the always-legal sampler default for the mountain
 // shadow (uTerrShadowOn = 0 keeps it out of the lighting).
@@ -138,7 +139,7 @@ export function createDetailMaterial(detailUniforms) {
       .replace('#include <common>', '#include <common>\n' + DETAIL_VERTEX_PARS)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + DETAIL_VERTEX_MAIN);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + DETAIL_FRAGMENT_PARS)
+      .replace('#include <common>', '#include <common>\n' + DETAIL_FRAGMENT_PARS + DETAIL_CITYLIGHTS)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + DETAIL_ALBEDO)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + DETAIL_NORMAL)
       .replace(
@@ -146,6 +147,6 @@ export function createDetailMaterial(detailUniforms) {
         'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;\n' + DETAIL_SHEEN,
       );
   };
-  material.customProgramCacheKey = () => 'terrain-detail-v3';
+  material.customProgramCacheKey = () => 'terrain-detail-v4';
   return material;
 }

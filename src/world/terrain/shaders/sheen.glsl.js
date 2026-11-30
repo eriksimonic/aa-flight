@@ -63,14 +63,11 @@ export const DETAIL_SHEEN = /* glsl */`
   outgoingLight += uTerrSunColor * pow( max( dot( terrNp, terrH ), 0.0 ), 48.0 )
     * 0.10 * swWetSand * swSunVis;
 
-  // 2c) Emissive baked night lights: a sharp, three-layer city & highway model.
-  // The 48.9 m city/night map bakes town fabric (G) and a blurred light field
-  // (B); the road bake carries every class of street as a linear signed
-  // cross-track SDF. Layer 1 is a whisper-soft domed urban haze (2-5%) that
-  // dies in dark courtyard / park pockets; layer 2 is razor-sharp sodium
-  // pinpoints pinned to the real asphalt edge of the baked street network;
-  // layer 3 is two-way moving traffic (warm-white heads, ruby tails) read
-  // straight off the baked lane sign. Countryside between towns stays pitch
+  // 2c) Emissive baked night lights. Lamps are sharp points (citylights.glsl.js):
+  // street lamps pinned to the asphalt edge of the baked road network, window
+  // and yard lights over built-up fabric. Around them sits a faint ground spill
+  // (A, ~3.5%, ~100 m falloff), lit asphalt (A2/A3), two-way traffic (D), and a
+  // separate low-frequency skyglow (E) that lives in the air, not on the ground. Countryside between towns stays pitch
   // dark: no haze without built-up fabric, and only car headlights ride the
   // rural expressway. nightFactor inverts sun elevation (0 by day, 1 once the
   // sun is ~3.4 deg below the horizon). Added to outgoingLight before
@@ -82,25 +79,19 @@ export const DETAIL_SHEEN = /* glsl */`
     float nightUrban = clamp( cityUrban, 0.0, 1.0 );   // baked built-up fabric
     float nightGlow  = clamp( cityGlow, 0.0, 1.0 );    // baked light energy
 
-    // A) Built-up area haze. Peak 10% near, rising to 22% beyond 12 km (the
-    // distance compensation for sub-pixel streets), gated smoothly by built-up
-    // density, and multiplied by a block-scale dark-pocket mask: parks, yards
-    // and unlit blocks stay black ground while lit roofs and 3D windows read
-    // clearly brighter than it.
-    // Light follows the streets: the area haze pools along the baked road
-    // centrelines (16 m e-fold from the kerb). Away from any road it keeps only
-    // a very weak floor, so distant towns still stack into a faint glow and
-    // yards/fields between streets stay dark instead of blotchy.
-    float streetPool = uHasRoadMap > 0.5 ? exp( -abs( roadEdgeM ) / 16.0 ) : 0.0;
+    // A) Ground spill, not haze. Light the lamps and lit asphalt throw onto the
+    // nearby ground: a faint sodium field (3.5%) that pools within ~100 m of the
+    // kerb (e-fold), gated by built-up density and a block-scale dark-pocket
+    // mask so parks, yards and unlit blocks stay black. Far towns keep a weak
+    // floor so they still read as a soft glow. The sharp light is in C and C2.
+    float streetPool = uHasRoadMap > 0.5 ? exp( -abs( roadEdgeM ) / 100.0 ) : 0.0;
     float areaFloor = mix( 0.25, 0.95, smoothstep( 4000.0, 18000.0, terrDist ) );
     float areaGate = mix( areaFloor, 1.0, streetPool );
 
     if ( uHasCityNight > 0.5 && nightUrban > 0.02 && nightGlow > 0.01 ) {
-      // Distance-compensated: a 10% haze near, 22% beyond 12 km, where the
-      // sub-pixel streets and lamps have averaged away and this term carries
-      // the town's energy instead.
-      float hazeAmp = mix( 0.10, 0.22,
-                           smoothstep( 2000.0, 12000.0, terrDist ) );
+      // Faint and flat: ground spill only. Sub-pixel light is carried by the
+      // pixel-average fallbacks in citylights.glsl.js, not by this field.
+      float hazeAmp = 0.035;
       // Dark-pocket contrast fades with distance: at 3-8 km an 80 m noise cell
       // is sub-pixel, so full contrast only aliased into brown blotches with
       // black holes. Far towns average out to a soft even field instead.
@@ -159,29 +150,19 @@ export const DETAIL_SHEEN = /* glsl */`
       }
     }
 
-    // C) Razor-sharp sodium streetlamps strictly on the baked street network.
-    // One jittered lamp per 36 m of tangent on each asphalt edge (|sdf| < 1.4
-    // m), only where built-up fabric exists (cityUrban > 0.06). The dot is a
-    // true world-metre pool with a tight core, so it never smears into a 100 m
-    // band; footprint growth widens it by area and 36 m Nyquist fades it.
+    // C) Sharp point lamps on the baked street network (citylights.glsl.js):
+    // one lamp per 30 m on each asphalt edge, sodium with roughly 1 in 4 white
+    // LED, brighter on main roads. Disc peak is distance-independent; a pixel
+    // too small for a lamp receives the lamps' mean output instead.
     if ( uHasRoadMap > 0.5 && roadWidthM > 1.5 && roadEdgeM < 2.2
          && nightUrban > 0.06 ) {
-      float lampAlong = dot( vTerrWorld.xz, roadDirXZ );
-      float slCell = floor( lampAlong * ( 1.0 / 36.0 ) );
-      float slJit = thHash2( vec2( slCell, 5.0 ), 419.0 ).x;
-      // Metres along the tangent to the jittered lamp centre in this cell.
-      float slDist = ( lampAlong * ( 1.0 / 36.0 ) - slCell
-                       - ( 0.18 + 0.64 * slJit ) ) * 36.0;
-      float slLat = abs( roadEdgeM );                 // metres from the edge
-      float slR = clamp( pxL * 1.15, 1.35, 5.0 );
-      float slAmp = ( 1.35 * 1.35 ) / ( slR * slR );
-      float slDot = 1.0 - smoothstep( 0.25 * slR, slR,
-                                      length( vec2( slDist, slLat ) ) );
-      float slBright = 0.72 + 0.28 * fract( slJit * 17.3 );
-      float slGate = smoothstep( 0.06, 0.16, nightUrban )
-                   * twNyquist( 36.0, pxL );
-      nightEmis += vec3( 1.0, 0.56, 0.18 )
-                 * ( slDot * slBright * slAmp * slGate * 0.80 );
+      nightEmis += clStreetLamps( vTerrWorld.xz, roadDirXZ, roadEdgeM, roadWidthM,
+                                  nightUrban, pxL ) * 0.85;
+    }
+    // C2) Window and yard lights over built-up fabric: the same point model on a
+    // 30 m grid, lit with a chance that follows density and baked light energy.
+    if ( uHasCityNight > 0.5 && nightUrban > 0.06 && nightGlow > 0.03 ) {
+      nightEmis += clWindowLights( vTerrWorld.xz, nightUrban, nightGlow, pxL );
     }
 
     // D) Two-way moving traffic on real carriageways (>= 6.5 m, asphalt only).
@@ -234,6 +215,17 @@ export const DETAIL_SHEEN = /* glsl */`
     // Haze, lamps and traffic all share the night ramp. Pinpoint peaks stay
     // near 1.0 but cover only a couple of metres, so bloom sees small embers.
     outgoingLight += nightEmis * nightFactor;
+
+    // E) Skyglow: the town's light scattered back up the view ray. Broad and
+    // low-frequency (no per-lamp detail), weighted by the optical depth of the
+    // air between camera and ground, so it is absent in clear air and thickens
+    // with the weather's fog density. Added before fog_fragment, so the fog
+    // attenuates it as well. Only exists under FogExp2.
+#if defined( USE_FOG ) && defined( FOG_EXP2 )
+    float skyTau = 1.0 - exp( -fogDensity * fogDensity * terrDist * terrDist );
+    float skyBase = clamp( nightUrban * 0.6 + nightGlow * 0.4, 0.0, 1.0 );
+    outgoingLight += vec3( 1.0, 0.55, 0.24 ) * ( 0.10 * skyTau * skyBase * nightFactor );
+#endif
   }
 
   // 3) Aerial perspective (VI PER-ATMOS): distant ridges drift toward a
