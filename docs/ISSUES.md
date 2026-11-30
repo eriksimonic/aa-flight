@@ -620,9 +620,9 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
 | I-A53 | Nanos flank does not look like rock formation; test generative textures | PARKED (AI gen off; gi1 unlanded) |
-| I-A54 | Round grey discs around isolated buildings | ON HOLD (discussion) |
+| I-A54 | Round grey discs around isolated buildings | CLOSED (50ba712, shots) |
 | I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
-| I-C38 | Sharper near ortho from cached native z15 | IN PROGRESS (nt1, Ajdovščina) |
+| I-C38 | Sharper near ortho from cached native z15 | CLOSED for Ajdovščina (58be52e, shots) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
@@ -975,7 +975,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Chat 2026-12-01: "wait with this we need to discus tis further. as thse circles and blis areas are not what I want.." bc2 was stopped mid-run. Its partial edits (city.py, common.py, bake_road_sdf.py; no bake output) stay unlanded in `.temp/wt/bc1`.
 - Annotation 20261201-002815-sh7 (2026-12-01 00:28): "Same problem here see the greenish cast". Camera -33194,1662,-6215, hdg 46, pitch -76, over the industrial zone south of Cormons. Marks 1-2 are arrows at (-32967, 43, -6369) and (-33075, 43, -6279); mark 3 is a pen outline around the whole zone (-33012, 43, -6408). A dark grey-green blotchy cast covers the ground between and around the buildings, with blob/disc shapes along the zone edge and around single buildings. This is the same city-map halo (urban grade) as the discs.
 - Options put to the user: (1) no halo, ground = satellite photo and the urban mask = footprints only (recommended); (2) grade from real OSM town outlines; (3) halo only for towns.
-- Status: ON HOLD (design discussion with the user: what the ground around buildings should be).
+- Chat 2026-12-01 (user decision): "if this rebake won afect nigh lights then we need to remove this yes". A rebake WOULD change night lights, because sheen.glsl.js uses the same G halo for the night ground spill. So the fix is a daytime-only footprint ramp in the shader (option 1), with no rebake and zero extra texture fetches. bc2 was dropped; its patch is kept in `.temp/tasks/bc2.partial.patch`.
+- Chat 2026-12-01: "as this will take time for the rabake can we do this and the farm land in one pas ... after is finished commit push and shutdown the pc".
+- Fix (bc3, 50ba712): `urbW` = `uCityDay.w * max(uCityDay.z * landuse urban, smoothstep(uCityDay.x, uCityDay.y, cityUrban))`. Tunables: `city.day.urbanLo` 0.95, `city.day.urbanHi` 1.0, `city.day.landuseUrban` 0, `city.day.strength` 1 (panel group "Day · urban grade"). The primary agent reverted bc3's landuse.glsl change, because that term only excludes field shading from OSM urban areas and paints no tint.
+- Evidence: `.temp/shots/bc3_before` → `bc3_after`, diff in `.temp/shots/bc3_diff` (`*_sbs.png`). In the s11/sh7/znt/ajd_town day views the discs and the grey-green cast are gone. Night views are unchanged: ajd_night mean 0.039 and sh7_night 0.012, both at the noise floor. Review batch: `/__review/20261201-003625-i-a54-no-more-discs-grey-green-cast-arou`.
+- Gaps: with `landuseUrban` = 0, town ground between buildings is now plain satellite imagery. Raise the knob if the user wants some of the town grade back.
+- Status: CLOSED (on main and verified by shots).
 
 ### I-C37 Texture generator as a persistent service shared by all workers
 - Source: chat 2026-11-30 | "model should be downlowded only one and reused for allworkers, if we need more gen it can stay loaded in memory (docker) adn we just call it over http"
@@ -1002,5 +1007,9 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Landed: 50ad300 `scripts/bake_field_mask.py` (fp3+fp3b): field = 1 − tree cover. Final overlays: 3to 88.5% field, and its dark crop strips are field; vineyard rows are field; forest and tree lines are not. Villages and roads also count as field (sharp imagery there is fine).
 - Review jro (2026-12-01 00:22) on the field-detector batch: keep 4/4 (3to, forest_edge, podraga, vineyard). Field mask accepted.
 - nt1 done (runtime + 35 tiles, 10.4 MB; colour match within 0.1). nt1b: bake the field mask into the tiles (mask*near + (1-mask)*far) and make the runtime land-use mask optional (`ortho.near.landuseMask`, default 0).
-- Status: IN PROGRESS (nt1b).
+- nt1b: the field mask (bake_field_mask.py) is baked into the near tiles: `out = m*near + (1-m)*far_up`. The keep rule is field fraction ≥ 0.25, giving 48 tiles and 11.4 MB in `public/media/ortho_near/`. The runtime land-use mask is optional (`ortho.near.landuseMask`, default 0).
+- Chat 2026-12-01: "the detecton from befre looked quite well lets run it on the known area" → landed 58be52e.
+- Evidence: `.temp/shots/nt1_before` → `nt1_after` (`.temp/shots/nt1_diff/3to_mid_sbs.png`). Fields are visibly sharper with the same colours. 3to_high is unchanged (mean 0.18), so the near tier stays off at altitude. Review batch: `/__review/20261201-003625-i-c38-sharp-near-ortho-tier-over-ajdovsc`.
+- Gaps: Ajdovščina region only. The asset storage strategy (tiles currently in git) is deferred by the user.
+- Status: CLOSED for the Ajdovščina region (58be52e, verified by shots).
 - Gaps: the tiles are tracked in git (63 MB today); a 4x tile count is a repo-size decision for the user.
