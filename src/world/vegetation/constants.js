@@ -76,6 +76,24 @@ export const RIVER_MIN_WIDTH_M = 1.0;
 // Sea mask alpha (0..255) at/above which a texel is open water.
 export const SEA_MASK_ALPHA = 51; // 0.2 * 255
 
+// Projected-size fade. A tree's on-screen height in pixels is
+//   hPx = treeHeightM / (dist * 2 * tan(fov / 2)) * viewportHeightPx
+// and the vertex shader scales it toward its base: fully visible at
+// VEG_FADE_PX_FULL, gone (scale 0) at VEG_FADE_PX_GONE, smoothstep between.
+// Sub-pixel crowns only add speckle/aliasing; the terrain fur carries the forest.
+export const VEG_FADE_PX_FULL = 6.0;
+
+export const VEG_FADE_PX_GONE = 2.5;
+
+// Default camera / viewport used until the caller reports real values.
+export const VEG_DEFAULT_FOV_DEG = 60;
+
+export const VEG_DEFAULT_VIEWPORT_PX = 1080;
+
+// Trunk instances carry trunkH (~0.22-0.42 of the tree), not the tree height,
+// so bark fades on trunkH * this factor (its owning tree's height estimate).
+export const VEG_BARK_TO_TREE_H = 3.0;
+
 // Per-tree cache payload, packed into one Float32Array:
 //   [0] dx (cell-relative)   [1] dz (cell-relative)   [2] y
 //   [3] crownY               [4] trunkH               [5] trunk thickness

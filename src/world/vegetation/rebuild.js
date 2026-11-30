@@ -17,6 +17,9 @@ export class VegetationRebuildMethods {
       if (sky.sunColor) a.uVegSunColor.value.copy(sky.sunColor);
       if (sky.skyColor) a.uVegSkyColor.value.copy(sky.skyColor);
     }
+    // Projected-size fade uniforms (fov + viewport) every frame; cheap, and
+    // independent of whether the camera moved enough to rebuild.
+    this._syncTreeFade(camera);
     // Translation only: a rebuild re-runs the radial walk, which is stable
     // under movement, but re-running it because the player *looked* around
     // would still re-walk (and re-upload) an unchanged forest. Rotating the

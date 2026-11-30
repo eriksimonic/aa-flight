@@ -1,7 +1,82 @@
 // Aerial-haze material injection (onBeforeCompile GLSL), as VegetationSystem methods.
 // Split from vegetation.js (pure move, no behaviour change).
 
+import * as THREE from 'three';
+import {
+  VEG_BARK_TO_TREE_H,
+  VEG_DEFAULT_FOV_DEG,
+  VEG_DEFAULT_VIEWPORT_PX,
+  VEG_FADE_PX_FULL,
+  VEG_FADE_PX_GONE,
+} from './constants.js';
+
 export class VegetationMaterialMethods {
+  /**
+   * Shared projected-size fade uniforms. One table for every vegetation
+   * material and the shadow depth material, so `_syncTreeFade()` is the only
+   * writer and nothing is re-uploaded per material.
+   */
+  _ensureTreeFade() {
+    if (!this._treeFade) {
+      this.viewportHeightPx = VEG_DEFAULT_VIEWPORT_PX;
+      this._treeFade = {
+        uVegTanHalfFov: { value: Math.tan((VEG_DEFAULT_FOV_DEG * Math.PI) / 360) },
+        uVegViewportPx: { value: VEG_DEFAULT_VIEWPORT_PX },
+      };
+    }
+    return this._treeFade;
+  }
+
+  /**
+   * Per-frame sync of the projected-size fade: camera vertical fov (perspective
+   * only) and the viewport height in pixels (`this.viewportHeightPx`, default
+   * 1080, settable by the caller). Also gives the near shadow-casting crowns a
+   * depth material with the same fade, so a faded tree casts no shadow either.
+   */
+  _syncTreeFade(camera) {
+    const fade = this._ensureTreeFade();
+    if (camera && camera.isPerspectiveCamera && camera.fov > 0) {
+      fade.uVegTanHalfFov.value = Math.tan((camera.fov * Math.PI) / 360);
+    }
+    fade.uVegViewportPx.value = this.viewportHeightPx;
+    if (!this._treeDepthMat) {
+      const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+      depth.customProgramCacheKey = () => 'veg-depth-fade-v1';
+      depth.onBeforeCompile = (shader) => {
+        shader.uniforms.uVegTanHalfFov = fade.uVegTanHalfFov;
+        shader.uniforms.uVegViewportPx = fade.uVegViewportPx;
+        shader.vertexShader = 'uniform float uVegTanHalfFov, uVegViewportPx;\n' + shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\n' + this._treeFadeGLSL(false),
+        );
+      };
+      this._treeDepthMat = depth;
+      if (this.leavesNear) this.leavesNear.customDepthMaterial = depth;
+      if (this.conifersNear) this.conifersNear.customDepthMaterial = depth;
+    }
+  }
+
+  /**
+   * Vertex GLSL for the projected-size fade. Runs right after `begin_vertex`,
+   * so `transformed` (object space, origin at the crown / trunk base) is scaled
+   * toward the base before instancing, shadows and the world-position chunk
+   * see it. Scale 0 removes the tree from colour, depth and shadow in one step;
+   * instanceMatrix itself is never touched, so normals stay finite.
+   */
+  _treeFadeGLSL(isBark) {
+    const hScale = isBark ? VEG_BARK_TO_TREE_H.toFixed(2) : '1.0';
+    return /* glsl */`
+#ifdef USE_INSTANCING
+  {
+    vec3 vegBase = ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
+    float vegH = length( instanceMatrix[1].xyz ) * ${hScale};
+    float vegD = max( length( vegBase - cameraPosition ), 1.0 );
+    float vegPx = vegH / ( vegD * 2.0 * uVegTanHalfFov ) * uVegViewportPx;
+    transformed *= smoothstep( ${VEG_FADE_PX_GONE.toFixed(2)}, ${VEG_FADE_PX_FULL.toFixed(2)}, vegPx );
+  }
+#endif`;
+  }
+
   /**
    * Inject the terrain's Rayleigh + Mie aerial perspective into a stock Lambert
    * material (VI PER-ATMOS parity). Trees are InstancedMesh, so the object-space
@@ -18,6 +93,7 @@ export class VegetationMaterialMethods {
    */
   _attachAerialHaze(mat, key, isFoliage = false) {
     mat.customProgramCacheKey = () => key;
+    const fade = this._ensureTreeFade();
     mat.onBeforeCompile = (shader) => {
       // Bind the shared table by reference: the uniform objects (and their
       // .value) are the ones update() mutates, so nothing is re-uploaded by
@@ -25,16 +101,24 @@ export class VegetationMaterialMethods {
       shader.uniforms.uVegSunDir = this._atmosUniforms.uVegSunDir;
       shader.uniforms.uVegSunColor = this._atmosUniforms.uVegSunColor;
       shader.uniforms.uVegSkyColor = this._atmosUniforms.uVegSkyColor;
+      shader.uniforms.uVegTanHalfFov = fade.uVegTanHalfFov;
+      shader.uniforms.uVegViewportPx = fade.uVegViewportPx;
 
-      shader.vertexShader = 'varying vec3 vVegWorld;\n' + shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        /* glsl */`#include <worldpos_vertex>
+      // Projected-size fade (see _treeFadeGLSL): runs on `transformed` right
+      // after begin_vertex, so it shrinks the crown / trunk toward its base.
+      shader.vertexShader = 'uniform float uVegTanHalfFov, uVegViewportPx;\nvarying vec3 vVegWorld;\n'
+        + shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\n' + this._treeFadeGLSL(!isFoliage),
+        ).replace(
+          '#include <worldpos_vertex>',
+          /* glsl */`#include <worldpos_vertex>
         vec4 vegWp = vec4( transformed, 1.0 );
         #ifdef USE_INSTANCING
           vegWp = instanceMatrix * vegWp;
         #endif
         vVegWorld = ( modelMatrix * vegWp ).xyz;`,
-      );
+        );
 
       // High-frequency procedural foliage micro-detail. Injected BEFORE the
       // warm grade and the aerial haze so the stipple is itself graded and
