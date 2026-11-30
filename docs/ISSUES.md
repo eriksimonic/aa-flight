@@ -498,8 +498,8 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Where: night, any view; most visible on distant bulbs and the far baked dots (crops `.temp/sq/near.png`, `.temp/sq/far.png` from annotation tun raw).
 - Expected: lights read as round, soft points at every distance.
 - Cause: not geometry. Bulbs are round camera-facing Gaussians, but the min core radius is 1.5 px, so the visible blob is about 3x3 px, and the core is about 3x over-exposed, so the centre clips to flat white. Far baked dots are single texels.
-- Status: IN PROGRESS. Bulbs: nh1b addendum 2 (wider min footprint, lower peak, dim instead of shrink). Far dots: nd1 addendum 5. Each worker stays in its own files, so they do not conflict.
-- Gaps: whole fix.
+- Status: CLOSED. The user fixed it with the live knobs (bulb core sharpness, halo, lamp min radius/px scale, far dot spacing and brightness), saved in 7fcc46a/e513242/b1e15ae. User verdict 2026-11-30: "I-A52, are fixed with manual tune."
+- Gaps: —
 
 ### I-C32 Live tuning panel: user picks look values (tunables)
 - Source: chat 2026-11-30 | "insted of trying to do it all on your own i think we need to build a system where we can valdate easily what you prioduce and I can give feedback or even controls that I can twak" -> on the proposal: "aha this is what we need! this is the next thing we need to build! then we can proceed with other implemetaions."
@@ -613,7 +613,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A49 | Valley 7.6 km night: small villages are filled glow patches, want sparse points (yz9) | CLOSED (user verdict 2026-11-30 after session 2) |
 | I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
-| I-A52 | Night lights read as small squares (bulb min size, far texels) | IN PROGRESS (nh1b + nd1) |
+| I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
