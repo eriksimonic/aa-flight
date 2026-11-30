@@ -1,4 +1,6 @@
+import { formatHourClock } from '../sim/time.js';
 // Visual keyboard + categorized reference control map shared by Menu and ESC Pause.
+
 const KEY_ROWS = [
   [
     { k: '1', s: 'GUN', c: 'cbt' },
@@ -171,7 +173,13 @@ export class UI {
     this._bindPills('opt-weather', (v) => { this.weather = v; this.cb.onWeather?.(v); });
     this._bindPills('opt-wind', (v) => { this.wind = v; this.cb.onWind?.(v); });
     this._bindPills('opt-quality', (v) => { this.quality = v; this.cb.onQuality?.(v); });
-    this._bindPills('opt-time', (v) => { this.hour = parseFloat(v); this.cb.onTime?.(parseFloat(v)); });
+    this._bindPills('opt-time', (v) => {
+      const h = parseFloat(v);
+      this.hour = h;
+      this._syncTimeSlider(h);
+      this.cb.onTime?.(h);
+    });
+    this._bindTimeSlider();
 
     this.$('start-btn').addEventListener('click', () => this.cb.onStart?.());
     this.$('resume-btn').addEventListener('click', () => this.cb.onResume?.());
@@ -211,6 +219,67 @@ export class UI {
       b.classList.add('on');
       cb(b.dataset.v);
     });
+  }
+
+  /**
+   * Fine time-of-day slider under the TIME pills (5-minute steps). Dragging
+   * clears the pill highlight, sends onTime at most once per animation frame,
+   * and drops focus on release so game keys are not swallowed by the slider.
+   */
+  _bindTimeSlider() {
+    const input = this.$('opt-time-slider');
+    if (!input) return;
+    let pending = null;
+    let raf = null;
+    const flush = () => {
+      if (raf != null) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+        else clearTimeout(raf);
+        raf = null;
+      }
+      if (pending == null) return;
+      const h = pending;
+      pending = null;
+      this.cb.onTime?.(h);
+    };
+    input.addEventListener('input', () => {
+      const h = Number(input.value);
+      if (!Number.isFinite(h)) return;
+      this.hour = h;
+      this._clearPills('opt-time');
+      this._setTimeLabel(h);
+      pending = h;
+      if (raf != null) return;
+      const run = () => { raf = null; flush(); };
+      raf = typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame(run)
+        : setTimeout(run, 16);
+    });
+    const release = () => {
+      flush();
+      input.blur();
+    };
+    input.addEventListener('change', release);
+    input.addEventListener('pointerup', release);
+  }
+
+  /** Move the slider and its label to `h` (pill selection or stored settings). */
+  _syncTimeSlider(h) {
+    const input = this.$('opt-time-slider');
+    if (!input || !Number.isFinite(h)) return;
+    input.value = String(h);
+    this._setTimeLabel(h);
+  }
+
+  _setTimeLabel(h) {
+    const label = this.$('opt-time-val');
+    if (label) label.textContent = formatHourClock(h);
+  }
+
+  _clearPills(id) {
+    const root = this.$(id);
+    if (!root) return;
+    for (const b of root.querySelectorAll('button')) b.classList.remove('on');
   }
 
   /**
@@ -264,6 +333,7 @@ export class UI {
     if (Number.isFinite(s.hour)) {
       this.hour = s.hour;
       this._setPill('opt-time', s.hour, true);
+      this._syncTimeSlider(s.hour);
     }
   }
 

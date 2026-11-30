@@ -98,6 +98,10 @@
             <button data-v="19.1">DUSK</button>
             <button data-v="23">NIGHT</button>
           </div>
+          <div class="time-slider">
+            <input type="range" id="opt-time-slider" min="0" max="24" step="0.0833333" value="17.6" aria-label="Time of day" />
+            <b id="opt-time-val">17:36</b>
+          </div>
         </div>
 
         <button id="start-btn" class="start">START FLIGHT <span>↵</span></button>
@@ -232,7 +236,7 @@
           <button type="button" id="inspector-fit-valley">VALLEY</button>
           <button type="button" id="inspector-fit-all">100KM</button>
           <span class="im-lbl">TIME <b id="inspector-time-val">17:36</b></span>
-          <input type="range" id="inspector-time" min="0" max="24" step="0.25" value="17.6" />
+          <input type="range" id="inspector-time" min="0" max="24" step="0.0833333" value="17.6" />
           <select id="inspector-weather">
             <option value="clear">CLEAR</option>
             <option value="few">FEW</option>

@@ -12,6 +12,7 @@
 // runs when a canvas element is attached.
 
 import { terrainHeight, airportsNear } from '../world/terrain.js';
+import { formatHourClock } from '../sim/time.js';
 
 const M_PER_LAT = 111132.92;
 
@@ -50,6 +51,8 @@ export class InspectorMap {
     this._spawnBtn = null;
     this._timeInput = null;
     this._timeLabel = null;
+    this._pendingTime = null;
+    this._timeRaf = null;
     this._weatherSelect = null;
 
     this._reliefCache = null;
@@ -134,13 +137,22 @@ export class InspectorMap {
       this.cb.onSpawnAircraft?.(pt.x, pt.z, camYawToHeadingDeg(this._lastState?.camYaw));
     });
 
+    // Dragging updates the label at once but sends onTime at most once per frame.
     this._timeInput?.addEventListener('input', () => {
       const h = Number(this._timeInput.value);
       if (Number.isFinite(h)) {
         this._updateTimeLabel(h);
-        this.cb.onTime?.(h);
+        this._queueTime(h);
       }
     });
+    // Flush the final value on release, then drop focus so the game keys
+    // ([ ] , Enter, arrows) are not captured by the slider.
+    const releaseTime = () => {
+      this._flushTime();
+      this._timeInput?.blur();
+    };
+    this._timeInput?.addEventListener('change', releaseTime);
+    this._timeInput?.addEventListener('pointerup', releaseTime);
 
     this._weatherSelect?.addEventListener('change', () => {
       this.cb.onWeather?.(this._weatherSelect.value);
@@ -283,9 +295,33 @@ export class InspectorMap {
 
   _updateTimeLabel(h) {
     if (!this._timeLabel) return;
-    const hr = ((Math.floor(h) % 24) + 24) % 24;
-    const mn = Math.floor((h - Math.floor(h)) * 60);
-    this._timeLabel.textContent = `${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+    this._timeLabel.textContent = formatHourClock(h);
+  }
+
+  /** Coalesce slider drags into one onTime call per animation frame. */
+  _queueTime(h) {
+    this._pendingTime = h;
+    if (this._timeRaf != null) return;
+    const run = () => {
+      this._timeRaf = null;
+      this._flushTime();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      this._timeRaf = requestAnimationFrame(run);
+    } else {
+      this._timeRaf = setTimeout(run, 16);
+    }
+  }
+
+  _flushTime() {
+    if (this._timeRaf != null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._timeRaf);
+      else clearTimeout(this._timeRaf);
+      this._timeRaf = null;
+    }
+    const h = this._pendingTime;
+    this._pendingTime = null;
+    if (h != null && Number.isFinite(h)) this.cb.onTime?.(h);
   }
 
   /** Repaint the TELEPORT / SPAWN mode buttons from `this.clickMode`. */

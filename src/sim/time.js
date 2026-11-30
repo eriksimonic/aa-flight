@@ -1,6 +1,18 @@
 // Simulated clock and time acceleration.
 import { CONFIG } from '../config.js';
 
+/**
+ * Hour of day (0..24, fractional) as "HH:MM", truncated to the minute.
+ * The 1e-6 h (~3.6 ms) guard stops float drift such as 10.99999999 from
+ * showing as 10:59 after many 1-minute steps.
+ */
+export function formatHourClock(h) {
+  const total = Math.floor(((Number(h) % 24) + 24) % 24 * 60 + 1e-6) % 1440;
+  const hr = Math.floor(total / 60);
+  const mn = total % 60;
+  return String(hr).padStart(2, '0') + ':' + String(mn).padStart(2, '0');
+}
+
 export class TimeSystem {
   constructor() {
     this.hour = CONFIG.time.startHour;
@@ -42,9 +54,7 @@ export class TimeSystem {
   }
 
   get clock() {
-    const h = Math.floor(this.hour);
-    const m = Math.floor((this.hour - h) * 60);
-    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    return formatHourClock(this.hour);
   }
 
   get phase() {

@@ -63,13 +63,11 @@ export class AppInputMethods {
       }
       if (this.inspectorMap.visible) return;
       if (code === 'BracketLeft') {
-        this.time.addHours(-1);
-        this.ui.toast('TIME ' + this.time.clock);
+        this._stepTime(-1);
         return;
       }
       if (code === 'BracketRight') {
-        this.time.addHours(1);
-        this.ui.toast('TIME ' + this.time.clock);
+        this._stepTime(1);
         return;
       }
       if (code === 'KeyY') {
@@ -195,12 +193,29 @@ export class AppInputMethods {
     this._keyHHeldFired = false;
   }
 
+  /**
+   * [ / ] step the simulated clock: plain = ±1 h, Shift = ±10 min, Ctrl = ±1 min.
+   * Shift and Ctrl also drive the throttle in flight, so the throttle ignores them
+   * while a bracket key is held (see buildCommand).
+   */
+  _stepTime(dir) {
+    const i = this.input;
+    const ctrl = i.anyDown('ControlLeft', 'ControlRight');
+    const shift = i.anyDown('ShiftLeft', 'ShiftRight');
+    const stepH = ctrl ? 1 / 60 : shift ? 10 / 60 : 1;
+    this.time.addHours(dir * stepH);
+    this.ui.toast('TIME ' + this.time.clock);
+  }
+
   buildCommand() {
     const i = this.input;
     // Alt+arrows drive the camera, so they must never nudge the throttle.
     const alt = i.anyDown('AltLeft', 'AltRight');
-    const up = i.anyDown('ShiftLeft', 'ShiftRight') || (!alt && i.isDown('ArrowUp'));
-    const down = i.anyDown('ControlLeft', 'ControlRight') || (!alt && i.isDown('ArrowDown'));
+    // Shift/Ctrl are also the time-step modifiers, so they only move the throttle
+    // when no bracket key is down.
+    const timeChord = i.anyDown('BracketLeft', 'BracketRight');
+    const up = (!timeChord && i.anyDown('ShiftLeft', 'ShiftRight')) || (!alt && i.isDown('ArrowUp'));
+    const down = (!timeChord && i.anyDown('ControlLeft', 'ControlRight')) || (!alt && i.isDown('ArrowDown'));
     const t = i.touch;
     const tp = t ? t.pitch : 0;
     const tr = t ? t.roll : 0;
@@ -241,14 +256,8 @@ export class AppInputMethods {
       const s = this.time.cycleScale();
       this.ui.toast('TIME SCALE ×' + s);
     }
-    if (i.wasPressed('BracketLeft')) {
-      this.time.addHours(-1);
-      this.ui.toast('TIME ' + this.time.clock);
-    }
-    if (i.wasPressed('BracketRight')) {
-      this.time.addHours(1);
-      this.ui.toast('TIME ' + this.time.clock);
-    }
+    if (i.wasPressed('BracketLeft')) this._stepTime(-1);
+    if (i.wasPressed('BracketRight')) this._stepTime(1);
     if (i.wasPressed('KeyR')) this.respawn();
     if (i.wasPressed('KeyY')) {
       const names = Object.keys(WEATHER);
