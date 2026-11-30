@@ -178,6 +178,50 @@ export const ALBEDO_OPEN_LAND = /* glsl */`  // 3h-bis) Strict foliage / land-te
                         vec3( 0.80 ), vec3( 1.22 ) );
     terrAlb *= mix( vec3( 1.0 ), twMod, twOpenW );
     terrAlb *= mix( vec3( 1.0 ), vec3( 0.86, 0.88, 0.80 ), twHedge * twOpenW );
+
+    // Sub-photo parcel texture. Where the satellite ortho is coarser than the
+    // pixel footprint (texel wider than ~1 px), the photo is soft, so every
+    // cultivated parcel gets its own non-repeating structure: a hashed per-
+    // parcel hue / value offset, a 40 m soil-wetness field, 2.2-6 m clods and
+    // a per-parcel furrow angle and spacing. All of it is mean-neutral
+    // (multiplier ~1.0) and Nyquist-faded, so it vanishes when sharp.
+    float ptxTexelM = mix( 34.0, 4.8, clamp( oHD.z, 0.0, 1.0 ) );
+    float ptxBlur = smoothstep( 1.0, 4.0, ptxTexelM / max( pxM, 0.05 ) )
+                  * clamp( satW, 0.0, 1.0 );
+    float ptxW = twOpenW * ptxBlur;
+    if ( ptxW > 0.002 ) {
+      float ptxH = thHash( twCell + 61.7 );
+      float ptxH2 = thHash( twCell + 13.3 );
+      float ptxH3 = thHash( twCell + 29.1 );
+      // Per-parcel offsets: about +/-5% value, +/-3% per-channel hue.
+      vec3 ptxParcel = vec3( 1.0 + ( ptxH - 0.5 ) * 0.10,
+                             1.0 + ( ptxH2 - 0.5 ) * 0.06,
+                             1.0 + ( ptxH3 - 0.5 ) * 0.06 )
+                     * ( 1.0 + ( ptxH - 0.5 ) * 0.08 );
+      // Soil wetness, 40 m scale: scales the clod contrast.
+      float ptxWet = clamp( 0.5 + ( thNoise( terrP * ( 1.0 / 40.0 ) + twWarp * 0.3, 937.0 ).x - 0.5 ) * 1.6,
+                            0.0, 1.0 );
+      // Clods: 6 m, 2.2 m and 0.9 m value noise on rotated lattices.
+      float ptxMot = 0.0;
+      ptxMot += ( thNoise( ( rGB * terrP ) * ( 1.0 / 6.0 ), 941.0 ).x - 0.5 )
+              * 0.20 * twNyquist( 6.0, pxM );
+      ptxMot += ( thNoise( ( rGA * terrP ) * ( 1.0 / 2.2 ), 947.0 ).x - 0.5 )
+              * 0.14 * twNyquist( 2.2, pxM );
+      ptxMot += ( thNoise( ( rGC * terrP ) * ( 1.0 / 0.9 ), 953.0 ).x - 0.5 )
+              * 0.08 * twNyquist( 0.9, pxM );
+      ptxMot *= mix( 0.8, 1.3, ptxWet );
+      // Per-parcel furrow streaks: their own bearing and spacing, 3-6 m.
+      float ptxTh = ( ptxH - 0.5 ) * 2.6;
+      float ptxSp = 3.0 + 3.0 * ptxH2;
+      vec2 ptxAcross = vec2( -sin( ptxTh ), cos( ptxTh ) );
+      float ptxPxA = max( pxM, length( vec2( dot( twDX, ptxAcross ), dot( twDY, ptxAcross ) ) ) );
+      float ptxStFade = twRowNyquist( ptxSp, ptxPxA );
+      float ptxSt = 0.5 + 0.5 * sin( dot( terrP, ptxAcross ) * ( 6.2831853 / ptxSp ) + ptxH3 * 6.2831853 );
+      ptxMot += ( ptxSt - 0.5 ) * 0.10 * ptxStFade * mix( 0.8, 1.2, ptxWet );
+
+      vec3 ptxMod = clamp( ptxParcel * ( 1.0 + ptxMot ), vec3( 0.86 ), vec3( 1.14 ) );
+      terrAlb *= mix( vec3( 1.0 ), ptxMod, ptxW );
+    }
   }
 
 `;
