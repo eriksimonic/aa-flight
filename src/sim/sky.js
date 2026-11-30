@@ -170,6 +170,7 @@ export class SkySystem {
       uGround: { value: new THREE.Color(0x5a6157) },
       uNight: { value: 0 },
       uOvercast: { value: 0 },
+      uOvercastDay: { value: 0 },
       uTime: { value: 0 },
       uFlash: { value: 0 },
       uTown: { value: _townVec },
@@ -199,7 +200,7 @@ export class SkySystem {
       fragmentShader: /* glsl */`
         precision highp float;
         uniform vec3 uSunDir, uMoonDir, uMoonLimb, uSunColor, uZenith, uHorizon, uGround;
-        uniform float uNight, uOvercast, uTime, uFlash, uMoonPhase;
+        uniform float uNight, uOvercast, uOvercastDay, uTime, uFlash, uMoonPhase;
         uniform vec4 uTown[8];
         uniform float uDomeGain, uDomeFall;
         varying vec3 vDir;
@@ -218,9 +219,10 @@ export class SkySystem {
           vec3 sky = mix(uHorizon, uZenith, pow(up, 0.62));
           sky = mix(sky, uGround, smoothstep(0.0, -0.12, h));
 
-          // overcast flattens the sky toward pale grey
+          // overcast flattens the sky toward pale grey (daylight only; at night
+          // the dome keeps its night colours)
           vec3 grey = mix(vec3(0.56, 0.60, 0.63), vec3(0.78, 0.81, 0.83), up);
-          sky = mix(sky, grey, uOvercast * 0.86);
+          sky = mix(sky, grey, uOvercastDay * 0.86);
 
           // Sun glow + disc. Two Mie aureole lobes (a broad 5th-power bloom plus
           // a tight 32nd-power core) seat the sun inside a soft luminous
@@ -359,8 +361,10 @@ export class SkySystem {
       ? smoothstep(this.cloudTop - 50, this.cloudTop + 450, camPos.y) : 0;
     this.aboveDeck = above;
     const overcast = weather.state.overcast * (1 - above);
-    _zen.lerp(OVERCAST_GREY, overcast * 0.7);
-    _hor.lerp(OVERCAST_GREY, overcast * 0.55);
+    // Daylight grey only applies with daylight: at night the deck takes the
+    // night sky colours (otherwise overcast clouds read lit grey-white).
+    _zen.lerp(OVERCAST_GREY, overcast * 0.7 * dayT);
+    _hor.lerp(OVERCAST_GREY, overcast * 0.55 * dayT);
 
     const th = THEATERS[this.theater] || THEATERS.temperate;
     if (th.zenithTint != null && dayT > 0.05) {
@@ -384,6 +388,7 @@ export class SkySystem {
     this.uniforms.uGround.value.copy(_hor).multiplyScalar(0.35);
     this.uniforms.uNight.value = this.night;
     this.uniforms.uOvercast.value = overcast;
+    this.uniforms.uOvercastDay.value = overcast * dayT;
     this.uniforms.uTime.value += dt;
     this.uniforms.uFlash.value = stormFlash;
     this._updateCityGlow(camera, weather);

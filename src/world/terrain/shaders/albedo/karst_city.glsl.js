@@ -161,6 +161,8 @@ export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Karst rock faces. Rock is p
                     smoothstep( 0.64, 0.80, dyN1 ) * 0.50 );
       // Less blue-green: pull the lawn toward the neutral olive average.
       dyYard = mix( dyYard, vec3( 0.085, 0.10, 0.055 ), 0.5 );
+      // Warm the yard hue: gravel / dry grass / garden earth, not teal-grey.
+      dyYard *= vec3( 1.06, 1.00, 0.85 );
       // Never darker than 0.6 x the photo luminance it replaces (no dark blobs).
       float dyYardL = dot( dyYard, vec3( 0.2126, 0.7152, 0.0722 ) );
       dyYard *= max( 1.0, 0.6 * dyLum / max( dyYardL, 1e-4 ) );
