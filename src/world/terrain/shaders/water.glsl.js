@@ -249,7 +249,10 @@ export const DETAIL_WATER = /* glsl */`
   // camera is far enough that a pixel spans more than a texel. 0.75 footprint is
   // the bilinear-continuity floor (a texel centre sits up to 0.71 texel off a
   // diagonal centreline), so a thin line is never broken into beads.
-  float swFoot = max( swTexelM, swPx );
+  // The texel floor is capped at 10 m: on the regional tier (~98 m texels) a real
+  // 25 m river is NOT sub-texel, and inflating it to 0.75 * 98 m diluted its ink
+  // to ~0.17 (a faint thread among pale gravel). Only true thin streams dilate.
+  float swFoot = max( min( swTexelM, 10.0 ), swPx );
   float swHalfW = 0.5 * swRiverWidth;
   float swEffMin = 0.75 * swFoot;
   float swThin = swHasFlow * step( swHalfW, swEffMin );
@@ -257,17 +260,23 @@ export const DETAIL_WATER = /* glsl */`
   float swInk = swHalfW / max( swHalfE, 1e-3 );
   float swDistC = swSdfW + swHalfW;
   float swLoEdge = max( 1.5, 0.5 * swPx * swThin );
-  float swHiEdge = max( 1.2, 0.5 * swPx * swThin );
+  // Regional tier only: the ~98 m SDF is bilinear, so a 25 m channel's edge is
+  // under-resolved and the mask broke into beige gaps. A ~10 m outer soft edge
+  // (0.10 texel) carries the water across the interpolation error; HD is unaffected.
+  float swHiEdge = max( max( 1.2, 0.5 * swPx * swThin ), 0.10 * swTexelM * ( 1.0 - swRivHdW ) );
   // Distance to the channel's edge with the effective half width: equals swSdfW
   // for every wide channel, and is negative (no gravel margin) inside a thin line.
-  float swDistE = swDistC - swHalfE;
+  // Gravel is measured from the REAL edge (swHalfW), never the inflated one.
+  float swDistE = swDistC - swHalfW;
 
   float swWidthGate = smoothstep( 1.0, 2.0, swRiverWidth ) * swRivGate * ( 1.0 - swSeaBlend );
   float swRiverMask = ( 1.0 - smoothstep( swHalfE - swLoEdge, swHalfE + swHiEdge, swDistC ) )
                     * swInk * swWidthGate;
+  // Gravel banks only frame channels of real width (>= ~6 m). Narrow streams get
+  // no pale margin, so they cannot read as bright beige strokes.
   float swBank = smoothstep( 0.0, 0.55, swDistE )
-               * ( 1.0 - smoothstep( 1.8, 6.5, swDistE ) )
-               * swWidthGate;
+               * ( 1.0 - smoothstep( 1.2, 4.5, swDistE ) )
+               * swWidthGate * smoothstep( 4.0, 8.0, swRiverWidth );
 
   vec3 swRiverN = vec3( 0.0, 1.0, 0.0 );
   vec3 swRiverCol = terrAlb;
@@ -279,9 +288,10 @@ export const DETAIL_WATER = /* glsl */`
     // Damp limestone shingle / river cobbles, blending into the terrain.
     float swPeb = thNoise( swP * ( 1.0 / 2.6 ), 521.0 ).x * 0.60
                 + thNoise( swP * ( 1.0 / 9.0 ), 523.0 ).x * 0.40;
-    vec3 swGravel = mix( vec3( 0.16, 0.16, 0.145 ), vec3( 0.36, 0.35, 0.30 ), swPeb );
+    // Muted grey shingle (was bright beige 0.36 linear): banks read as wet stones.
+    vec3 swGravel = mix( vec3( 0.12, 0.12, 0.115 ), vec3( 0.24, 0.235, 0.21 ), swPeb );
     swGravel *= 0.82 + 0.30 * thNoise( swP * ( 1.0 / 1.7 ), 527.0 ).x;
-    terrAlb = mix( terrAlb, swGravel * swDayLum, swBank * 0.62 );
+    terrAlb = mix( terrAlb, swGravel * swDayLum, swBank * 0.15 );
   }
 
   // -- Baked lake map (LAKE_TIER): the lake's own photo colour + clarity/reservoir.
@@ -419,7 +429,10 @@ export const DETAIL_WATER = /* glsl */`
       swRSky = mix( vec3( swRLum ), swRSky, 0.30 );
       swRunCol = mix( swRiverBody, swRSky * swDayLum, clamp( swRFres * 0.52, 0.0, 0.42 ) );
       // Whitewater riffles breaking over shallow gravel ledges.
-      swRunCol = mix( swRunCol, vec3( 0.72, 0.79, 0.77 ) * swDayLum, swRiffle * 0.30 );
+      // Dark wet blue-green foam, and only on channels wide enough to break: a
+      // stream's riffle must never light up brighter than the terrain around it.
+      float swFoam = swRiffle * smoothstep( 6.0, 14.0, swRiverWidth );
+      swRunCol = mix( swRunCol, vec3( 0.22, 0.28, 0.27 ) * swDayLum, swFoam * 0.22 );
     }
 
     swRiverN = normalize( mix( swLakeN, swRunN, swHasFlow ) );
