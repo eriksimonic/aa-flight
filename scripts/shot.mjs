@@ -22,8 +22,16 @@ const USAGE = `Usage:
                         [--width 1600] [--height 900] [--quality low|medium|high] [--keep-open]
   node scripts/shot.mjs --out DIR --name NAME [--place P] [--x N] [--z N] [--y N]
                         [--agl N] [--heading DEG=0] [--pitch DEG=-20] [--fov N]
-                        [--hour N] [--weather W] [--quality low|medium|high] [--url URL] [--keep-open]
+                        [--hour N] [--date YYYY-MM-DD] [--weather W] [--quality low|medium|high] [--url URL] [--keep-open]
 `;
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function checkDate(d, where) {
+  if (d === undefined || d === null) return;
+  if (typeof d !== 'string' || !DATE_RE.test(d)) {
+    throw new Error(`${where}: date must be YYYY-MM-DD, got ${JSON.stringify(d)}`);
+  }
+}
 
 function checkQuality(q, where) {
   if (q === undefined || q === null) return;
@@ -77,6 +85,10 @@ function singleView(args) {
     if (n !== undefined) v[k] = n;
   }
   if (args.weather) v.weather = args.weather;
+  if (args.date !== undefined) {
+    checkDate(args.date, '--date');
+    v.date = args.date;
+  }
   return v;
 }
 
@@ -92,6 +104,7 @@ function loadViews(path) {
       throw new Error(`${path}: view ${v.name} needs numeric heading and pitch`);
     }
     checkQuality(v.quality, `${path}: view ${v.name}`);
+    checkDate(v.date, `${path}: view ${v.name}`);
   }
   return data;
 }
@@ -338,6 +351,7 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
       const env = { hour: v.hour ?? 13, weather: v.weather ?? 'clear' };
       if (quality !== null) env.quality = quality;
       if (v.wind) env.wind = v.wind;
+      if (v.date) env.date = v.date;
       await call('set_environment', env);
       let camera;
       if (v.flight) {

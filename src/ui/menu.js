@@ -1,7 +1,7 @@
-import { formatHourClock, parseDateString } from '../sim/time.js';
+import { dayPartHours, formatHourClock, parseDateString } from '../sim/time.js';
 import { CONFIG, THEATERS } from '../config.js';
 import {
-  DEFAULT_GEO, dayPresets, formatDayLabel, localClockToMs, moonIllumination, sunTimes,
+  DEFAULT_GEO, formatDayLabel, localClockToMs, moonIllumination, sunTimes,
 } from '../sim/astro.js';
 // Visual keyboard + categorized reference control map shared by Menu and ESC Pause.
 
@@ -264,8 +264,18 @@ export class UI {
   /** Sun-relative hour for a day-part key (dawn, morning, golden, ...) on the current date. */
   _presetHour(key) {
     const { lat, lon } = this._geo();
-    const presets = dayPresets(sunTimes(this.date, lat, lon));
-    return presets[key];
+    return dayPartHours(this.date, lat, lon)[key];
+  }
+
+  /** Re-resolve the active day-relative pill after the date changes and push the new hour. */
+  _reapplyActivePreset() {
+    const active = this.$('opt-time')?.querySelector('button.on[data-p]');
+    if (!active) return;
+    const h = this._presetHour(active.dataset.p);
+    if (!Number.isFinite(h)) return;
+    this.hour = h;
+    this._syncTimeSlider(h);
+    this.cb.onTime?.(h);
   }
 
   /** Date row: ◀ and ▶ step one day, the picker sets any date. */
@@ -277,6 +287,7 @@ export class UI {
       this.date = s;
       input.value = s;
       this._refreshDayInfo();
+      this._reapplyActivePreset();
       this.cb.onDate?.(s);
     };
     input.addEventListener('change', () => setDate(input.value));

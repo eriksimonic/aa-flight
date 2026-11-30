@@ -181,6 +181,11 @@ class App {
         this.ui.toast('TIME ' + this.time.clock);
         this._saveSettings();
       },
+      onDate: (s) => {
+        this.time.setDateString(s);
+        this.ui.toast('DATE · ' + s);
+        this._saveSettings();
+      },
       // Feature 33: floating Photo Mode bar buttons.
       onPhotoSave: () => this._savePhoto(),
       onPhotoExit: () => this.exitPhotoMode(),
@@ -199,6 +204,7 @@ class App {
 
     this.time = new TimeSystem();
     this.time.setHour(this.ui.hour);
+    this.time.setDateString(this.ui.date);
     this.weather = new WeatherSystem(this.ui.weather, this.ui.wind);
     this.sky = new SkySystem(this.scene, this.renderer);
     // Feature 41: the sky builds its shadow map at 2048²; match the preset that
@@ -319,6 +325,12 @@ class App {
         this.time.setHour(h);
         this._saveLastView();
       },
+      onDate: (s) => {
+        this.time.setDateString(s);
+        this.ui.applySettings({ date: s });
+        this._saveSettings();
+        this._saveLastView();
+      },
       onWeather: (w) => {
         this.weather.setPreset(w, true);
         this._saveLastView();
@@ -328,6 +340,9 @@ class App {
       },
     });
     this.inspectorMap.attach(document.getElementById('inspector-map'));
+    // The inspector's date row reads state.date; freecam.js does not supply it.
+    const baseInspectorState = this._inspectorState.bind(this);
+    this._inspectorState = () => ({ ...baseInspectorState(), date: this.time.dateString });
 
     // F9 Terrain & Color Paint Editor: sparse height deltas + an RGBA tint grid
     // over the live Vipava DEM. Headless/Node-safe; the panel and the 3D brush

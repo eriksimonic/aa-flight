@@ -1258,6 +1258,7 @@ export class McpBridge {
         throw new BridgeError('INVALID_ARGUMENT', 'date is not a real calendar day: ' + raw);
       } else {
         applied.date = time.dateString;
+        attempt(() => this.app.ui.applySettings({ date: time.dateString }));
         attempt(() => this.app.ui.toast('DATE · ' + time.dateString));
       }
     }

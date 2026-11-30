@@ -19,6 +19,8 @@ Options: `--url` (default `http://127.0.0.1:5173/`), `--width`/`--height` (1600x
 Single-view defaults: heading 0, pitch -20. `CHROME_BIN` overrides the `google-chrome` binary.
 `--quality low|medium|high` sets render quality for every view (batch or single); a view's own `"quality"` field overrides it. Unset means the app's current quality is left alone. The effective value is recorded per view in `manifest.json` (`null` when unset).
 
+`date` (view key, or `--date YYYY-MM-DD` for a single view) sets the calendar date in the bridge's `set_environment` before the clock hour is applied. It drives the sun and moon for that day (sunrise, elevation, moon phase); omit it to keep the current date. Example: `"date": "2026-11-30", "hour": 15.75` for a late-November golden-hour frame. An invalid date fails the run before Chrome starts.
+
 GPU flags used: `--headless=new --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist --enable-gpu`.
 Each run uses a fresh profile in a temp dir, which is removed on exit.
 

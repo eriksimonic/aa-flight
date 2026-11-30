@@ -4,7 +4,7 @@
 // Together they give a UTC instant for the astronomy in astro.js. Hour wraps
 // past 24 (or below 0) move the date by one day.
 import { CONFIG } from '../config.js';
-import { localClockToMs, sunPosition, sunTimes, DEFAULT_GEO } from './astro.js';
+import { localClockToMs, sunPosition, sunTimes, dayPresets, DEFAULT_GEO } from './astro.js';
 
 /**
  * Hour of day (0..24, fractional) as "HH:MM", truncated to the minute.
@@ -34,6 +34,74 @@ export function parseDateString(s) {
   const check = new Date(Date.UTC(y, m - 1, d));
   if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) return null;
   return { y, m, d };
+}
+
+/**
+ * Local clock hour (0..24) at which the sun's apparent elevation crosses
+ * `targetDeg` on a calendar date, or null when it never crosses in the
+ * requested direction that day. `rising` selects the morning crossing,
+ * otherwise the evening one. Scans 5-minute steps, then bisects the first
+ * bracketing interval.
+ */
+export function sunCrossingHour(dateLocal, lat, lon, targetDeg, rising) {
+  const p = parseDateString(dateLocal);
+  if (!p) return null;
+  const elAt = (h) => sunPosition(new Date(localClockToMs(p.y, p.m, p.d, h)), lat, lon).elevationDeg - targetDeg;
+  const STEP = 5 / 60;
+  let prevH = 0;
+  let prevF = elAt(0);
+  for (let i = 1; i <= 288; i++) {
+    const h = Math.min(24, i * STEP);
+    const f = elAt(h);
+    const crossed = rising ? (prevF < 0 && f >= 0) : (prevF >= 0 && f < 0);
+    if (crossed) {
+      let lo = prevH;
+      let hi = h;
+      let flo = prevF;
+      for (let k = 0; k < 24; k++) {
+        const mid = (lo + hi) / 2;
+        const fm = elAt(mid);
+        if ((fm < 0) === (flo < 0)) {
+          lo = mid;
+          flo = fm;
+        } else {
+          hi = mid;
+        }
+      }
+      return (lo + hi) / 2;
+    }
+    prevH = h;
+    prevF = f;
+  }
+  return null;
+}
+
+/**
+ * Day-part clock presets resolved from the sun on a calendar date at a place
+ * (local decimal hours, 0..23.99). Targets are apparent sun elevations:
+ *   dawn    -4 deg rising      morning  +15 deg rising
+ *   golden  +6 deg setting     dusk     -4 deg setting
+ *   night   -25 deg setting, or solar midnight when the sun never gets that low
+ *   afternoon  solar noon + 2.5 h (unchanged from the sunrise/sunset presets)
+ * Where a crossing does not exist (polar day / night), the sunrise-based
+ * presets from astro.js are used instead.
+ */
+export function dayPartHours(dateLocal, lat = DEFAULT_GEO.lat, lon = DEFAULT_GEO.lon) {
+  const times = sunTimes(dateLocal, lat, lon);
+  const fallback = dayPresets(times);
+  const clampH = (h) => Math.min(23.99, Math.max(0, h));
+  const pick = (h, fb) => (h === null ? fb : clampH(h));
+  const cross = (target, rising) => sunCrossingHour(dateLocal, lat, lon, target, rising);
+  let night = cross(-25, false);
+  night = night === null ? (times.solarNoon + 12) % 24 : night;
+  return {
+    dawn: pick(cross(-4, true), fallback.dawn),
+    morning: pick(cross(15, true), fallback.morning),
+    afternoon: clampH(times.solarNoon + 2.5),
+    golden: pick(cross(6, false), fallback.golden),
+    dusk: pick(cross(-4, false), fallback.dusk),
+    night: clampH(night),
+  };
 }
 
 export class TimeSystem {
