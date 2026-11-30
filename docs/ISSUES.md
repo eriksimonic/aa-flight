@@ -440,7 +440,10 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
   - (a) Marks 1-3: keep the look, but make the dots smaller with more soft diffusion around each.
   - (b) Marks 4-7: every settlement gets lights by rule. Rural/small settlements get lights at houses and at road crossings. Towns get lights along roads and at crossings, "basically a lot of lights". Today it looks random, with some settlements fully dark.
   - (c) Distant view (8-12): add depth, e.g. brighter dots in the far texture, simulating haze around the lights.
-- Status: OPEN. Logged; the user asked to wait for their go-ahead before work starts.
+- Go-ahead (chat, 2026-11-30): "city town brightnes is brighter then vilage or small settelmant lats say palče has lights on cornes and fiew on the main road, ajdovcina has light at all cornes at houses and on all main road.." and "to overal look that we have now is good, but it needs a little tweaks."
+  - Tier rule: towns are brighter than villages. A village (e.g. Palče) gets lights at corners/crossings plus a few along the main road. A town (e.g. Ajdovščina) gets lights at all corners, at houses, and along all main roads.
+  - Constraint: keep the current overall look; tweaks only, no redesign.
+- Status: IN PROGRESS. Workers nh1 (tiers + unlit villages + dot look) and nd1 (distant depth + I-A46).
 - Evidence: annotated.png shows lit clusters at 1-3. At 4-7 the houses are visible but there are no lights; Pobegi/Čežarji are probably outside the OSM `customSettlement` that HouseLights (49248ea) anchors to. At 8-12 there are only faint sparse dots.
 - Gaps: whole fix; cause of 4-7 not yet diagnosed.
 
@@ -448,7 +451,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Source: annotation 20261130-220229-kuj (2026-11-30 22:02) | "dark sports, but they do not look to bed."
 - Where: dusk, free cam -6528,1155,37037 hdg 354 pitch -12 fov 60. Mark 1: Trieste centre (-8153,27,26853), 10.4 km. Mark 2: Domio/Aquilinia (-5336,4,30508), 6.7 km.
 - Expected: the user notes dark spots in the lit city area but says they are acceptable. Low priority; review together with I-A45 (c) distant depth.
-- Status: OPEN (minor; waiting for user go-ahead, same batch as I-A45).
+- Status: IN PROGRESS (minor; worker nd1, with I-A45 (c)).
 - Evidence: annotated.png shows a lit Trieste spread with a bluish building cast, patchy darker gaps, and a road light line toward Domio.
 - Gaps: not diagnosed.
 
@@ -536,8 +539,8 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-C30 | Texture Lab: assess texgen tiles before bakes | CLOSED — 692cacf, masks/replace/panel verified on main (gaps: forest speckle, blocky masks) |
 | I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
 | I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | CLOSED (49248ea, verified nl1_main_night/day) |
-| I-A45 | Koper night lights: 1-3 good (smaller dot + diffusion), 4-7 unlit villages, distant needs depth (04z) | OPEN (waiting for user go-ahead) |
-| I-A46 | Trieste/Domio dusk: dark spots in city lights, "do not look too bad" (kuj) | OPEN (minor, with I-A45) |
+| I-A45 | Koper night lights: 1-3 good (smaller dot + diffusion), 4-7 unlit villages, distant needs depth (04z) | IN PROGRESS (nh1, nd1) |
+| I-A46 | Trieste/Domio dusk: dark spots in city lights, "do not look too bad" (kuj) | IN PROGRESS (nd1, minor) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
