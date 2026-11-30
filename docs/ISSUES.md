@@ -447,17 +447,20 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
   - A global lock means one capturer at a time; others wait.
   - Images come out at a fixed resolution.
   - The window closes afterwards and the bridge's active-tab routing stays on the user's tab.
-- Status: LANDED-UNVERIFIED (148710c). Live path not exercised yet: the user's running `npm run dev` loaded the old bridge_core server, so it answers set_render_size/close_tab with UNKNOWN_TOOL. Needs one restart of the user's dev server, then ls1b runs the live verification.
+- Status: LANDED-UNVERIFIED (148710c + bp1 66f07ff + ls1c d491dae). Live mode works on main. Only the menu-hidden window is still unconfirmed by eye, because captures show only the canvas.
+  - d491dae: `src/core/agentshot.js` plus `src/main.js:586`. An agentshot tab boots straight into Free Cam with no menu and no Free Cam bar, and skips restoring the saved view. `src/app/persistence.js` stops it reading or writing localStorage, so it cannot change the user's settings.
+  - `scripts/shot.mjs` keeps at most ONE agent window: it reuses a live one on the same port and closes any others. It closes its window on exit (`--keep-window` keeps it), waits up to 30 s for a stalled tab, and takes the lock before the server check. Documented in README "Live mode".
 - Evidence:
-  - Headless path unchanged: ls1_headless vs sea5b_base ≤0.14 mean on every non-animated view; clouds and coast stay within run-to-run noise.
-  - Gate passed and shader hashes are identical (17).
+  - Headless path unchanged: ls1_headless vs sea5b_base ≤0.14 mean on every non-animated view.
+  - Main live run `.temp/shots/ls1_main_live/ajd.png` via 5173: clean 1600x900 render. Log: registered → one ~3 s stall recovered → "agent window closed". Afterwards the agent client stopped polling and the user's tab stayed `*` active.
+  - Worker (`.temp/tasks/ls1b.report.md`): live A vs B ≤0.15 except unfrozen clouds 2.03. Live vs headless max 3.40 (different render path). Lock test: the second run waited ~20 s, then both exited 0.
+  - Gate passed and shader hashes are identical (19).
 - Gaps:
-  - Live run, live-vs-headless diff and lock test are not done.
+  - The user has not yet confirmed the visible agent window shows the world, not the menu.
+  - Stale agent windows from the ls1b/ls1c test runs (`?agentshot=1ec3b90a…`, `p5262-*`) may still be open and must be closed by hand; their 5262 server is dead.
+  - Each cold run has one ~3 s stall.
+  - Landing main.js reloaded the user's tab once (Vite HMR).
   - No DOM/page capture in live mode (texlab panel shots stay headless).
-  - UPDATE: user restarted dev; the bridge now accepts set_render_size (refuses it on the user tab, as designed). BUT `close_tab` returns ok and the window stays open, so live runs may leak windows → ls1b (Haiku, worktree ls1b) running: close fix + live A/B + lock test.
-  - ls1's failed runs left two stray `?agentshot=2787ef14fa787d31` windows (falcon-823bljkq and falcon-vpmslz5j) in the user's Chrome; the user must close them by hand.
-  - 2026-11-30 21:40: ls1b (Haiku, 70) ran out of turns with no report. Its unverified diff adds agent-window reuse. Its runs leaked ~8 `?agentshot=` windows. User: "the 'browser' tab is in the menu all the time": the agent window shows the DOM main menu over the canvas, though bridge canvas shots of it render the world. → ls1c (Opus, 180 turns, worktree ls1b): hide the menu in agentshot tabs, at most one agent window, A/B + lock test, report.
-  - ~~Every new page tool needs a dev-server restart~~ FIXED by bp1 66f07ff: the page advertises its TOOL_NAMES on poll/presence, and the server routes names it does not know if the target tab advertises them (mcp_test +6 checks). This one restart is the last one needed for new page tools.
 
 ---
 
@@ -507,7 +510,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | CLOSED (7b483ba + 836a43e, verified on main; residual: Isonzo channel teal) |
 | I-A41 | Near roads flat black strips, joint wedges | CLOSED — d20ce68, wedges gone + grey asphalt in the hh9 view (gaps: slightly dark, 3-way junction ends) |
 | I-A42 | Fields blurry/moiré — local image-gen textures (Docker) | OPEN (moiré e3754ff landed-unverified; texgen generating) |
-| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | LANDED-UNVERIFIED (148710c + bp1 66f07ff); live run shows menu + leaks windows → ls1c (Opus) |
+| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | LANDED-UNVERIFIED (d491dae: no menu, single agent window closed on exit; live run on main OK; user to confirm the window by eye) |
 | I-C30 | Texture Lab: assess texgen tiles before bakes | CLOSED — 692cacf, masks/replace/panel verified on main (gaps: forest speckle, blocky masks) |
 | I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
 | I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | CLOSED (49248ea, verified nl1_main_night/day) |
