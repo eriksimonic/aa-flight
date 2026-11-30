@@ -430,6 +430,20 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Evidence: main night `.temp/shots/nl1_main_night/` matches worker `nl1c_after` (≤0.166). `velike_close`: distinct house points with small pools, no carpet. Main `nl1_main_day/night_ajdovscina`: villages are point clusters, and Ajdovščina keeps its street and point glow (mark 4). Day views vs `sea5b_main_day` are all ≤0.083 inland, so lights are invisible by day. Gate passed (wt_finish rc=0). Shader hashes: terrain-detail-v4 1fcdf03759ca→338c1130ccb7, plus house-light-bulbs a93e1329baf6 and house-light-pools 6ace4c2c1f10. Baseline refreshed, old kept as `.temp/shader_hashes_baseline.pre_nl1.txt`.
 - Gaps: quay houses use the ground Y, not the quay Y. Fog extinction is unverified at dusk. Villages outside the OSM custom settlement get no house lights.
 
+### I-A45 Night lights around Koper: refine good dots, fill unlit villages, distant depth
+- Source: annotation 20261130-220203-04z (2026-11-30 22:02) | "1..3 realy nice and realsitic a smaller dot and more difusion would do a lot. 4..7 mising sam elights so not night effect is very rando, we can make a rule here rual small setelemnts light at houses and cross roads, thwon beside roads cross roas basicly a lot fo lights, distant view is nice but it need a bit of deth the texture can get a brighter dots so it we simulate the haze and lghts"
+- Where: dusk/night, free cam -6528,1155,37037 hdg 211 pitch -27 fov 60, looking SW over the Koper hinterland.
+  - Marks 1-3 (GOOD, refine): Vanganel/Prade/Bertoki, 2.5-4.4 km.
+  - Marks 4-7 (BAD: no lights): Pobegi/Čežarji, 2.0-2.3 km.
+  - Marks 8-12 (distant, "nice but needs depth"): Čentur, Boršt, Padna, 5.7-10.7 km.
+- Expected:
+  - (a) Marks 1-3: keep the look, but make the dots smaller with more soft diffusion around each.
+  - (b) Marks 4-7: every settlement gets lights by rule. Rural/small settlements get lights at houses and at road crossings. Towns get lights along roads and at crossings, "basically a lot of lights". Today it looks random, with some settlements fully dark.
+  - (c) Distant view (8-12): add depth, e.g. brighter dots in the far texture, simulating haze around the lights.
+- Status: OPEN. Logged; the user asked to wait for their go-ahead before work starts.
+- Evidence: annotated.png shows lit clusters at 1-3. At 4-7 the houses are visible but there are no lights; Pobegi/Čežarji are probably outside the OSM `customSettlement` that HouseLights (49248ea) anchors to. At 8-12 there are only faint sparse dots.
+- Gaps: whole fix; cause of 4-7 not yet diagnosed.
+
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
 - Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
 - Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
@@ -514,6 +528,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-C30 | Texture Lab: assess texgen tiles before bakes | CLOSED — 692cacf, masks/replace/panel verified on main (gaps: forest speckle, blocky masks) |
 | I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
 | I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | CLOSED (49248ea, verified nl1_main_night/day) |
+| I-A45 | Koper night lights: 1-3 good (smaller dot + diffusion), 4-7 unlit villages, distant needs depth (04z) | OPEN (waiting for user go-ahead) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
