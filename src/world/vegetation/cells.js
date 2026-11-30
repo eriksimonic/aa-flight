@@ -2,10 +2,41 @@
 // Split from vegetation.js (pure move, no behaviour change).
 
 import { terrainHeight, slopeAt, airportNear, getActiveDEM, getCustomAirports } from '../terrain.js';
-import { hash2, mulberry32, clamp, smoothstep, fbm01 } from '../noise.js';
-import { BROADLEAF_COLORS, CONIFER_COLORS, MAX_CELL_CACHE, SEA_MAX_TREE_Y, TREE_STRIDE, VEG_CELL, _c, _e, _m, _p, _q, _s } from './constants.js';
+import { hash2, mulberry32, clamp, smoothstep, fbm01, valueNoise } from '../noise.js';
+import {
+  BROADLEAF_COLORS, BROADLEAF_TREELINE_END_M, BROADLEAF_TREELINE_START_M, CONIFER_COLORS, MAX_CELL_CACHE,
+  SEA_MAX_TREE_Y, TREE_STRIDE, TREELINE_END_M, TREELINE_JITTER_M, TREELINE_START_M, TREELINE_STUNT_KEEP,
+  TREELINE_STUNT_MIN, VEG_CELL, _c, _e, _m, _p, _q, _s,
+} from './constants.js';
 import { cellKeyX, cellKeyZ } from './raster.js';
 import { K_FOREST, LU_BROAD_HEIGHT, LU_NONE, LU_ORCHARD, LU_URBAN, luOrchardNodes } from './masks.js';
+
+// Treeline tuning as an object so tests can override it per instance
+// (`sys._treeline = {...}`). Production never sets it.
+const TREELINE_DEFAULT = {
+  start: TREELINE_START_M,
+  end: TREELINE_END_M,
+  jitter: TREELINE_JITTER_M,
+  broadStart: BROADLEAF_TREELINE_START_M,
+  broadEnd: BROADLEAF_TREELINE_END_M,
+};
+
+// Treeline noise: value noise at ~300 m scale (own seed, decorrelated from the
+// forest masks) and a per-stem acceptance hash. Neither touches the stem rng.
+const TREELINE_NOISE_M = 300;
+const TREELINE_NOISE_SEED = 4417;
+const TREELINE_HASH_SEED = 6143;
+
+/**
+ * Probability that a stem at ground height `y` survives a treeline ramp
+ * [start, end]. The ramp is evaluated on a smoothly jittered height, so the
+ * edge wanders by up to +/- jitter metres across the landscape.
+ */
+function treelineKeep(x, z, y, start, end, jitter) {
+  const n = valueNoise(x / TREELINE_NOISE_M, z / TREELINE_NOISE_M, TREELINE_NOISE_SEED);
+  const yEff = y + (n - 0.5) * 2 * jitter;
+  return 1 - smoothstep(start, end, yEff);
+}
 
 export class VegetationCellMethods {
   /**
@@ -140,6 +171,7 @@ export class VegetationCellMethods {
       : (hasLu && cls0 === LU_URBAN ? 12 + Math.floor(rng() * 6) : count0);
 
     const out = [];
+    const tl = this._treeline || TREELINE_DEFAULT;
     for (let k = 0; k < count; k++) {
       let x;
       let z;
@@ -165,6 +197,13 @@ export class VegetationCellMethods {
         const d = Math.hypot(ap.x - x, ap.z - z);
         if (d < ap.padRadius + 160) continue;
       }
+
+      // Treeline survival, decided without touching the stem rng: the stem's
+      // draws below all still run, and the reject happens after them, so a
+      // dropped stem never shifts the stream seen by its cell-mates.
+      const keepTree = treelineKeep(x, z, y, tl.start, tl.end, tl.jitter);
+      const keepBroad = treelineKeep(x, z, y, tl.broadStart, tl.broadEnd, tl.jitter);
+      const acceptU = hash2(Math.floor(x), Math.floor(z), TREELINE_HASH_SEED);
 
       // Broadleaf owns the 30-500 m valley/Karst belt; conifers take over
       // above ~450 m, with a sparse planted-pine fraction down low. Only forest
@@ -202,6 +241,20 @@ export class VegetationCellMethods {
         crownY = y + trunkH * 0.95;
         _c.setHex(BROADLEAF_COLORS[(rng() * BROADLEAF_COLORS.length) | 0]);
         _c.multiplyScalar(0.86 + rng() * 0.26);
+      }
+
+      // Treeline: species-specific survival (no rng), applied after every draw
+      // above so the stream is the same with or without this stem.
+      const keep = isConifer ? keepTree : keepBroad;
+      if (keep <= 0 || acceptU >= keep) continue;
+      // Stunting near the limit: conifers inside the ramp lose height linearly
+      // from 100 % at keep = TREELINE_STUNT_KEEP down to TREELINE_STUNT_MIN.
+      if (isConifer && keep < TREELINE_STUNT_KEEP) {
+        const stunt = TREELINE_STUNT_MIN + (1 - TREELINE_STUNT_MIN) * (keep / TREELINE_STUNT_KEEP);
+        trunkH *= stunt;
+        crownH *= stunt;
+        crownW *= stunt;
+        thick = 0.5 + crownH * 0.03;
       }
 
       // Strict 3D exclusion (roads, rivers, lakes, sea). Checked once the crown

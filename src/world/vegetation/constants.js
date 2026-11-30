@@ -43,6 +43,25 @@ export const WATER_BANK_MARGIN = 5.0;
 
 export const SEA_MAX_TREE_Y = 1.5;
 
+// Treeline. Conifer density ramps from full at TREELINE_START_M to zero at
+// TREELINE_END_M, measured on a ground height jittered by up to
+// +/- TREELINE_JITTER_M (smooth ~300 m value noise, so the edge is ragged
+// rather than a contour). Conifers inside the ramp (keep < 0.6) are stunted to
+// 45..100 % of their height. Broadleaf (beech) ends lower, on its own ramp.
+export const TREELINE_START_M = 1350;
+
+export const TREELINE_END_M = 1550;
+
+export const TREELINE_JITTER_M = 90;
+
+export const BROADLEAF_TREELINE_START_M = 1250;
+
+export const BROADLEAF_TREELINE_END_M = 1350;
+
+export const TREELINE_STUNT_KEEP = 0.6;
+
+export const TREELINE_STUNT_MIN = 0.45;
+
 // Conservative upper bound on any emitted crown radius (conifer crownW tops
 // out at ~11 m, broadleaf at ~7.3 m). Only used to size the road-mask spatial
 // hash; the per-stem test uses the exact crown width.
