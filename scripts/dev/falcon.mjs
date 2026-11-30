@@ -4,6 +4,8 @@
 // Talks to the bridge on http://127.0.0.1:${MCP_BRIDGE_PORT || 5179} (run by `npm run dev`).
 // Env FALCON_REPO_ROOT overrides the repo root for the `annotations` subcommand (used by tests).
 
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listAnnotations } from '../../mcp/annotations.mjs';
@@ -29,6 +31,11 @@ usage:
         probe_screen at normalised screen points (0,0 = top-left)
   node scripts/dev/falcon.mjs annotations [--last N]
         list annotations from .temp/annotations (no bridge needed)
+  node scripts/dev/falcon.mjs regress [--url URL] [--out DIR] [--since ID]
+        build a view file from annotations (scripts/dev/annot_views.mjs) and render
+        it with scripts/shot.mjs; default URL http://127.0.0.1:5200/ (not the 5173 dev server)
+  node scripts/dev/falcon.mjs regress-diff A B
+        compare two regress output dirs with scripts/img_diff.py; diff images go to B_diff
   node scripts/dev/falcon.mjs help
 
 flags:
@@ -150,7 +157,83 @@ function cmdAnnotations(opts) {
   }
 }
 
+function parseRegressArgs(argv) {
+  const opts = { url: 'http://127.0.0.1:5200/', out: undefined, since: undefined };
+  const positional = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--url' || a === '--out' || a === '--since') {
+      const v = argv[++i];
+      if (!v) throw new Error(`${a} needs a value`);
+      opts[a.slice(2)] = v;
+    } else if (a.startsWith('--')) {
+      throw new Error(`unknown flag: ${a}`);
+    } else {
+      positional.push(a);
+    }
+  }
+  return { opts, positional };
+}
+
+function stamp() {
+  return new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-');
+}
+
+function cmdRegress(argv) {
+  const { opts } = parseRegressArgs(argv);
+  const outDir = path.resolve(opts.out || path.join(repoRoot, '.temp', 'shots', `regress_${stamp()}`));
+  const viewFile = path.join(outDir, 'annotation_views.json');
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const annotArgs = [path.join(scriptDir, 'annot_views.mjs'), '--out', viewFile];
+  if (opts.since) annotArgs.push('--since', opts.since);
+  const build = spawnSync(process.execPath, annotArgs, { stdio: 'inherit', env: process.env });
+  if (build.status !== 0) return fail('annot_views failed', build.status ?? 1);
+
+  const count = JSON.parse(fs.readFileSync(viewFile, 'utf8')).length;
+  if (count === 0) return fail(`no annotations to render (see: falcon.mjs annotations)`, 1);
+
+  const shot = spawnSync(
+    process.execPath,
+    [path.join(repoRoot, 'scripts', 'shot.mjs'), '--views', viewFile, '--out', outDir, '--url', opts.url],
+    { stdio: 'inherit', cwd: repoRoot, env: process.env },
+  );
+  if (shot.status !== 0) return fail('shot.mjs failed', shot.status ?? 1);
+  console.log(`regress: ${count} view(s) -> ${outDir}`);
+}
+
+function cmdRegressDiff(argv) {
+  const { positional } = parseRegressArgs(argv);
+  if (positional.length !== 2) return fail('regress-diff needs two directories: regress-diff A B', 2);
+  const a = path.resolve(positional[0]);
+  const b = path.resolve(positional[1]);
+  const out = `${b.replace(/[\\/]+$/, '')}_diff`;
+  const res = spawnSync('python3', ['-I', path.join(repoRoot, 'scripts', 'img_diff.py'), a, b, '--out', out], {
+    encoding: 'utf8',
+  });
+  if (res.error) return fail(`could not run python3: ${res.error.message}`, 1);
+  const lines = `${res.stdout || ''}${res.stderr || ''}`.trimEnd();
+  if (lines) console.log(lines);
+  console.log(`diff images: ${out}`);
+  if (res.status !== 0) process.exitCode = res.status ?? 1;
+}
+
 async function main() {
+  const argv = process.argv.slice(2);
+  if (argv[0] === 'regress') {
+    try {
+      return cmdRegress(argv.slice(1));
+    } catch (err) {
+      return fail(err.message, 2);
+    }
+  }
+  if (argv[0] === 'regress-diff') {
+    try {
+      return cmdRegressDiff(argv.slice(1));
+    } catch (err) {
+      return fail(err.message, 2);
+    }
+  }
   let parsed;
   try {
     parsed = parseArgv(process.argv.slice(2));

@@ -77,6 +77,16 @@ telemetry, every mark with its probed world position / distance / nearest town) 
   message automatically.
 - Each annotation is delivered once (`.temp/annotations/.delivered` holds the last id).
 
+## Regression views from annotations
+
+Each annotation's camera pose (`note.view`), clock and weather become one `scripts/shot.mjs` view.
+`node scripts/dev/annot_views.mjs [--since ID] [--ids a,b] [--out FILE]` writes the view file
+(default `.temp/shots/annotation_views.json`; names are `<id>_<first 3 words>`).
+`node scripts/dev/falcon.mjs regress [--url URL] [--out DIR] [--since ID]` renders them headlessly
+into `.temp/shots/regress_<timestamp>` on `http://127.0.0.1:5200/` (its own vite, so your 5173 dev server is untouched).
+Compare two runs with `node scripts/dev/falcon.mjs regress-diff A B`, which writes `B_diff` and prints the summary.
+`--since` is exclusive: it keeps only ids sorting after ID.
+
 ## Files
 | File | Role |
 |---|---|
