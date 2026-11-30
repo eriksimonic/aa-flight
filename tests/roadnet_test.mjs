@@ -440,11 +440,12 @@ const hillHeight = (x, z) => 10 + 0.25 * x + 0.1 * z;
     if (approach[i].y < approach[i - 1].y - 1e-6) monotonic = false;
   }
   check(monotonic, 'ramp: deck must rise monotonically over the approach');
-  check(approach.some((s) => s.x > 5 && s.y > 6 && s.y < 34),
-    'ramp: no approach sample sits between abutment and plateau height (still a step)');
+  // This plateau is the terrain under the span, so the deck clears it by only
+  // ~1.2 m (< BRIDGE_FLUSH_CLEAR): the span is drawn flush, not raised. Assert
+  // that outcome instead of a raised ramp: no step, deck hugs the ground.
   const mid = span.filter((s) => s.x >= 40 && s.x <= 160);
-  check(mid.length > 0 && mid.every((s) => s.y >= 35.9),
-    'ramp: mid-span deck must keep its raised height');
+  check(mid.length > 0 && mid.every((s) => Math.abs(s.y - 35) < 0.5),
+    'ramp: low-clearance plateau span must be flush with the ground (no raised step)');
 
   // Short span: ramp = 20% of span (12 m), so the 25 m cap is not reached.
   const short = deckSamples(buildRoadRibbonData(
@@ -453,6 +454,75 @@ const hillHeight = (x, z) => 10 + 0.25 * x + 0.1 * z;
   ));
   check(Math.abs(short[0].y - (5 + DECK_LIFT)) < 0.01 && Math.abs(short[short.length - 1].y - (5 + DECK_LIFT)) < 0.01,
     'ramp: short span must still land on the abutments');
+
+  // Terrain at the bridge ends: the first/last deck samples must sit within
+  // 0.5 m of the ground under them (abutments meet terrain, no hovering ends).
+  // Longitudinal slope only (no cross-slope, so the deck edges stay on the
+  // centreline's ground); the ends must then sit DECK_LIFT above it.
+  const sloped = (x, z) => 20 + 0.02 * z;
+  const endData = buildRoadRibbonData(
+    [{ width: 12, bridge: true, points: [{ x: 0, z: 0 }, { x: 0, z: 240 }] }],
+    sloped,
+  );
+  const endPos = endData.positions;
+  // Deck-top vertices: the first and last 4-vertex sample (fascia follows each deck pair).
+  const nv = endPos.length / 3;
+  const deckEnds = [0, 1, nv - 4, nv - 3].map((i) => ({
+    x: endPos[i * 3], y: endPos[i * 3 + 1], z: endPos[i * 3 + 2],
+  }));
+  for (const e of deckEnds) {
+    const gap = Math.abs(e.y - sloped(e.x, e.z));
+    check(gap < 0.5, `ramp: bridge end at z=${fmt(e.z)} must meet terrain within 0.5 m (gap ${fmt(gap)} m)`);
+  }
+}
+
+// ------------------------------------------------ 11. b2: flush spans + approach stubs
+{
+  // (a) Low-clearance span: the raised deck would ride ~1.2 m over the ground
+  // (below the 3 m BRIDGE_FLUSH_CLEAR), so it must be drawn flush: no piers and
+  // the deck within 0.5 m of the terrain at every sample.
+  const bumpy = (_x, z) => 20 + 0.02 * z + 1.5 * Math.sin(z / 30);
+  const flushData = buildRoadRibbonData(
+    [{ width: 10, bridge: true, points: [{ x: 0, z: 0 }, { x: 0, z: 300 }] }],
+    bumpy,
+  );
+  check(flushData.piers.length === 0,
+    `flush: low-clearance bridge must have no piers (got ${flushData.piers.length})`);
+  const fp = flushData.positions;
+  const nvFlush = fp.length / 3;
+  let worstFlush = 0;
+  for (let v = 0; v + 1 < nvFlush; v += 4) {
+    for (const k of [v, v + 1]) { // left/right deck tops of this sample
+      const gap = Math.abs(fp[k * 3 + 1] - bumpy(fp[k * 3], fp[k * 3 + 2]));
+      if (gap > worstFlush) worstFlush = gap;
+    }
+  }
+  check(worstFlush < 0.5,
+    `flush: deck must sit within 0.5 m of terrain at every sample (worst ${fmt(worstFlush)} m)`);
+
+  // (b) Bridges-only: a ground way that meets a kept bridge end gets a stub
+  // starting at that end, clipped to 40 m, keeping its width and no bridge flag.
+  // A way that does not meet a bridge end gets none.
+  const stubScene = { add() {}, remove() {} };
+  const stubNet = new RoadNetwork(stubScene, { name: 'medium', roadDetail: true }, { bridgesOnly: true });
+  const approach = { w: 9, hw: 'secondary', pts: [[-500, 0], [-100, 0]] };
+  const farWay = { w: 9, hw: 'secondary', pts: [[-900, 500], [-600, 500]] };
+  const span = { w: 12, b: 1, pts: [[-100, 0], [400, 0]] };
+  const kept = stubNet.setCustomRoads([approach, farWay, span]);
+  check(Array.isArray(kept) && kept.length === 2,
+    `approach: expected the bridge plus one stub (got ${kept && kept.length} roads)`);
+  const stub = kept ? kept.find((r) => r.bridge !== true) : null;
+  check(!!stub, 'approach: no ground stub was generated for a way meeting a bridge end');
+  if (stub) {
+    let len = 0;
+    for (let i = 1; i < stub.points.length; i++) {
+      len += Math.hypot(stub.points[i].x - stub.points[i - 1].x, stub.points[i].z - stub.points[i - 1].z);
+    }
+    check(len <= 40 + 1e-6 && len > 39.9, `approach: stub must be clipped to 40 m (got ${fmt(len)} m)`);
+    const s0 = stub.points[0];
+    check(Math.hypot(s0.x + 100, s0.z) < 1e-6, 'approach: stub must start at the bridge end');
+    check(stub.width === 9, `approach: stub width must match the road class (got ${stub.width} m)`);
+  }
 }
 
 // -------------------------------------------------------------------- report

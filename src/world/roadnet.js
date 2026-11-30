@@ -30,6 +30,11 @@ const UV_METRES = 24;     // one texture repeat per 24 m of road
 // land-based span never stops in mid-air at the abutment.
 const BRIDGE_RAMP_MAX = 25;   // m
 const BRIDGE_RAMP_FRAC = 0.2; // fraction of span length
+// Low-clearance bridge spans (max deck-minus-terrain under the span below this,
+// measured on the centreline) are drawn flush: no piers, no ramps, deck at
+// DECK_LIFT above the ground. Measured over public/media/vipava_osm.json b:1
+// ways (4,042): 3,661 fall under 3 m, 381 at/above. Spans over water never go flush.
+const BRIDGE_FLUSH_CLEAR = 3; // m
 
 // Real-world OSM roads: only ribbons this close to the camera are built.
 const CUSTOM_ROAD_RANGE = 26000;
@@ -40,6 +45,11 @@ const CUSTOM_ROAD_RANGE = 26000;
 const CARRIAGEWAY_WIDTH = { motorway: 11.0, trunk: 9.0 };
 const CARRIAGEWAY_CENTRE_GAP = 1.5; // central reserve between carriageways (m, per side)
 const DUAL_WIDTH_MIN = 18;          // OSM w at/above this on one way = dual carriageway
+// Bridges-only mode: a ground way that meets a kept bridge end gets a stub of
+// this length, so the deck does not stop in mid-air (the baked SDF road is not
+// drawn under it).
+const APPROACH_LEN = 40;            // m
+const APPROACH_JOIN = 2;            // m, max gap between a way end and a bridge end
 
 const srgbToLinear = (c255) => {
   const c = c255 / 255;
@@ -197,14 +207,25 @@ export function buildRoadRibbonData(polylines, heightAt) {
     if (!line) continue;
     const width = Number.isFinite(line.width) ? Math.max(0.5, line.width) : 9;
     const halfW = width * 0.5;
-    const isBridge = line.bridge === true;
+    // Cleared to false below when the span is low-clearance and drawn flush.
+    let isBridge = line.bridge === true;
     // Per-ribbon albedo tint (linear RGB, multiplies the shared asphalt map).
     const tr = Array.isArray(line.tint) ? line.tint[0] : 1;
     const tg = Array.isArray(line.tint) ? line.tint[1] : 1;
     const tb = Array.isArray(line.tint) ? line.tint[2] : 1;
     const src = sanitizePoints(line.points);
     if (src.length < 2) continue;
-    const pts = resamplePolyline(src, SAMPLE_STEP);
+    // Bridges: the approach ramp must span several samples, or the deck steps
+    // from the abutment to the raised level within one 20 m sample (the
+    // "floating" deck over the H4). Refine the step so each ramp holds >= 8.
+    let sampleStep = SAMPLE_STEP;
+    if (line.bridge === true) {
+      let srcLen = 0;
+      for (let i = 1; i < src.length; i++) srcLen += Math.hypot(src[i].x - src[i - 1].x, src[i].z - src[i - 1].z);
+      const rampEst = Math.min(BRIDGE_RAMP_MAX, BRIDGE_RAMP_FRAC * srcLen);
+      if (rampEst > 0) sampleStep = Math.min(SAMPLE_STEP, Math.max(1, rampEst / 8));
+    }
+    const pts = resamplePolyline(src, sampleStep);
     const n = pts.length;
     if (n < 2) continue;
 
@@ -275,7 +296,19 @@ export function buildRoadRibbonData(polylines, heightAt) {
         }
       }
       bridgeCount++;
-    } else {
+      // Low-clearance span with no water under it: lay it flush on the ground
+      // (ground-road path below: no piers, no ramps, asphalt skirts).
+      let maxClear = -Infinity;
+      let overWater = false;
+      for (let i = 0; i < n; i++) {
+        maxClear = Math.max(maxClear, deckY[i] - localH[i]);
+        if (localH[i] < WATER_LEVEL) overWater = true;
+      }
+      if (!overWater && maxClear < BRIDGE_FLUSH_CLEAR) {
+        isBridge = false;
+      }
+    }
+    if (!isBridge) {
       for (let i = 0; i < n; i++) {
         deckY[i] = deckHeightFor(localH[i]);
       }
@@ -552,6 +585,30 @@ function hasParallelPartner(road, all) {
   return false;
 }
 
+/**
+ * Walk `points` from its first (or last, when `fromStart` is false) vertex and
+ * return the polyline clipped to `APPROACH_LEN` metres, starting at that end.
+ */
+function approachStub(points, fromStart) {
+  const pts = fromStart ? points : points.slice().reverse();
+  const out = [{ x: pts[0].x, z: pts[0].z }];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const seg = Math.hypot(b.x - a.x, b.z - a.z);
+    if (seg <= 0) continue;
+    if (acc + seg >= APPROACH_LEN) {
+      const t = (APPROACH_LEN - acc) / seg;
+      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+      return out;
+    }
+    acc += seg;
+    out.push({ x: b.x, z: b.z });
+  }
+  return out.length >= 2 ? out : null;
+}
+
 export class RoadNetwork {
   constructor(scene, preset, opts = {}) {
     this.scene = scene;
@@ -736,7 +793,30 @@ export class RoadNetwork {
     // bridge list must still suppress the procedural network (an empty array is
     // truthy, so `_rebuildCustom` runs and builds nothing) - otherwise the
     // fallback would paint ground ribbons straight over the baked SDF roads.
-    const active = this.bridgesOnly ? finalRoads.filter((r) => r.bridge === true) : finalRoads;
+    let active = finalRoads;
+    if (this.bridgesOnly) {
+      const bridges = finalRoads.filter((r) => r.bridge === true);
+      const ends = [];
+      for (const b of bridges) ends.push(b.points[0], b.points[b.points.length - 1]);
+      const meetsBridge = (p) => ends.some((e) => Math.hypot(e.x - p.x, e.z - p.z) <= APPROACH_JOIN);
+      const stubs = [];
+      for (const road of finalRoads) {
+        if (road.bridge === true) continue;
+        const pts = road.points;
+        const first = meetsBridge(pts[0]);
+        const last = meetsBridge(pts[pts.length - 1]);
+        if (!first && !last) continue;
+        if (first && last) {
+          // Way no longer than one stub between two bridge ends: emit it once, whole.
+          let len = 0;
+          for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+          if (len <= APPROACH_LEN) { stubs.push({ ...road, points: pts }); continue; }
+        }
+        if (first) { const s = approachStub(pts, true); if (s) stubs.push({ ...road, points: s }); }
+        if (last) { const s = approachStub(pts, false); if (s) stubs.push({ ...road, points: s }); }
+      }
+      active = bridges.concat(stubs);
+    }
 
     this.customRoads = (active.length > 0 || this.bridgesOnly) ? active : null;
     this._lastX = Infinity;
