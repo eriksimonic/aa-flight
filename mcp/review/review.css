@@ -87,6 +87,12 @@ h2 { font-size: 15px; font-weight: 600; margin: 4px 0 10px; }
 .vhint { background: #1c2636; border: 1px solid #2f4a70; border-radius: 6px; padding: 6px 10px; font-size: 13px; }
 .vhint b { color: var(--accent); }
 .vhint .quote { color: var(--muted); font-style: italic; }
+.viewer canvas.mark-layer { position: absolute; pointer-events: none; }
+.viewer.drawing { cursor: crosshair; }
+.drawbar { padding: 4px 0; }
+.drawbar button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.drawbar input[type="text"] { flex: 1 1 280px; min-width: 200px; font: 13px ui-monospace, monospace; }
+.item .mc { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .vhint.hidden { display: none; }
 .trip { color: var(--reject); font-weight: 600; }
 .okv { color: var(--keep); }

@@ -170,9 +170,26 @@ function renderReviewMarkdown(n) {
   items.forEach((it, i) => {
     const text = typeof it.comment === 'string' && it.comment ? ` — "${it.comment}"` : '';
     lines.push(`${i + 1}. [${it.verdict}] ${it.name}${text}`);
+    if (typeof it.marked === 'string' && it.marked) {
+      const src = typeof it.markedSource === 'string' ? ` (batch copy: ${it.markedSource})` : '';
+      lines.push(`   marked PNG: ${it.marked}${src}`);
+    }
+    const marks = Array.isArray(it.marks) ? it.marks : [];
+    marks.forEach((m, j) => lines.push(`   ${j + 1}. ${describeReviewMark(m)}`));
   });
   lines.push('');
   return lines.join('\n');
+}
+
+// One review mark as "[kind] "text" at (u,v)"; arrow and box give both points, pen its start and size.
+function describeReviewMark(m) {
+  const mark = m && typeof m === 'object' ? m : {};
+  const pts = Array.isArray(mark.pts) ? mark.pts : [];
+  const fmt = (p) => `(${num(p && p[0], 3)},${num(p && p[1], 3)})`;
+  let at = fmt(pts[0]);
+  if ((mark.kind === 'arrow' || mark.kind === 'box') && pts.length >= 2) at = `${fmt(pts[0])} to ${fmt(pts[1])}`;
+  if (mark.kind === 'pen') at = `${fmt(pts[0])} (${pts.length} pts)`;
+  return `[${mark.kind ?? '?'}] "${typeof mark.text === 'string' ? mark.text : ''}" at ${at}`;
 }
 
 // note.md: agent-readable summary of one annotation (contract C4).
@@ -250,6 +267,15 @@ export function saveAnnotation(root, body) {
       throw new AnnotationError(`${key} must be a base64 string`);
     }
   }
+  // extraFiles: [{name: 'file.png', buf: Buffer}] written next to note.json (plain file names only).
+  const extraFiles = body.extraFiles === undefined || body.extraFiles === null ? [] : body.extraFiles;
+  if (!Array.isArray(extraFiles)) throw new AnnotationError('extraFiles must be an array');
+  for (const f of extraFiles) {
+    if (!f || typeof f.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.png$/.test(f.name) || f.name.includes('..')) {
+      throw new AnnotationError('extraFiles entries need a plain .png file name');
+    }
+    if (!Buffer.isBuffer(f.buf)) throw new AnnotationError(`extraFiles ${f.name} needs a Buffer`);
+  }
 
   const base = annotationsDir(root);
   fs.mkdirSync(base, { recursive: true });
@@ -281,9 +307,12 @@ export function saveAnnotation(root, body) {
     fs.writeFileSync(images.raw, rawBuf);
   }
 
-  const { annotatedPng, rawPng, ...rest } = body;
+  for (const f of extraFiles) fs.writeFileSync(path.join(dir, f.name), f.buf);
+
+  const { annotatedPng, rawPng, extraFiles: _extra, ...rest } = body;
   void annotatedPng;
   void rawPng;
+  void _extra;
   const noteJson = { ...rest, createdAt, id, dir, images };
   const noteMd = renderNoteMarkdown(noteJson);
 

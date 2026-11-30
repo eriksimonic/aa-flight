@@ -1,3 +1,5 @@
+import { paintMarks } from '../../src/ui/annot_paint.js';
+
 // Review page (dev only, served at /__review/). Gallery at /__review/, one batch at /__review/<id>.
 // Batch data: GET /__review/api/batch/<id>. Images: /__review/file/<id>/<rel>. Send: POST /__review/api/send/<id>.
 // Text is always set with textContent (titles, hints and notes come from files and users).
@@ -12,8 +14,20 @@ const MODE_HELP = {
   flick: 'Flick: one image at a time, in place.',
   diff: 'Diff: bright pixels changed.',
 };
-const KEYS_HELP = 'Space: flick before/after. Click: 4x zoom at that point. Keys: ← → navigate · K R C verdict · M mode · G golden · Enter send · ? help';
+const KEYS_HELP = 'Space: flick before/after. Click: 4x zoom (in draw mode, click or drag to mark). Keys: ← → navigate · K R C verdict · M mode · G golden · D draw, 1 pin 2 arrow 3 box 4 pen · Ctrl+Z or Backspace undo mark · Enter send · ? help';
 const ZOOM = 4; // screen px per image px in the zoom overlay (nearest neighbour)
+// Marks: same limits as mcp/review/plugin.mjs (the server refuses anything beyond them).
+const MARK_KINDS = ['pin', 'arrow', 'box', 'pen'];
+const TOOLS = [
+  { id: 'pin', key: '1', label: 'Pin' },
+  { id: 'arrow', key: '2', label: 'Arrow' },
+  { id: 'box', key: '3', label: 'Box' },
+  { id: 'pen', key: '4', label: 'Pen' },
+];
+const MARKS_MAX = 50;
+const MARK_TEXT_MAX = 500;
+const PEN_MAX = 500;
+const MARK_COLOR = '#ffd21f';
 
 const app = document.getElementById('app');
 const statusEl = document.getElementById('status');
@@ -157,6 +171,7 @@ function buildItems(manifest, saved) {
     const s = savedMap.get(it.name);
     it.verdict = s ? s.verdict : null;
     it.comment = s ? s.comment || '' : '';
+    it.marks = cleanMarks(s && s.marks);
   }
   return items;
 }
@@ -174,6 +189,10 @@ const state = {
   v: 0.5,
   goldenOpen: false,
   refs: null,
+  draw: false, // draw mode: pointer drags add marks instead of zooming
+  tool: 'pin',
+  drag: null, // in-progress mark: {tool, r (image rect), pts}
+  pending: null, // mark whose label the label box is editing
 };
 
 function sentNote(saved) {
@@ -194,6 +213,13 @@ async function showBatch(id) {
   state.id = id;
   state.manifest = data.manifest;
   state.items = buildItems(data.manifest, data.verdicts);
+  // Browser copy of the marks wins over verdicts.json (it is written on every change).
+  const local = loadLocalMarks(id);
+  for (const it of state.items) {
+    if (Array.isArray(local[it.name])) it.marks = cleanMarks(local[it.name]);
+  }
+  state.pending = null;
+  state.drag = null;
   state.cur = 0;
   state.zoom = null;
   state.savedAt = sentNote(data.verdicts);
@@ -233,6 +259,26 @@ function buildBatchDom() {
   const zoomBtn = el('button', { type: 'button', id: 'zoombtn', onclick: () => toggleZoom() }, 'Zoom 4x');
   const goldBtn = el('button', { type: 'button', id: 'goldbtn', onclick: () => toggleGolden() }, 'Golden');
   const bar = el('div', { class: 'bar' }, name, stats, ...modeBtns, zoomBtn, goldBtn);
+  const drawBtn = el('button', { type: 'button', id: 'drawbtn', onclick: () => toggleDraw() }, 'Draw (D)');
+  const toolBtns = TOOLS.map((t) => el('button', { type: 'button', 'data-tool': t.id, onclick: () => setTool(t.id) }, `${t.key} ${t.label}`));
+  const undoBtn = el('button', { type: 'button', onclick: () => undoMark() }, 'Undo (Ctrl+Z)');
+  const clearBtn = el('button', { type: 'button', id: 'clearmarks', onclick: () => clearMarks() }, 'Clear marks');
+  const markCount = el('span', { class: 'stats', id: 'markcount' });
+  const labelIn = el('input', {
+    type: 'text', id: 'marklabel', maxlength: String(MARK_TEXT_MAX), 'aria-label': 'Mark label',
+    placeholder: 'Label for the new mark: Enter confirms, Esc leaves it empty',
+  });
+  labelIn.addEventListener('input', () => {
+    if (!state.pending) return;
+    state.pending.text = labelIn.value.slice(0, MARK_TEXT_MAX);
+    saveLocalMarks();
+    paintOverlays();
+  });
+  labelIn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finishLabel(false); }
+    else if (e.key === 'Escape') { e.preventDefault(); finishLabel(true); }
+  });
+  const drawBar = el('div', { class: 'bar drawbar', id: 'drawbar' }, drawBtn, ...toolBtns, undoBtn, clearBtn, markCount, labelIn);
   const viewHint = el('div', { class: 'vhint', id: 'vhint' });
   const viewer = el('div', { class: 'viewer', id: 'viewer' });
   viewer.addEventListener('pointermove', (e) => {
@@ -242,8 +288,16 @@ function buildBatchDom() {
     state.px = e.clientX;
     state.py = e.clientY;
     updatePointer();
+    onDrawMove(e);
+  });
+  viewer.addEventListener('pointerdown', onDrawDown);
+  viewer.addEventListener('pointerup', onDrawUp);
+  viewer.addEventListener('pointercancel', () => {
+    state.drag = null;
+    paintOverlays();
   });
   viewer.addEventListener('click', (e) => {
+    if (state.draw) return; // draw mode: the pointer drag already did the work
     if (state.zoom) closeZoom();
     else openZoomAt(e.clientX, e.clientY);
   });
@@ -256,13 +310,17 @@ function buildBatchDom() {
   const sendMeta = el('div', { class: 'meta', id: 'sendmeta' });
   const sendBar = el('div', { class: 'box sendbar' }, el('h4', { text: 'Send' }), sendNote, sendBtn, sendMeta);
   const sideCol = el('div', { class: 'side', id: 'list' });
-  const mainCol = el('div', { class: 'main' }, bar, viewHint, viewer, keys, golden, el('div', { class: 'panel' }, verdictBox, sendBar));
+  const mainCol = el('div', { class: 'main' }, bar, drawBar, viewHint, viewer, keys, golden, el('div', { class: 'panel' }, verdictBox, sendBar));
   app.replaceChildren(el('div', { class: 'batch-wrap' }, batchHead(state.manifest), el('div', { class: 'batch' }, sideCol, mainCol)));
-  state.refs = { list: sideCol, name, stats, viewHint, viewer, keys, golden, verdictBox, sendNote, sendMeta, sendBtn, zoomBtn, goldBtn, modeBtns };
+  state.refs = {
+    list: sideCol, name, stats, viewHint, viewer, keys, golden, verdictBox, sendNote, sendMeta, sendBtn, zoomBtn, goldBtn, modeBtns,
+    drawBar, drawBtn, toolBtns, undoBtn, clearBtn, markCount, labelIn,
+  };
 }
 
+// A marked item with no verdict counts as rated 'comment' (see send()).
 function itemDot(it) {
-  const cls = it.verdict || (it.status === 'drift' ? 'drift' : '');
+  const cls = it.verdict || (it.marks.length ? 'comment' : '') || (it.status === 'drift' ? 'drift' : '');
   return el('span', { class: `dot ${cls}` });
 }
 
@@ -280,6 +338,7 @@ function paintList() {
         title: it.hint ? `${it.name}\n${it.hint}` : it.name,
       },
         itemDot(it),
+        it.marks.length ? el('span', { class: 'mc', title: 'marks on this item', text: `✎${it.marks.length}` }) : null,
         el('span', { class: 'txt' },
           el('span', { class: 'nm', text: it.name }),
           it.hint ? el('span', { class: 'ih', text: it.hint }) : null),
@@ -374,6 +433,11 @@ function paintViewer() {
   state.refs.zoomBox = null;
   if (state.zoom) paintZoom();
   updatePointer();
+  // Mark layers need each image's laid-out size: repaint when images load and after this frame.
+  stage.querySelectorAll('img').forEach((img) => {
+    if (!img.complete) img.addEventListener('load', paintOverlays, { once: true });
+  });
+  requestAnimationFrame(paintOverlays);
 }
 
 // Wipe position follows the pointer.
@@ -528,18 +592,26 @@ function paintAll() {
   paintViewer();
   paintGolden();
   paintVerdict();
+  paintDrawBar();
   paintSendMeta();
 }
 
+function isRated(i) {
+  return Boolean(i.verdict || (i.comment || '').trim() || i.marks.length);
+}
+
 function paintSendMeta() {
-  const rated = state.items.filter((i) => i.verdict || (i.comment || '').trim()).length;
+  const rated = state.items.filter(isRated).length;
   const counts = VERDICTS.map((v) => `${v} ${state.items.filter((i) => i.verdict === v).length}`).join(' · ');
-  state.refs.sendMeta.textContent = `${rated}/${state.items.length} rated (${counts}) · ${state.savedAt}`;
+  const marks = state.items.reduce((n, i) => n + i.marks.length, 0);
+  state.refs.sendMeta.textContent = `${rated}/${state.items.length} rated (${counts}) · ${marks} mark(s) · ${state.savedAt}`;
 }
 
 function gotoItem(idx) {
   if (idx < 0 || idx >= state.items.length) return;
   state.cur = idx;
+  state.pending = null;
+  state.drag = null;
   paintAll();
 }
 
@@ -564,24 +636,36 @@ function toggleGolden() {
   paintHeader();
 }
 
+// Payload per item: {name, verdict, comment, marks: [{kind, pts, text}], markedPng?}.
+// markedPng (a PNG data URL) is sent only for items with marks.
 async function send() {
-  const rated = state.items.filter((i) => i.verdict || (i.comment || '').trim());
+  const rated = state.items.filter(isRated);
   const note = state.refs.sendNote.value;
   if (!rated.length && !note.trim()) {
     setStatus('Rate an item or write a note first', 'err');
     return;
   }
-  const body = {
-    note,
-    items: rated.map((i) => ({ name: i.name, verdict: i.verdict || 'comment', comment: i.comment || '' })),
-  };
   state.refs.sendBtn.disabled = true;
-  setStatus('Sending…');
   try {
+    const items = [];
+    for (const i of rated) {
+      const item = {
+        name: i.name,
+        verdict: i.verdict || 'comment',
+        comment: i.comment || '',
+        marks: i.marks.map((m) => ({ kind: m.kind, pts: m.pts, text: m.text || '' })),
+      };
+      if (i.marks.length) {
+        setStatus(`Rendering marked PNG for ${i.name}…`);
+        item.markedPng = await renderMarkedPng(i);
+      }
+      items.push(item);
+    }
+    setStatus('Sending…');
     const r = await getJson(`${BASE}/api/send/${encodeURIComponent(state.id)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ note, items }),
     });
     state.savedAt = `sent ${new Date().toLocaleTimeString()} → inbox ${r.id}`;
     setStatus(`Sent: ${r.id} (${r.items} rated)`, 'ok');
@@ -593,13 +677,259 @@ async function send() {
   }
 }
 
+// ---------- marks ----------
+// Mark model: {kind, pts: [[u,v]...], text} in normalised image coordinates (top-left origin).
+// The painter reads `points` and a badge number `n`; markView() maps one to the other.
+
+function markView(m, i) {
+  return { kind: m.kind, points: m.pts, n: i + 1, label: m.text || '', color: MARK_COLOR };
+}
+
+function cleanMarks(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((m) => m && MARK_KINDS.includes(m.kind) && Array.isArray(m.pts) && m.pts.length > 0)
+    .map((m) => ({ kind: m.kind, pts: m.pts.map((p) => [Number(p[0]), Number(p[1])]), text: String(m.text || '') }));
+}
+
+const storeKey = (id) => `falcon-review:marks:${id}`;
+
+function loadLocalMarks(id) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storeKey(id)) || 'null');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+// Every item is written (empty lists too) so a cleared item does not fall back to verdicts.json marks.
+function saveLocalMarks() {
+  const map = {};
+  for (const it of state.items) map[it.name] = it.marks;
+  try {
+    localStorage.setItem(storeKey(state.id), JSON.stringify(map));
+  } catch {
+    // Storage full or disabled: the marks stay in memory for this page.
+  }
+}
+
+function refreshMarks() {
+  paintList();
+  paintDrawBar();
+  paintOverlays();
+  paintSendMeta();
+}
+
+// Marks to paint for an item, plus the in-progress drag (no badge).
+function viewsFor(it) {
+  const views = it.marks.map(markView);
+  const d = state.drag;
+  if (d && d.pts.length) {
+    views.push({ kind: d.tool, points: d.tool === 'pin' ? [d.pts[0]] : d.pts, n: 0, color: MARK_COLOR });
+  }
+  return views;
+}
+
+// Images that carry marks: side shows both panes, wipe only the after image, flick the shown one, diff the diff image.
+function markImages() {
+  const stage = state.refs && state.refs.stage;
+  if (!stage) return [];
+  return [...stage.querySelectorAll('img')].filter((img) => !(state.mode === 'wipe' && img.alt === 'before'));
+}
+
+// Overlay canvas per image, sized to the image's contained rectangle, painted at the same u,v on each.
+function paintOverlays() {
+  const stage = state.refs && state.refs.stage;
+  if (!stage || !state.id) return;
+  stage.querySelectorAll('canvas.mark-layer').forEach((c) => c.remove());
+  const it = state.items[state.cur];
+  if (!it || state.zoom) return;
+  const views = viewsFor(it);
+  if (!views.length) return;
+  const dpr = window.devicePixelRatio || 1;
+  for (const img of markImages()) {
+    const r = containedRect(img);
+    if (!r) continue;
+    const parent = img.parentElement;
+    const pr = parent.getBoundingClientRect();
+    const canvas = el('canvas', { class: 'mark-layer', 'aria-hidden': 'true' });
+    canvas.style.left = `${r.left - pr.left}px`;
+    canvas.style.top = `${r.top - pr.top}px`;
+    canvas.style.width = `${r.width}px`;
+    canvas.style.height = `${r.height}px`;
+    canvas.width = Math.max(1, Math.round(r.width * dpr));
+    canvas.height = Math.max(1, Math.round(r.height * dpr));
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintMarks(ctx, views, r.width, r.height, 1);
+    parent.append(canvas);
+  }
+}
+
+function hitImage(cx, cy) {
+  for (const img of markImages()) {
+    const r = containedRect(img);
+    if (!r) continue;
+    if (cx >= r.left && cx <= r.left + r.width && cy >= r.top && cy <= r.top + r.height) return { img, r };
+  }
+  return null;
+}
+
+// Pointer position as normalised image coordinates, clamped to the image.
+function normAt(r, cx, cy) {
+  const clamp = (x) => Math.min(1, Math.max(0, x));
+  const round = (x) => Math.round(x * 10000) / 10000;
+  return [round(clamp((cx - r.left) / r.width)), round(clamp((cy - r.top) / r.height))];
+}
+
+function onDrawDown(e) {
+  if (!state.draw || state.zoom || !state.id || e.button !== 0) return;
+  const hit = hitImage(e.clientX, e.clientY);
+  if (!hit) return;
+  state.drag = { tool: state.tool, r: hit.r, pts: [normAt(hit.r, e.clientX, e.clientY)] };
+  state.refs.viewer.setPointerCapture(e.pointerId);
+  e.preventDefault();
+  paintOverlays();
+}
+
+function onDrawMove(e) {
+  const d = state.drag;
+  if (!d) return;
+  const [u, v] = normAt(d.r, e.clientX, e.clientY);
+  if (d.tool === 'pen') {
+    const last = d.pts[d.pts.length - 1];
+    const moved = Math.hypot((u - last[0]) * d.r.width, (v - last[1]) * d.r.height);
+    if (d.pts.length < PEN_MAX && moved >= 2) d.pts.push([u, v]);
+  } else if (d.tool === 'arrow' || d.tool === 'box') {
+    d.pts = [d.pts[0], [u, v]]; // the press point is the tail (arrow) or one corner (box)
+  }
+  paintOverlays();
+}
+
+// A drag that is too short (a few screen px) is dropped: an arrow or box needs a visible extent.
+function onDrawUp(e) {
+  const d = state.drag;
+  if (!d) return;
+  state.drag = null;
+  try {
+    state.refs.viewer.releasePointerCapture(e.pointerId);
+  } catch {
+    // Capture already gone.
+  }
+  let pts = null;
+  if (d.tool === 'pin') pts = [d.pts[0]];
+  else if (d.tool === 'pen') pts = d.pts.length >= 2 ? d.pts : null;
+  else if (d.pts.length >= 2) {
+    const [a, b] = d.pts;
+    if (Math.hypot((b[0] - a[0]) * d.r.width, (b[1] - a[1]) * d.r.height) >= 4) pts = [a, b];
+  }
+  const it = state.items[state.cur];
+  if (!pts || !it) {
+    paintOverlays();
+    return;
+  }
+  if (it.marks.length >= MARKS_MAX) {
+    setStatus(`At most ${MARKS_MAX} marks per item`, 'err');
+    paintOverlays();
+    return;
+  }
+  const mark = { kind: d.tool, pts: pts.map((p) => [p[0], p[1]]), text: '' };
+  it.marks.push(mark);
+  state.pending = mark; // the label box now edits this mark
+  saveLocalMarks();
+  refreshMarks();
+  state.refs.labelIn.focus();
+}
+
+// Enter keeps the typed label; Esc leaves the mark's label empty. Either way the box is released.
+function finishLabel(clear) {
+  const m = state.pending;
+  if (m) m.text = clear ? '' : state.refs.labelIn.value.trim().slice(0, MARK_TEXT_MAX);
+  state.pending = null;
+  state.refs.labelIn.blur();
+  saveLocalMarks();
+  refreshMarks();
+}
+
+function undoMark() {
+  const it = state.items[state.cur];
+  if (!it || !it.marks.length) return;
+  it.marks.pop();
+  if (state.pending && !it.marks.includes(state.pending)) state.pending = null;
+  saveLocalMarks();
+  refreshMarks();
+}
+
+function clearMarks() {
+  const it = state.items[state.cur];
+  if (!it || !it.marks.length) return;
+  it.marks = [];
+  state.pending = null;
+  saveLocalMarks();
+  refreshMarks();
+}
+
+function toggleDraw() {
+  state.draw = !state.draw;
+  if (!state.draw) state.drag = null;
+  refreshMarks();
+}
+
+function setTool(id) {
+  state.tool = id;
+  state.draw = true;
+  state.drag = null;
+  refreshMarks();
+}
+
+function paintDrawBar() {
+  const r = state.refs;
+  if (!r || !r.drawBar) return;
+  const it = state.items[state.cur];
+  const n = it ? it.marks.length : 0;
+  r.drawBtn.setAttribute('aria-pressed', String(state.draw));
+  r.toolBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === state.tool)));
+  r.viewer.classList.toggle('drawing', state.draw);
+  r.labelIn.disabled = !state.pending;
+  r.labelIn.value = state.pending ? state.pending.text : '';
+  r.markCount.textContent = `${n} mark${n === 1 ? '' : 's'} on this item`;
+  r.undoBtn.disabled = !n;
+  r.clearBtn.disabled = !n;
+}
+
+// The after image with this item's marks, at its natural size. Marks scale up only on large images
+// (k = short side / 600), so badges stay readable.
+function renderMarkedPng(it) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const W = img.naturalWidth;
+      const H = img.naturalHeight;
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, W, H);
+      paintMarks(ctx, it.marks.map(markView), W, H, Math.max(1, Math.min(W, H) / 600));
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error(`could not load ${it.after}`));
+    img.src = fileUrl(state.id, it.after);
+  });
+}
+
 // ---------- keys ----------
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) return;
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!state.id || !state.refs) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+    e.preventDefault();
+    undoMark();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   if (k === 'Escape') {
     if (!helpEl.hidden) helpEl.hidden = true;
@@ -628,6 +958,9 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'z' || k === 'Z') toggleZoom();
   else if (k === 'g' || k === 'G') toggleGolden();
   else if (k === 'Enter') send();
+  else if (k === 'Backspace') undoMark();
+  else if (k === 'd' || k === 'D') toggleDraw();
+  else if (/^[1-4]$/.test(k)) setTool(TOOLS[Number(k) - 1].id);
   else return;
   e.preventDefault();
 });
@@ -647,6 +980,8 @@ function route() {
 }
 
 // Test/screenshot hooks (dev page only): open the zoom or flick without synthesising input.
-window.__review = { state, openZoomAt, closeZoom, flick, setMode, gotoItem };
+window.__review = { state, openZoomAt, closeZoom, flick, setMode, gotoItem, toggleDraw, setTool, undoMark, clearMarks };
+
+window.addEventListener('resize', () => paintOverlays());
 
 route();

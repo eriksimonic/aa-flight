@@ -12,6 +12,7 @@ import { buildReview, parseImgDiff, REPO_ROOT, readHints, batchIdFor, parseArgs 
 import {
   createReviewMiddleware, isSafeSegment, validateVerdicts, REVIEW_PREFIX, REVIEW_EVENT,
   notifyReview, bannerTags, notifyClientUrl, NOTIFY_CLIENT, mainCheckoutRoot, reviewDirOf, reviewDevPlugin,
+  validateMarks, decodeMarkedPng, MARKS_MAX, MARK_TEXT_MAX, PNG_MAX,
 } from '../mcp/review/plugin.mjs';
 import { renderNoteMarkdown } from '../mcp/annotations.mjs';
 
@@ -182,6 +183,52 @@ async function main() {
   check('validateVerdicts refuses empty send', throwsStatus(() => validateVerdicts(m, { note: '', items: [] }), 400));
   check('validateVerdicts accepts golden name', validateVerdicts(m, { items: [{ name: 'g_drift', verdict: 'reject' }] }).items.length === 1);
 
+  // ---- marks: validation pass and refuse ----
+  const PNG_BYTES = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('fake-body')]);
+  const pngUrl = `data:image/png;base64,${PNG_BYTES.toString('base64')}`;
+  const cleanMarks = validateMarks([
+    { kind: 'pin', pts: [[0.25, 0.5]], text: 'here' },
+    { kind: 'arrow', pts: [[0, 0], [1, 1]] },
+    { kind: 'box', pts: [[0.1, 0.1], [0.9, 0.8]], text: 'box' },
+    { kind: 'pen', pts: [[0, 0], [0.5, 0.5], [1, 1]], text: 'pen' },
+  ], 'a.png');
+  check('marks: four kinds pass', cleanMarks.length === 4 && cleanMarks[0].kind === 'pin' && cleanMarks[0].text === 'here'
+    && cleanMarks[1].text === '' && cleanMarks[3].pts.length === 3, JSON.stringify(cleanMarks));
+  check('marks: missing list is empty', validateMarks(undefined, 'a.png').length === 0 && validateMarks(null, 'a.png').length === 0);
+  check('marks: non-array refused', throwsStatus(() => validateMarks({}, 'a.png'), 400));
+  check('marks: unknown kind refused', throwsStatus(() => validateMarks([{ kind: 'circle', pts: [[0, 0]] }], 'a.png'), 400));
+  check('marks: pin with two points refused', throwsStatus(() => validateMarks([{ kind: 'pin', pts: [[0, 0], [1, 1]] }], 'a.png'), 400));
+  check('marks: arrow with one point refused', throwsStatus(() => validateMarks([{ kind: 'arrow', pts: [[0, 0]] }], 'a.png'), 400));
+  check('marks: box with three points refused', throwsStatus(() => validateMarks([{ kind: 'box', pts: [[0, 0], [1, 1], [0.5, 0.5]] }], 'a.png'), 400));
+  check('marks: pen with no points refused', throwsStatus(() => validateMarks([{ kind: 'pen', pts: [] }], 'a.png'), 400));
+  check('marks: pen with 500 points accepted', validateMarks([{ kind: 'pen', pts: Array.from({ length: 500 }, () => [0.5, 0.5]) }], 'a.png')[0].pts.length === 500);
+  check('marks: pen with 501 points refused', throwsStatus(() => validateMarks([{ kind: 'pen', pts: Array.from({ length: 501 }, () => [0.5, 0.5]) }], 'a.png'), 400));
+  check('marks: point out of 0..1 refused', throwsStatus(() => validateMarks([{ kind: 'pin', pts: [[1.2, 0.5]] }], 'a.png'), 400));
+  check('marks: negative point refused', throwsStatus(() => validateMarks([{ kind: 'pin', pts: [[0.5, -0.01]] }], 'a.png'), 400));
+  check('marks: NaN point refused', throwsStatus(() => validateMarks([{ kind: 'pin', pts: [[NaN, 0.5]] }], 'a.png'), 400));
+  check('marks: point not [u,v] refused', throwsStatus(() => validateMarks([{ kind: 'pin', pts: [[0.5]] }], 'a.png'), 400));
+  check('marks: text at limit accepted', validateMarks([{ kind: 'pin', pts: [[0.5, 0.5]], text: 'x'.repeat(MARK_TEXT_MAX) }], 'a.png').length === 1);
+  check('marks: text over limit refused', throwsStatus(() => validateMarks([{ kind: 'pin', pts: [[0.5, 0.5]], text: 'x'.repeat(MARK_TEXT_MAX + 1) }], 'a.png'), 400));
+  check('marks: 50 marks accepted', validateMarks(Array.from({ length: MARKS_MAX }, () => ({ kind: 'pin', pts: [[0.5, 0.5]] })), 'a.png').length === MARKS_MAX);
+  check('marks: 51 marks refused', throwsStatus(() => validateMarks(Array.from({ length: MARKS_MAX + 1 }, () => ({ kind: 'pin', pts: [[0.5, 0.5]] })), 'a.png'), 400));
+
+  // ---- marked PNG decode ----
+  check('png: data URL decodes to bytes', decodeMarkedPng('a.png', pngUrl).equals(PNG_BYTES));
+  check('png: bare base64 decodes', decodeMarkedPng('a.png', PNG_BYTES.toString('base64')).equals(PNG_BYTES));
+  check('png: missing refused', throwsStatus(() => decodeMarkedPng('a.png', undefined), 400));
+  check('png: non-PNG bytes refused', throwsStatus(() => decodeMarkedPng('a.png', `data:image/png;base64,${Buffer.from('GIF89a....').toString('base64')}`), 400));
+  check('png: oversized base64 refused with 413', throwsStatus(() => decodeMarkedPng('a.png', 'A'.repeat(Math.ceil(PNG_MAX / 3) * 4 + 4)), 413));
+  check('validateVerdicts: marks without markedPng refused', throwsStatus(() => validateVerdicts(m, {
+    items: [{ name: 'a.png', verdict: 'keep', marks: [{ kind: 'pin', pts: [[0.5, 0.5]] }] }],
+  }), 400));
+  const vClean = validateVerdicts(m, {
+    items: [{ name: 'a.png', verdict: 'keep', marks: [{ kind: 'pin', pts: [[0.5, 0.5]], text: 'hi' }], markedPng: pngUrl }],
+  });
+  check('validateVerdicts: marked item carries marks and png Buffer',
+    vClean.items[0].marks.length === 1 && Buffer.isBuffer(vClean.items[0].png) && vClean.items[0].png.equals(PNG_BYTES));
+  const vPlain = validateVerdicts(m, { items: [{ name: 'a.png', verdict: 'keep' }] });
+  check('validateVerdicts: unmarked item has no png', vPlain.items[0].png === null && vPlain.items[0].marks.length === 0);
+
   // ---- HTTP middleware ----
   fs.mkdirSync(ANN_ROOT, { recursive: true });
   const sentWs = [];
@@ -284,6 +331,57 @@ async function main() {
 
     const md = renderNoteMarkdown(note);
     check('renderNoteMarkdown review branch', md.includes('# Review fixture_batch') && md.includes('[reject] b.png') && md.includes('too bright'));
+
+    // ---- marks over HTTP: send path writes marked PNG, inbox copy and note.md lines ----
+    const markedRes = await post('fixture_batch', {
+      note: 'marks round',
+      items: [
+        {
+          name: 'a.png',
+          verdict: 'comment',
+          comment: 'see the pin',
+          marks: [
+            { kind: 'pin', pts: [[0.25, 0.5]], text: 'here' },
+            { kind: 'arrow', pts: [[0.1, 0.1], [0.2, 0.2]], text: '' },
+          ],
+          markedPng: pngUrl,
+        },
+        { name: 'b.png', verdict: 'keep' },
+      ],
+    });
+    const markedJson = await markedRes.json();
+    check('marks send: 200 with one marked PNG', markedRes.status === 200 && markedJson.marked === 1, `status=${markedRes.status}`);
+    const batchMarked = path.join(BATCH, 'marked', 'a.png');
+    check('marks send: marked/<name>.png written in batch', fs.existsSync(batchMarked) && fs.readFileSync(batchMarked).equals(PNG_BYTES));
+    const savedMarks = JSON.parse(fs.readFileSync(vfile, 'utf8'));
+    const savedA = savedMarks.items.find((it) => it.name === 'a.png');
+    check('marks send: verdicts.json keeps marks and marked path',
+      savedA && savedA.marks.length === 2 && savedA.marked === 'marked/a.png' && savedMarks.items.length === 2, JSON.stringify(savedA));
+    const mDir = path.join(ANN_ROOT, '.temp', 'annotations', markedJson.id);
+    check('marks send: inbox copy marked_a.png written', fs.existsSync(path.join(mDir, 'marked_a.png'))
+      && fs.readFileSync(path.join(mDir, 'marked_a.png')).equals(PNG_BYTES));
+    const mNote = JSON.parse(fs.readFileSync(path.join(mDir, 'note.json'), 'utf8'));
+    const mItemA = mNote.review.items.find((it) => it.name === 'a.png');
+    check('marks send: note.json item points at inbox copy', mItemA && mItemA.marked === 'marked_a.png'
+      && mItemA.markedSource === path.join(BATCH, 'marked', 'a.png') && mItemA.marks.length === 2);
+    const mNoteMd = fs.readFileSync(path.join(mDir, 'note.md'), 'utf8');
+    check('marks send: note.md names marked PNG', mNoteMd.includes('marked PNG: marked_a.png'));
+    check('marks send: note.md lists each mark', mNoteMd.includes('1. [pin]') && mNoteMd.includes('2. [arrow]') && mNoteMd.includes('here'),
+      mNoteMd.split('\n').filter((l) => l.includes('[pin]') || l.includes('[arrow]')).join(' | '));
+    check('marks send: note.md keeps unmarked item line', mNoteMd.includes('[keep] b.png'));
+
+    const sentBefore = fs.readFileSync(vfile, 'utf8');
+    const tooMany = Array.from({ length: MARKS_MAX + 1 }, () => ({ kind: 'pin', pts: [[0.5, 0.5]] }));
+    check('marks send: 51 marks refused 400', (await post('fixture_batch', {
+      items: [{ name: 'a.png', verdict: 'comment', marks: tooMany, markedPng: pngUrl }],
+    })).status === 400);
+    check('marks send: non-PNG refused 400', (await post('fixture_batch', {
+      items: [{ name: 'a.png', verdict: 'comment', marks: [{ kind: 'pin', pts: [[0.5, 0.5]] }], markedPng: `data:image/png;base64,${Buffer.from('hello world!').toString('base64')}` }],
+    })).status === 400);
+    check('marks send: oversized PNG refused 413', (await post('fixture_batch', {
+      items: [{ name: 'a.png', verdict: 'comment', marks: [{ kind: 'pin', pts: [[0.5, 0.5]] }], markedPng: `data:image/png;base64,${'A'.repeat(Math.ceil(PNG_MAX / 3) * 4 + 4)}` }],
+    })).status === 413);
+    check('marks send: refusals leave verdicts.json untouched', fs.readFileSync(vfile, 'utf8') === sentBefore);
   } finally {
     await new Promise((r) => server.close(r));
   }

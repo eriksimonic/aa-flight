@@ -20,7 +20,15 @@ export const VERDICTS_FILE = 'verdicts.json';
 const COMMENT_MAX = 2000;
 const NOTE_MAX = 4000;
 const ITEMS_MAX = 1000;
-const BODY_MAX = 512 * 1024;
+// Send body: JSON plus base64 marked PNGs (one 12 MB PNG is ~16 MB as base64).
+const BODY_MAX = 24 * 1024 * 1024;
+export const MARK_KINDS = ['pin', 'arrow', 'box', 'pen'];
+// [min, max] point count per mark kind.
+export const MARK_POINTS = { pin: [1, 1], arrow: [2, 2], box: [2, 2], pen: [1, 500] };
+export const MARKS_MAX = 50;
+export const MARK_TEXT_MAX = 500;
+export const PNG_MAX = 12 * 1024 * 1024;
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_DIR = HERE;
 const PAGE_ASSETS = new Set(['index.html', 'review.js', 'review.css']);
@@ -147,7 +155,55 @@ function writeAtomic(file, text) {
   fs.renameSync(tmp, file);
 }
 
+const inUnit = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 1;
+
+// Cleans one item's marks: [{kind, pts:[[u,v],...], text}]. Refuses anything outside the limits.
+export function validateMarks(raw, name) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw httpError(400, `marks for ${name} must be an array`);
+  if (raw.length > MARKS_MAX) throw httpError(400, `more than ${MARKS_MAX} marks on ${name}`);
+  return raw.map((m, i) => {
+    const where = `mark ${i + 1} on ${name}`;
+    if (!m || typeof m !== 'object') throw httpError(400, `${where} must be an object`);
+    if (!MARK_KINDS.includes(m.kind)) throw httpError(400, `${where}: kind must be one of ${MARK_KINDS.join(', ')}`);
+    if (!Array.isArray(m.pts)) throw httpError(400, `${where}: pts must be an array`);
+    const [lo, hi] = MARK_POINTS[m.kind];
+    if (m.pts.length < lo || m.pts.length > hi) {
+      const want = lo === hi ? `${lo}` : `${lo}-${hi}`;
+      throw httpError(400, `${where}: ${m.kind} needs ${want} point(s), got ${m.pts.length}`);
+    }
+    const pts = m.pts.map((p, j) => {
+      if (!Array.isArray(p) || p.length !== 2) throw httpError(400, `${where}: point ${j + 1} must be [u, v]`);
+      if (!inUnit(p[0]) || !inUnit(p[1])) throw httpError(400, `${where}: point ${j + 1} outside 0..1`);
+      return [p[0], p[1]];
+    });
+    const text = m.text === undefined || m.text === null ? '' : String(m.text);
+    if (text.length > MARK_TEXT_MAX) throw httpError(400, `${where}: text longer than ${MARK_TEXT_MAX} characters`);
+    return { kind: m.kind, pts, text };
+  });
+}
+
+// Decodes a marked PNG (data URL or bare base64). Refuses non-PNG bytes and anything over PNG_MAX.
+export function decodeMarkedPng(name, value) {
+  if (typeof value !== 'string' || value.length === 0) throw httpError(400, `marked PNG for ${name} is missing`);
+  const comma = value.indexOf(',');
+  const b64 = value.startsWith('data:') && comma >= 0 ? value.slice(comma + 1) : value;
+  if (b64.length > Math.ceil(PNG_MAX / 3) * 4) throw httpError(413, `marked PNG for ${name} larger than 12 MB`);
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length > PNG_MAX) throw httpError(413, `marked PNG for ${name} larger than 12 MB`);
+  if (buf.length < PNG_SIG.length || !buf.subarray(0, PNG_SIG.length).equals(PNG_SIG)) {
+    throw httpError(400, `marked PNG for ${name} is not a PNG`);
+  }
+  return buf;
+}
+
+// Batch file stem for an item: "b.png" -> "b" (files become marked/b.png, marked_b.png).
+function stemOf(name) {
+  return name.replace(/\.png$/i, '');
+}
+
 // Validates a verdict body against the batch manifest. Returns the cleaned payload.
+// Each item carries marks (cleaned) and png (decoded marked PNG Buffer, or null without marks).
 export function validateVerdicts(manifest, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'body must be an object');
   const note = body.note === undefined || body.note === null ? '' : String(body.note);
@@ -171,7 +227,13 @@ export function validateVerdicts(manifest, body) {
     }
     const comment = it.comment === undefined || it.comment === null ? '' : String(it.comment);
     if (comment.length > COMMENT_MAX) throw httpError(400, `comment longer than ${COMMENT_MAX} characters`);
-    clean.push({ name: it.name, verdict: it.verdict, comment });
+    const marks = validateMarks(it.marks, it.name);
+    let png = null;
+    if (marks.length > 0) {
+      if (!isSafeSegment(stemOf(it.name))) throw httpError(400, `item name cannot name a file: ${it.name}`);
+      png = decodeMarkedPng(it.name, it.markedPng);
+    }
+    clean.push({ name: it.name, verdict: it.verdict, comment, marks, png });
   }
   if (clean.length === 0 && note.trim() === '') throw httpError(400, 'nothing to send: rate an item or write a note');
   return { note, items: clean };
@@ -184,24 +246,51 @@ export function applyReview(root, outDir, id, body) {
   const { manifest } = read;
   const { note, items } = validateVerdicts(manifest, body);
   const createdAt = new Date().toISOString();
-  const record = { version: 1, batch: id, updated: createdAt, note, items };
-  writeAtomic(path.join(outDir, id, VERDICTS_FILE), `${JSON.stringify(record, null, 2)}\n`);
+  const batchDir = path.join(outDir, id);
+  // Marked items: <batch>/marked/<stem>.png, plus a copy filed with the inbox annotation.
+  const extraFiles = [];
+  const recItems = items.map((it) => {
+    const rec = { name: it.name, verdict: it.verdict, comment: it.comment, marks: it.marks };
+    if (it.marks.length > 0) {
+      const stem = stemOf(it.name);
+      rec.marked = `marked/${stem}.png`;
+      writeAtomic(path.join(batchDir, rec.marked), it.png);
+      extraFiles.push({ name: `marked_${stem}.png`, buf: it.png });
+    }
+    return rec;
+  });
+  const record = { version: 1, batch: id, updated: createdAt, note, items: recItems };
+  writeAtomic(path.join(batchDir, VERDICTS_FILE), `${JSON.stringify(record, null, 2)}\n`);
+  // The inbox note names the inbox copy and the batch copy of each marked PNG.
+  const noteItems = recItems.map((rec) =>
+    rec.marked
+      ? { ...rec, marked: `marked_${stemOf(rec.name)}.png`, markedSource: path.join(batchDir, rec.marked) }
+      : rec,
+  );
   const saved = saveAnnotation(root, {
     version: 1,
     kind: 'review',
     note: note.trim() || `Review of ${id}: ${items.length} rated`,
     marks: [],
     createdAt,
+    extraFiles,
     review: {
       batch: id,
       title: manifest.title || id,
       issues: Array.isArray(manifest.issues) ? manifest.issues : [],
       worker: manifest.worker || null,
       summary: typeof manifest.summary === 'string' ? manifest.summary : '',
-      items,
+      items: noteItems,
     },
   });
-  return { id: saved.id, dir: saved.dir, batch: id, items: items.length, notes: note.length > 0 };
+  return {
+    id: saved.id,
+    dir: saved.dir,
+    batch: id,
+    items: items.length,
+    marked: extraFiles.length,
+    notes: note.length > 0,
+  };
 }
 
 // Broadcasts 'falcon:review-ready' for an existing batch to every connected page.
