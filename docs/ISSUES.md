@@ -493,7 +493,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A26 | Distant vs close colour/geometry (Batuje, Žapuže) | OPEN (partial: 0483bb1) |
 | I-A27 | Floating bridge over H4 | LANDED-UNVERIFIED (e42ce92) |
 | I-A28 | Bright 3D buildings at night | OPEN (noon criterion failed; a8a0118) |
-| I-A29 | Small light sources too bright and wide | OPEN (l1) |
+| I-A29 | Small light sources too bright and wide | LANDED-UNVERIFIED via I-A44 49248ea (Šebrelje marks not re-shot) |
 | I-A30 | Annotator distance and persist | LANDED-UNVERIFIED (2eac1a4) |
 | I-A31 | Mission target tanks visible at 10 km | LANDED-UNVERIFIED (6425e39) |
 | I-A32 | City lights at dawn too bright | LANDED-UNVERIFIED (615f119) |
