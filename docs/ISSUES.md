@@ -474,7 +474,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Source: annotation 20261130-220650-yz9 (2026-11-30 22:06) | "this looks bad, am refereing to small vialges like pače here."
 - Where: night, free cam -721,7635,11734 hdg 356 pitch -30 fov 60 (same direction as the I-A48 reference, from higher up).
 - Expected: small villages (Plače-like) should read as sparse discrete points: corners plus a few along the main road (I-A45 tier rule). Today the whole village footprint is filled with a smeared orange glow. Ajdovščina (the town) may stay denser and brighter. The I-A48 view at 4.5 km must not regress.
-- Status: IN PROGRESS. The far-texture lights are owned by worker nd1 (addendum added); view `ann_yz9` added.
+- Status: IN PROGRESS. nd1 fe9cf1f + nh1b ea401ba landed. Live session 2026-11-30 22:56, session overrides only (not saved): `night.far.spillFloor` 0.95→0.35, `night.bake.glowGamma` 1→1.6, `night.bake.urbanGain` 1→0.6. In the user's view, mid-range villages turned from tan streaks into discrete dots (`.temp/agent/shots/20261130-225635-842.png` before, `-225642-509.png` after). A smear band remains beyond about 15 km (no 3D points there, see I-A51). Waiting for the user's verdict and tune_save.
 - Evidence: annotated.png shows village areas as solid orange blobs or strings across the valley, unlike the point-like look at 4.5 km.
 - Gaps: whole fix.
 
@@ -489,7 +489,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Source: annotation 20261130-220945-tun (2026-11-30 22:09) | "the 3d lights can be extended to the horizon with density fall of that would add nother level of realism"
 - Where: dusk, free cam -15913,1594,-2065 hdg 307 pitch -7 fov 60, looking over Šempeter (mark 1, 3.38 km) to Gorizia (mark 2, 8.11 km).
 - Expected: the 3D HouseLights point lights (crisp near the camera, good) continue beyond today's 4.5 km range to the horizon, thinning with distance, so the far field is not only the flat texture.
-- Status: IN PROGRESS. Worker nh1b (Opus), together with the I-A45 tier rule.
+- Status: LANDED-UNVERIFIED ea401ba (nh1b): far 3D point layer 3.5-20 km, hash-thinned with keep = (3.5 km/d)^2.2, FAR_CAP 16000. Knobs 1956172: `night.far3d.{falloff,fadeStart,fadeEnd,gain}`, `night.bulb.handover*` (fade-out end is capped at 20 km by the CPU field FAR_RANGE). Gap: "to the horizon" means beyond 20 km. That needs FAR_RANGE as a knob plus a perf check (worker hz1, queued).
 - Evidence: annotated.png shows crisp points out to about 4 km, then the flat texture glow toward Gorizia.
 - Gaps: whole fix; overlap with the far texture (nd1) must not double the light.
 
@@ -505,22 +505,21 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Source: chat 2026-11-30 | "insted of trying to do it all on your own i think we need to build a system where we can valdate easily what you prioduce and I can give feedback or even controls that I can twak" -> on the proposal: "aha this is what we need! this is the next thing we need to build! then we can proceed with other implemetaions."
 - Where: in-game dev overlay plus bridge; values committed in `src/config/tunables.json`.
 - Expected: every look parameter is a live slider; Save writes the defaults; A/B saved vs current; Snapshot saves camera + values as a reference view; bridge tools tune_get/set.
-- Status: IN PROGRESS. Worker tune1 (framework + exposure demo knob). Night-light knobs get wired after nh1b/nd1 land.
-- Gaps: whole feature.
+- Status: LANDED ad9d53e (tune1). Panel, registry, save/snapshot and bridge tune_* are used live in the user's tab (tune_list/tune_set verified 2026-11-30 22:56). Gap: the A/B and Snapshot buttons have not been exercised by the user yet.
 
 ### I-C34 Live tuning sessions: click → knob appears → tune together
 - Source: chat 2026-11-30 | "would be even more efective if we do it live ir now I am looking at the night landscape and I can clikc and tel youwhat to change + you could dynamicy crate the controls that can be tuned? for each of those settigs that we tune, when a contrl is built then it can be reused as now we are still in guess game."
 - Where: tune panel (I-C32) + F8 annotator + bridge.
 - Expected: the user clicks a spot and says what is wrong; the agent maps it to the responsible layer and moves its knobs live (`tune_set`) while the user watches; a missing knob is added on the spot and appears in the panel through HMR; every knob stays in the registry for reuse; the user's accepted values are saved with `tune_save`.
 - Plan: (1) land tune1; (2) tune2: runtime `tune_define` bridge tool (bind a knob to an existing uniform without a code edit), a "pick" mode in the panel (click → shows the knobs for the layers at that point), knobs tagged by layer; (3) after nh1b/nd1 land, a knob pass that turns every night-light look constant into a tunable; (4) first live night-light session.
-- Status: OPEN (queued behind tune1, nh1b, nd1).
-- Gaps: whole feature.
+- Status: IN PROGRESS. Knob pass done: terrain night lights, 21 knobs (bf0c684, `src/world/terrain/night_tunables.js`), and 3D bulbs/far points, 15 knobs (1956172, `night.bulb.*`, `night.far3d.*` in house_lights.js); defaults = old constants. First live session running (see I-A49). tune2 (runtime tune_define, pick mode) still queued.
+- Gaps: tune2; nh1b tier thresholds (night_light_field.js) not yet knobs.
 
 ### I-C33 Review page for worker results
 - Source: same chat as I-C32.
 - Where: dev page `/__review/`.
 - Expected: per batch, before/after per view with wipe/flick/diff/4x zoom; keep/reject/comment sent back through the annotation inbox; golden views (user-praised 5af, j1a) flagged on drift.
-- Status: IN PROGRESS. rev1 (Haiku) built the base but skipped addendum 1 and took no screenshots; Opus rev1b continues. Follow-up from the user: "review page can open autoamticly when needed and add a title what we are reviewing" (rev1 addendum 1: required title, summary, per-view hints, auto-notify banner in the game tab + `--open-browser`).
+- Status: LANDED-UNVERIFIED 92b2908 (rev1b): titled batches, `--open` banner, golden drift, flip/zoom; demo batch `/__review/demo`. Not yet seen by the user. History: rev1 (Haiku) built the base but skipped addendum 1 and took no screenshots; Opus rev1b continues. Follow-up from the user: "review page can open autoamticly when needed and add a title what we are reviewing" (rev1 addendum 1: required title, summary, per-view hints, auto-notify banner in the game tab + `--open-browser`).
 - Gaps: whole feature.
 
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
