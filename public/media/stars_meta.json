@@ -1,0 +1,15 @@
+{
+  "count": 8404,
+  "epoch": "J2000",
+  "fields": [
+    "raDeg",
+    "decDeg",
+    "vmag",
+    "bv"
+  ],
+  "encoding": "float32 little-endian, 4 floats per star, stride 16 bytes",
+  "vmagLimit": 6.5,
+  "bvDefault": 0.6,
+  "source": "Yale Bright Star Catalogue, 5th revised ed. (BSC5), Hoffleit & Warren 1991 (VizieR V/50)",
+  "licence": "Public domain (US government / Yale catalogue data)"
+}
