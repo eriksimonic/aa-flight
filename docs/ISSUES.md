@@ -614,7 +614,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
-| I-A53 | Nanos flank does not look like rock formation; test generative textures | IN PROGRESS (tg1b, nr1) |
+| I-A53 | Nanos flank does not look like rock formation; test generative textures | IN PROGRESS (tg1b2, gi1) |
 | I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
@@ -946,7 +946,11 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: the bare patches read as a karst limestone rock formation (outcrops, ledges, scree) rather than blurry beige blobs with blocky, staircase edges.
 - Evidence: in annotated.png the rock patches are pale beige squares with aliased edges (a low-res mask, apparently) and a smeared ortho texture with no rock structure.
 - Plan (user direction): test generative imagery. tg1b adds img2img from the real ortho crop plus a free-prompt mode to the SDXL texgen tool and produces Nanos karst-rock candidates as a review batch. nr1 diagnoses where the blocky rock mask and texture come from and where a generated rock tile would plug in (knobs as tunables).
-- Status: IN PROGRESS (tg1b, nr1).
+- Review 20261130-233744-o9w on the tg1b batch (2 txt2img candidates: cobble slabs, cracked mud): "it need to look like a stiked mountain gravel small detil this is rocks from close". Both candidates are close-up rock at the wrong scale. Wanted: streaked mountain gravel/scree with fine detail, as seen from a distance.
+- Review 20261130-233813-sqd: on nanos_rock_s11, "thi sis more a drayed out cleay" (it reads as dried-out clay).
+- Diagnosis (nr1, `.temp/tasks/nr1.report.md`): pass 3j karst_city.glsl.js paints a flat limeTone beige. The squares come from the binary rockBare land-use channel (19.5 x 14.7 m texels, about 20 px at 1 km). The rk1 stony pass is altitude-gated off at 743 m.
+- Landed: 55da686 texgen img2img/free-prompt modes and the ortho crop helper (tg1b). The native ortho is 8.33 m/px, too coarse for img2img to add real structure.
+- Status: IN PROGRESS (tg1b2 aerial-scale scree candidates on Opus; gi1 in-game generated-tile layer + soft rock mask, knobs as tunables).
 - Gaps: integration of the chosen tile into the terrain shader (after the user picks candidates).
 
 ### I-C37 Texture generator as a persistent service shared by all workers
