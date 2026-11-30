@@ -153,16 +153,58 @@ export const DETAIL_WATER = /* glsl */`
     // R:G:B ~ 0.25:1:1.4), the turbid Isonzo / Grado shelf an olive green-grey
     // (~0.3:1:1.05), never a bright tropical turquoise. Turbid water (high
     // sediment) absorbs blue (CDOM) and scatters olive; clear water absorbs red.
-    float swSed = clamp( swSediment, 0.0, 1.0 );
+    //
+    // Sediment is NOT read per texel: the baked B channel is a threshold function
+    // of the 97 m depth grid and is 0.12 on every EMODnet "land" texel, and the
+    // Grado shoal flats the coast SDF re-signs to sea are such texels. Sampled raw
+    // they painted the near-shore band and the Isonzo-mouth shoals as clear-water
+    // teal blotches. Instead the turbidity is a regional field: the Isonzo / Grado
+    // plume (west of ~-12 km, fading over ~18 km; the rocky Trieste / Koper / Piran
+    // coast excluded, as in the bake) times a shelf weight from a ~1-2 km blurred
+    // EMODnet depth, so it falls off over kilometres with no edge.
+    float swBlurD = swDepth;
+    if ( uHasSeaMap > 0.5 && swInSea > 0.5 ) {
+      float swBlurAcc = swSeaTex.r * 2.0;
+      for ( int swBi = 0; swBi < 8; swBi++ ) {
+        float swBa = float( swBi ) * 0.7853982 + 0.3927;
+        float swBr = mix( 900.0, 1800.0, mod( float( swBi ), 2.0 ) );
+        vec2 swBo = vec2( cos( swBa ), sin( swBa ) ) * swBr * uSeaBounds.zw;
+        swBlurAcc += texture2D( uSeaMap, clamp( swSeaUvBox + swBo, 0.0, 1.0 ) ).r;
+      }
+      swBlurD = mix( 24.0, swBlurAcc * ( 35.0 / 10.0 ), swSeaEdge );
+    }
+    float swWest = 1.0 - smoothstep( -30000.0, -12000.0, swP.x );
+    float swRock = max( smoothstep( 27000.0, 40000.0, swP.y ),
+                        smoothstep( -21000.0, -5000.0, swP.x ) * smoothstep( 14000.0, 27000.0, swP.y ) );
+    float swShelfW = 1.0 - smoothstep( 7.0, 19.0, swBlurD );
+    float swPlume = swWest * ( 1.0 - swRock ) * swShelfW;
+    // Large-scale (3-4 km) plume variation, no small-scale blobs.
+    float swPlumeVar = thNoise( swP * ( 1.0 / 3600.0 ), 433.0 ).x;
+    float swSedReg = mix( 0.06, 0.66 + 0.24 * swPlumeVar, swPlume );
+    float swSed = mix( clamp( swSediment, 0.0, 1.0 ), swSedReg,
+                       uHasSeaMap * swInSea * swSeaEdge );
+    // swOffW: open gulf (>~10-20 m, smoothed depth), where the water reads steel
+    // blue-green; the turbid plume overrides it on the shallow shelf.
+    float swOffW = smoothstep( 10.0, 22.0, max( swBlurD, swDepth * ( 1.0 - swCoW ) ) )
+                 * ( 1.0 - 0.8 * swPlume );
+    // Turbid water: absorption depth saturates (~5 m), the bottom never shows,
+    // so the 97 m depth lumps cannot print through. Clear coasts keep real depth.
+    float swDepthSat = 5.0 * ( 1.0 - exp( -swDepth / 5.0 ) );
+    float swDepthC = mix( swDepth, swDepthSat, swPlume );
     vec3 swAbsorb = mix( vec3( 0.20, 0.085, 0.075 ), vec3( 0.12, 0.10, 0.19 ), swSed );
-    vec3 swTrans = exp( -swDepth * swAbsorb );
+    vec3 swTrans = exp( -swDepthC * swAbsorb );
     vec3 swShallowTint = mix( vec3( 0.135, 0.185, 0.150 ), vec3( 0.175, 0.205, 0.150 ),
-                              1.0 - smoothstep( 0.0, 2.5, swDepth ) );
+                              1.0 - smoothstep( 0.0, 2.5, swDepthC ) );
     swShallowTint = mix( swShallowTint, vec3( 0.150, 0.180, 0.120 ), swSed * 0.6 );
+    // Open gulf: muted steel blue-green instead of the olive shelf tint.
+    swShallowTint = mix( swShallowTint, vec3( 0.100, 0.150, 0.172 ), swOffW );
     vec3 swDeepCol = mix( vec3( 0.024, 0.058, 0.080 ), vec3( 0.040, 0.066, 0.064 ), swSed );
+    swDeepCol = mix( swDeepCol, vec3( 0.018, 0.052, 0.084 ), swOffW );
     vec3 swBody = swDeepCol * ( 1.0 - swTrans.g * 0.55 )
                 + swShallowTint * swTrans * 0.80;
-    swBody *= swDayLum * ( 0.93 + 0.14 * swCrest );
+    // Gentle low-frequency murk variation (+-4%) keeps the band alive without blotches.
+    float swMurk = 0.96 + 0.08 * thNoise( swP * ( 1.0 / 180.0 ), 431.0 ).x;
+    swBody *= swDayLum * ( 0.93 + 0.14 * swCrest ) * swMurk;
 
     // Schlick Fresnel sky reflection (muted like the Gulf of Trieste).
     vec3 swRefl = reflect( -swView, swWaveN );
@@ -376,11 +418,21 @@ export const DETAIL_WATER = /* glsl */`
       swLakeBody *= 0.94 + 0.12 * swCapA.x;
       swLakeBody *= swDayLum;
 
+      // Coastal lagoon / marsh ponds (inside the Gulf coast SDF box, still water):
+      // the same olive-green shelf palette as the sea, not the slate-blue teal the
+      // inland fallback produced under a sky mirror. Inland alpine lakes lie outside
+      // the box (swCoW = 0) and keep their body above.
+      float swLag = swCoW * swLakeW;
+      vec3 swLagBody = mix( vec3( 0.104, 0.128, 0.080 ), vec3( 0.070, 0.098, 0.074 ), swLakeDeep );
+      swLakeBody = mix( swLakeBody, swLagBody * swDayLum * ( 0.96 + 0.08 * swCapA.x ), swLag );
+
       // Crisp, strong Fresnel sky mirror: the whole point of a calm lake is the
       // high-contrast sheet reflection at grazing view angles.
       vec3 swLakeRefl = reflect( -swView, swLakeN );
       float swLCosV = clamp( dot( swLakeN, swView ), 0.0, 1.0 );
-      float swLFres = 0.02 + 0.98 * pow( 1.0 - swLCosV, 5.0 );
+      // Lagoon water is turbid: the sky mirror is muted there, but a little sheen
+      // stays so the ponds still read as water against the forest.
+      float swLFres = ( 0.02 + 0.98 * pow( 1.0 - swLCosV, 5.0 ) ) * mix( 1.0, 0.68, swLag );
       vec3 swLSky = uTerrSkyColor * vec3( 0.93, 1.00, 1.01 );
       float swLLum = dot( swLSky, vec3( 0.2126, 0.7152, 0.0722 ) );
       swLSky = mix( vec3( swLLum ), swLSky,
