@@ -101,10 +101,14 @@ export const ALBEDO_BASE = /* glsl */`
       cityGlow = cnTex.b * cnGate;
     }
   }
-  // Urban weight 0..1: baked OSM urban fabric (landuse A) or the city map.
-  // Both ramps are soft, so the urban edge feathers instead of cutting hard.
-  float urbW = clamp( max( luGate * smoothstep( 0.18, 0.62, luTex.a ),
-                           smoothstep( 0.10, 0.60, cityUrban ) ), 0.0, 1.0 );
+  // Daytime urban weight 0..1 (I-A54). Footprint-only by default: cityUrban is
+  // the G halo (~120 m around each footprint), so a narrow ramp (uCityDay.xy,
+  // default 0.95..1.0) keeps the grade on the building itself, not the halo
+  // that painted grey discs round lone houses. The OSM landuse fabric (A) is
+  // scaled by uCityDay.z (default 0). uCityDay.w is the overall day strength.
+  // Night keeps its own reads (sheen.glsl.js, citylights.glsl.js) and ignores this.
+  float urbW = clamp( uCityDay.w * max( uCityDay.z * luGate * smoothstep( 0.18, 0.62, luTex.a ),
+                                        smoothstep( uCityDay.x, max( uCityDay.y, uCityDay.x + 0.001 ), cityUrban ) ), 0.0, 1.0 );
 
   // Rock and strata shading terms stay outside the albedo branch because
   // DETAIL_NORMAL and DETAIL_SHEEN read them. Bare rock comes from the DEM

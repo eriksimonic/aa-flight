@@ -6,6 +6,7 @@ import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_T
 import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
 import { DETAIL_CITYLIGHTS } from './shaders/citylights.glsl.js';
 import { createNightUniforms } from './night_tunables.js';
+import { createCityDayUniforms } from './city_day_tunables.js';
 import { NIGHT_MASTER } from '../night_master.js';
 import { DETAIL_ALBEDO_PRE, DETAIL_ALBEDO_POST } from './shaders/albedo/index.js';
 import { TEXLAB_PARS, TEXLAB_ALBEDO } from './shaders/albedo/texlab_preview.glsl.js';
@@ -82,6 +83,8 @@ export function createDetailUniforms(view) {
     uTerrLightOn: { value: 0 },
     // Night-light tunables (night_tunables.js, live tuning panel).
     ...createNightUniforms(),
+    // Daytime urban weight knobs (city_day_tunables.js, I-A54).
+    ...createCityDayUniforms(),
     uNightMaster: NIGHT_MASTER, // all-lights master (night_master.js), shared object
     uTerrSunColor: { value: new THREE.Color(0xfff2d0) },
     uTerrTime: { value: 0 },

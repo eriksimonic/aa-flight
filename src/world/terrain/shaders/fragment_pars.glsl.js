@@ -125,6 +125,7 @@ uniform vec4 uNlDisc;  // lamp min radius m, radius per px, hard-core fraction, 
 uniform vec4 uNlHalo;  // halo radius (x lamp radius), -, -, -
 uniform vec4 uNlGain;  // street lamps, windows, lit asphalt, ground spill haze
 uniform vec4 uNlBake;  // baked glow gain, glow gamma, urban gain, urban gamma
+uniform vec4 uCityDay; // daytime urban weight: halo ramp lo, hi, landuse-fabric weight, strength (city_day_tunables.js)
 uniform float uRoadSdfRangeM; // metres encoded across the R channel (60)
 uniform float uRoadMaxWidthM; // A-channel denominator, metres of asphalt (32)
 uniform float uStreetMeshRange; // m: paved SDF paint fades out 0.8..1.0 x this from the camera, where 3D ribbons draw it (0 = off)
