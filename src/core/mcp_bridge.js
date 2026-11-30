@@ -555,6 +555,8 @@ export class McpBridge {
       params.push('focusAt=' + Math.round(this.presence.focusAt));
       params.push('inputAt=' + Math.round(this.presence.inputAt));
       params.push('href=' + encodeURIComponent(st.href));
+      // Page tool list, so the server can route page-only tools (see mcp/bridge_core.mjs executeTool).
+      params.push('tools=' + encodeURIComponent(TOOL_NAMES.join(',')));
     }
     return '/commands?' + params.join('&');
   }
@@ -571,6 +573,7 @@ export class McpBridge {
       inputAt: this.presence.inputAt,
       href: st.href,
       title: st.title,
+      tools: TOOL_NAMES.join(','),
     }).catch(() => {});
   }
 

@@ -47,6 +47,10 @@ screenshot tabs (`scripts/shot.mjs`) open with `?nobridge=1` and never register.
 `POST /call {"tool": "...", "args": {...}, "client"?: "...", "inline"?: false}` →
 `{ok, tool, client:{id, href}, result}`. `GET /clients`, `GET /health`.
 
+Page tools not in the server list are routed if the target tab advertises them (the tab sends its
+`TOOL_NAMES` with each poll and presence post). Adding a page tool needs only a page reload, not a
+dev-server restart.
+
 ### MCP
 `.mcp.json` registers `node mcp/server.mjs` as the `falcon` MCP server. When the dev server
 already owns port 5179 the MCP process runs in **proxy mode** and forwards every tool call to

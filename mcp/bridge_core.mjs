@@ -591,9 +591,25 @@ function clip(raw, max) {
   return String(raw ?? '').slice(0, max);
 }
 
+const TOOL_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
+const MAX_ADVERTISED_TOOLS = 100;
+
+// Parses a page's advertised tool list (comma string or array) into a Set of valid names.
+function advertisedTools(raw) {
+  const out = new Set();
+  const items = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
+  for (const item of items) {
+    if (out.size >= MAX_ADVERTISED_TOOLS) break;
+    const name = String(item ?? '').trim();
+    if (TOOL_NAME_RE.test(name)) out.add(name);
+  }
+  return out;
+}
+
 function newClientRecord(id) {
   return {
     id,
+    tools: new Set(), // page-side tool names this tab advertised (see executeTool)
     open: false, // a long-poll is currently parked
     lastAt: 0, // last time the tab spoke (poll, presence)
     visible: undefined, // undefined = legacy client that never reports visibility
@@ -1066,6 +1082,7 @@ export class GameBridge {
       rec.inputAt = finiteOr(body.inputAt, rec.inputAt);
       if (typeof body.href === 'string') rec.href = clip(body.href, 300);
       if (typeof body.title === 'string') rec.title = clip(body.title, 200);
+      if (body.tools !== undefined) rec.tools = advertisedTools(body.tools);
       const active = this.activeClient();
       sendJson(res, 200, { ok: true, client: id, active: active ? active.id : null }, origin);
       return;
@@ -1172,6 +1189,7 @@ export class GameBridge {
     if (params.has('focusAt')) rec.focusAt = finiteOr(params.get('focusAt'), rec.focusAt);
     if (params.has('inputAt')) rec.inputAt = finiteOr(params.get('inputAt'), rec.inputAt);
     if (params.has('href')) rec.href = clip(params.get('href'), 300);
+    if (params.has('tools')) rec.tools = advertisedTools(params.get('tools'));
     const waitMs = Math.max(0, Math.min(30000, Number(params.get('wait') || 0) || 0));
 
     // A newer poll from the same tab supersedes a parked one.
@@ -1225,12 +1243,26 @@ export class GameBridge {
 // Tool execution — shared by MCP tools/call and POST /call
 // ---------------------------------------------------------------------------
 
+// True when the tab that dispatch would pick (explicit client, else the active tab) advertised `name`.
+// Any resolution failure (no tab, unknown client) is "not advertised" so the caller reports UNKNOWN_TOOL.
+function pageAdvertises(bridge, name, client) {
+  if (typeof name !== 'string' || !TOOL_NAME_RE.test(name)) return false;
+  try {
+    const rec = bridge.resolveTarget(client || undefined);
+    return !!rec && rec.tools instanceof Set && rec.tools.has(name);
+  } catch {
+    return false;
+  }
+}
+
 // Runs one tool and returns the raw browser payload (no MCP wrapping).
 // Throws BridgeError on any failure. opts.client routes to that tab explicitly;
 // otherwise the active tab is used. list_tabs is answered without a round-trip.
+// A name missing from the server list is still allowed when the target tab advertises it
+// (page-only tools: adding one needs just a page reload, not a dev-server restart).
 export async function executeTool(bridge, name, args, opts = {}) {
   if (name === 'list_tabs') return bridge.clientsPayload();
-  if (!TOOL_NAMES.has(name)) {
+  if (!TOOL_NAMES.has(name) && !pageAdvertises(bridge, name, opts.client)) {
     throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + name);
   }
   if (args !== undefined && args !== null && (typeof args !== 'object' || Array.isArray(args))) {

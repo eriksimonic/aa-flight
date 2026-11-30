@@ -1420,6 +1420,52 @@ const TEXT_PLAIN = { 'Content-Type': 'text/plain;charset=UTF-8' };
 }
 
 {
+  // ------------------------------- page-advertised tools route without a server list entry
+  const bridge = await startBridge();
+  const base = 'http://127.0.0.1:' + bridge.port;
+  const P = new FakeTab(base, 'page-tab', { visible: '1', tools: 'set_environment,page_only_tool' });
+  P.answer = (cmd) => ({ ok: true, ran: cmd.tool, args: { ...cmd.args } });
+  P.start();
+  try {
+    await waitFor(() => bridge.activeClient() !== null, 3000, 'page tab live');
+    const r = await postJson(base + '/call', { tool: 'page_only_tool', args: { k: 1 } });
+    ok(r.status === 200 && r.body.ok === true && r.body.result.ran === 'page_only_tool' && r.body.result.args.k === 1,
+      'page-only tool advertised by the tab is dispatched via POST /call', JSON.stringify(r.body));
+    const other = await postJson(base + '/call', { tool: 'page_not_advertised', args: {} });
+    ok(other.status === 400 && other.body.error.code === 'UNKNOWN_TOOL',
+      'tool the tab did not advertise -> 400 UNKNOWN_TOOL (advertised list does not widen)');
+    const nope2 = await postJson(base + '/call', { tool: 'nope' });
+    ok(nope2.status === 400 && nope2.body.error.code === 'UNKNOWN_TOOL', 'nope still UNKNOWN_TOOL with an advertising tab');
+
+    // Presence POST carries the list too, and invalid names are dropped.
+    const pres = await postJson(base + '/presence', {
+      client: 'presence-tab', visible: false, tools: 'presence_tool,Bad Name,../x,' + 'a'.repeat(65),
+    });
+    ok(pres.status === 200, 'POST /presence accepts a tools list');
+    const presRec = bridge.clients.get('presence-tab');
+    ok(presRec && presRec.tools.has('presence_tool') && presRec.tools.size === 1,
+      'presence tools are sanitised (invalid names dropped)', presRec ? [...presRec.tools].join('|') : 'no record');
+  } finally {
+    await P.stop();
+    await bridge.close();
+  }
+
+  // A tab that does not advertise the tool gets UNKNOWN_TOOL, even when it is the active tab.
+  const bare = await startBridge();
+  const bareBase = 'http://127.0.0.1:' + bare.port;
+  const Q = new FakeTab(bareBase, 'bare-tab', { visible: '1', tools: 'set_environment' });
+  Q.start();
+  try {
+    await waitFor(() => bare.activeClient() !== null, 3000, 'bare tab live');
+    const r = await postJson(bareBase + '/call', { tool: 'page_only_tool', args: {} });
+    ok(r.status === 400 && r.body.error.code === 'UNKNOWN_TOOL', 'tab without page_only_tool -> 400 UNKNOWN_TOOL');
+  } finally {
+    await Q.stop();
+    await bare.close();
+  }
+}
+
+{
   // ------------------------------------------------ capture_screenshot writes a PNG
   const root = path.join(ROOT, '.temp', 'tasks', 'mcp_test_root');
   fs.rmSync(root, { recursive: true, force: true });
