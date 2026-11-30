@@ -924,5 +924,5 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Where: `render.exposure` (src/sim/sky.js) is global tone-mapping exposure, so it also darkens day, sky and terrain.
 - Expected: a master "All night lights" knob in the night group that scales only light emission. Exposure goes back to 1.18. Lights keep their current look: master starts at 0.77/1.18 ≈ 0.65.
 - Status: IN PROGRESS. Worker nm1 adds `night.lights.master` and multiplies it into the terrain nightEmis, the 3D bulbs/pools/far points, building windows, town glow and footprint-city windows.
-- Gaps: "linked to the current working item" is read as "lives in the night group of the panel, next to the knobs being tuned". Confirm this reading with the user.
+- Clarified by the user: "no when I adjisted the exposure I thought tat I am setng exposeure for light in global setting not for the whole scrreen". The plain "Exposure" label misled them, so the global knob is now labelled "Exposure (WHOLE picture, day + night)". A lights-only master is the whole ask.
 

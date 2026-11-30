@@ -10,7 +10,7 @@ import { defineTunable, getTunable } from '../core/tunables.js';
 
 // Demo tunable: tone-mapping exposure (1.18 = historical CONFIG.render.exposure).
 defineTunable('render.exposure', {
-  group: 'render', label: 'Exposure', default: 1.18, min: 0.4, max: 2.5, step: 0.01,
+  group: 'render', label: 'Exposure (WHOLE picture, day + night)', default: 1.18, min: 0.4, max: 2.5, step: 0.01,
 });
 
 // Baked Yale Bright Star Catalogue (scripts/bake_stars.py), served from public/.
