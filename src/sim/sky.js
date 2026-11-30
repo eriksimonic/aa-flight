@@ -2,10 +2,18 @@
 import * as THREE from 'three';
 import { CONFIG, THEATERS } from '../config.js';
 import { clamp, smoothstep, lerp } from '../world/noise.js';
+import {
+  DEFAULT_GEO, localClockToMs, sunPosition, moonPosition, moonIllumination, toWorldDir,
+} from './astro.js';
 
 const _sun = new THREE.Vector3();
 const _moon = new THREE.Vector3();
 const _zeroPos = new THREE.Vector3();
+const _limb = new THREE.Vector3();
+const _azEl = { x: 0, y: 0, z: 0 };
+// Fallback date for callers that hand in a bare { hour } clock (headless
+// perf tests): a summer solstice-ish day keeps the sun up at midday.
+const FALLBACK_DATE = { y: 2024, m: 6, d: 21 };
 
 // Constant palette. Allocated once at module load so update() never builds
 // colours per frame (PERF-20).
@@ -45,13 +53,10 @@ const _result = {
   haze: 0,
 };
 
-function sunDirection(hour, out) {
-  // Hour 12 = high south, hour 6 = east, hour 18 = west.
-  const phi = ((hour - 12) / 24) * Math.PI * 2;
-  const y = Math.cos(phi) * 0.94;
-  const x = -Math.sin(phi) * 0.9;
-  const z = 0.36;
-  return out.set(x, y, z).normalize();
+/** Unit world vector toward a body from az/el, written into a THREE.Vector3. */
+function setDirFromAzEl(out, azimuthDeg, elevationDeg) {
+  toWorldDir(azimuthDeg, elevationDeg, _azEl);
+  return out.set(_azEl.x, _azEl.y, _azEl.z);
 }
 
 export class SkySystem {
@@ -69,6 +74,13 @@ export class SkySystem {
     this.haze = 0;       // 0 clear .. 1 storm, from fog density + rain
     this._town = [];
     this.sunElevation = 1;
+    this.moonElevation = -1;
+    this.moonFraction = 0;   // illuminated share of the moon's disc, 0..1
+    this.moonPhase = 0;      // 0 new, 0.5 full
+    // Place for the ephemerides; setTheater() replaces it from the theatre config.
+    this.lat = DEFAULT_GEO.lat;
+    this.lon = DEFAULT_GEO.lon;
+    this._dateScratch = new Date(0);
 
     this.hemi = new THREE.HemisphereLight(0xbcd8f0, 0x3d4432, 1.1);
     this.scene.add(this.hemi);
@@ -120,6 +132,10 @@ export class SkySystem {
 
   setTheater(name) {
     this.theater = THEATERS[name] ? name : 'temperate';
+    // Theatres without a declared origin keep the Vipava default.
+    const geo = THEATERS[this.theater];
+    this.lat = Number.isFinite(geo?.lat) ? geo.lat : DEFAULT_GEO.lat;
+    this.lon = Number.isFinite(geo?.lon) ? geo.lon : DEFAULT_GEO.lon;
   }
 
   /**
@@ -145,6 +161,9 @@ export class SkySystem {
     this.uniforms = {
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
+      // Sunward tangent of the moon disc (unit, perpendicular to uMoonDir).
+      uMoonLimb: { value: new THREE.Vector3(1, 0, 0) },
+      uMoonPhase: { value: 0 },
       uSunColor: { value: new THREE.Color(0xfff1d6) },
       uZenith: { value: new THREE.Color(0x2f6fa8) },
       uHorizon: { value: new THREE.Color(0xc4d9e6) },
@@ -179,8 +198,8 @@ export class SkySystem {
       `,
       fragmentShader: /* glsl */`
         precision highp float;
-        uniform vec3 uSunDir, uMoonDir, uSunColor, uZenith, uHorizon, uGround;
-        uniform float uNight, uOvercast, uTime, uFlash;
+        uniform vec3 uSunDir, uMoonDir, uMoonLimb, uSunColor, uZenith, uHorizon, uGround;
+        uniform float uNight, uOvercast, uTime, uFlash, uMoonPhase;
         uniform vec4 uTown[8];
         uniform float uDomeGain, uDomeFall;
         varying vec3 vDir;
@@ -213,12 +232,26 @@ export class SkySystem {
           float disc = smoothstep(0.99955, 0.99988, sd) * smoothstep(-0.03, 0.05, uSunDir.y);
           sky += uSunColor * disc * 6.0;
 
-          // moon
-          float md = max(dot(dir, uMoonDir), 0.0);
-          float moonDisc = smoothstep(0.99972, 0.99992, md);
-          float crater = 0.82 + 0.18 * hash21(floor(dir.xz * 240.0));
-          sky += vec3(0.85, 0.9, 1.0) * moonDisc * 3.2 * crater * (1.0 - uOvercast * 0.9);
-          sky += vec3(0.4, 0.5, 0.8) * pow(md, 24.0) * 0.08 * (1.0 - uOvercast);
+          // moon: a sphere seen from the observer. Each disc point's normal is
+          // rebuilt from its offset inside the disc, and the point is lit where
+          // that normal faces the sun, so the terminator follows the real phase.
+          // The unlit side keeps 4% earthshine. Below the horizon the disc is off.
+          float mdRaw = dot(dir, uMoonDir);
+          float moonDisc = smoothstep(0.99972, 0.99992, mdRaw) * smoothstep(-0.02, 0.03, uMoonDir.y);
+          if (moonDisc > 0.0) {
+            vec3 toEye = -uMoonDir;
+            vec3 limbP = cross(toEye, uMoonLimb);
+            vec3 off = dir - uMoonDir * mdRaw;
+            // 0.02366 rad = angular radius of the drawn disc (sin of the edge angle).
+            vec2 q = vec2(dot(off, uMoonLimb), dot(off, limbP)) / 0.02366;
+            float r2 = min(dot(q, q), 1.0);
+            vec3 nrm = uMoonLimb * q.x + limbP * q.y + toEye * sqrt(1.0 - r2);
+            float lit = smoothstep(-0.04, 0.04, dot(nrm, uSunDir));
+            float crater = 0.82 + 0.18 * hash21(floor(dir.xz * 240.0));
+            sky += vec3(0.85, 0.9, 1.0) * moonDisc * mix(0.04, 1.0, lit) * 3.2 * crater * (1.0 - uOvercast * 0.9);
+          }
+          float moonHalo = mix(0.35, 1.0, uMoonPhase);
+          sky += vec3(0.4, 0.5, 0.8) * pow(max(mdRaw, 0.0), 24.0) * 0.08 * moonHalo * (1.0 - uOvercast);
 
           // stars
           if (uNight > 0.01 && h > 0.0) {
@@ -276,13 +309,32 @@ export class SkySystem {
   }
 
   update(dt, time, weather, camera, stormFlash = 0, cockpitView = false) {
-    const hour = time.hour;
     // Headless tests may hand us a stub (or no) camera: fall back to origin so
     // the light rig still resolves instead of throwing.
     const camPos = camera && camera.position ? camera.position : _zeroPos;
-    sunDirection(hour, _sun);
-    // moon opposite-ish
-    sunDirection(hour + 12.4, _moon);
+    // Real ephemerides for the theatre's date, clock and place. A bare
+    // { hour } stub (headless perf tests) gets a fixed summer date.
+    const when = this._dateScratch;
+    if (typeof time.dateUTC === 'function') time.dateUTC(when);
+    else when.setTime(localClockToMs(FALLBACK_DATE.y, FALLBACK_DATE.m, FALLBACK_DATE.d, time.hour ?? 12));
+    const sp = sunPosition(when, this.lat, this.lon);
+    const mp = moonPosition(when, this.lat, this.lon);
+    const il = moonIllumination(when);
+    setDirFromAzEl(_sun, sp.azimuthDeg, sp.elevationDeg);
+    setDirFromAzEl(_moon, mp.azimuthDeg, mp.elevationDeg);
+    this.moonFraction = il.fraction;
+    this.moonPhase = il.phase;
+    this.moonElevation = _moon.y;
+    // Sunward tangent of the moon disc: the sun's direction minus its component
+    // along the moon. Used by the shader to orient the lit limb.
+    const sd = _sun.dot(_moon);
+    _limb.copy(_sun).addScaledVector(_moon, -sd);
+    if (_limb.lengthSq() < 1e-10) {
+      // Sun and moon coincide (new moon): any tangent will do.
+      _limb.set(0, 1, 0).addScaledVector(_moon, -_moon.y);
+      if (_limb.lengthSq() < 1e-10) _limb.set(1, 0, 0).addScaledVector(_moon, -_moon.x);
+    }
+    _limb.normalize();
     this.sunDir.copy(_sun);
     this.moonDir.copy(_moon);
     this.sunElevation = _sun.y;
@@ -324,6 +376,8 @@ export class SkySystem {
 
     this.uniforms.uSunDir.value.copy(_sun);
     this.uniforms.uMoonDir.value.copy(_moon);
+    this.uniforms.uMoonLimb.value.copy(_limb);
+    this.uniforms.uMoonPhase.value = this.moonFraction;
     this.uniforms.uSunColor.value.copy(_sunCol);
     this.uniforms.uZenith.value.copy(_zen);
     this.uniforms.uHorizon.value.copy(_hor);
@@ -376,7 +430,11 @@ export class SkySystem {
       this.renderer.shadowMap.autoUpdate = !this._altShadowOff || !!cockpitView;
     }
 
-    this.moon.intensity = 0.35 * this.night * (1 - overcast * 0.5);
+    // Moonlight: scales with the lit fraction (new moon = darkest nights) and
+    // fades out as the moon sets.
+    const moonUp = smoothstep(-0.01, 0.03, _moon.y);
+    this.moon.intensity = 0.35 * this.night * (1 - overcast * 0.5)
+      * Math.pow(this.moonFraction, 1.5) * moonUp;
     this.moon.color.setHex(0x9fb8ff);
     this.moon.position.copy(camPos).addScaledVector(_moon, 8000);
     this.moon.target.position.copy(camPos);

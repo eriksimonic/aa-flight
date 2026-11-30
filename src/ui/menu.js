@@ -1,5 +1,28 @@
-import { formatHourClock } from '../sim/time.js';
+import { formatHourClock, parseDateString } from '../sim/time.js';
+import { CONFIG, THEATERS } from '../config.js';
+import {
+  DEFAULT_GEO, dayPresets, formatDayLabel, localClockToMs, moonIllumination, sunTimes,
+} from '../sim/astro.js';
 // Visual keyboard + categorized reference control map shared by Menu and ESC Pause.
+
+/** "YYYY-MM-DD" from a {y, m, d} triple. */
+export function ymdString({ y, m, d }) {
+  return String(y).padStart(4, '0') + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+
+/** Today's local calendar date as "YYYY-MM-DD". */
+export function todayYmdString() {
+  const now = new Date();
+  return ymdString({ y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() });
+}
+
+/** Shift a "YYYY-MM-DD" string by whole days. Returns the input when malformed. */
+export function shiftYmd(s, days) {
+  const p = parseDateString(s);
+  if (!p) return s;
+  const dt = new Date(Date.UTC(p.y, p.m - 1, p.d + days));
+  return ymdString({ y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() });
+}
 
 const KEY_ROWS = [
   [
@@ -167,19 +190,28 @@ export class UI {
     this.wind = 'auto';
     this.quality = 'medium';
     this.hour = 17.6;
+    // Local calendar date driving the sun and moon. CONFIG.time.date wins over today.
+    this.date = parseDateString(CONFIG.time.date) ? CONFIG.time.date : todayYmdString();
 
     this._bindPills('opt-mission', (v) => { this.mission = v; this.cb.onMission?.(v); });
-    this._bindPills('opt-theater', (v) => { this.theater = v; this.cb.onTheater?.(v); });
+    this._bindPills('opt-theater', (v) => {
+      this.theater = v;
+      this.cb.onTheater?.(v);
+      this._refreshDayInfo();
+    });
     this._bindPills('opt-weather', (v) => { this.weather = v; this.cb.onWeather?.(v); });
     this._bindPills('opt-wind', (v) => { this.wind = v; this.cb.onWind?.(v); });
     this._bindPills('opt-quality', (v) => { this.quality = v; this.cb.onQuality?.(v); });
-    this._bindPills('opt-time', (v) => {
-      const h = parseFloat(v);
+    this._bindPills('opt-time', (v, b) => {
+      // Day-relative pills (data-p) follow the sun for the chosen date and place.
+      const h = b?.dataset.p ? this._presetHour(b.dataset.p) : parseFloat(v);
+      if (!Number.isFinite(h)) return;
       this.hour = h;
       this._syncTimeSlider(h);
       this.cb.onTime?.(h);
     });
     this._bindTimeSlider();
+    this._bindDateRow();
 
     this.$('start-btn').addEventListener('click', () => this.cb.onStart?.());
     this.$('resume-btn').addEventListener('click', () => this.cb.onResume?.());
@@ -217,8 +249,54 @@ export class UI {
       if (!b) return;
       for (const x of root.querySelectorAll('button')) x.classList.remove('on');
       b.classList.add('on');
-      cb(b.dataset.v);
+      cb(b.dataset.v, b);
     });
+  }
+
+  /** Place for ephemerides: the chosen theatre's origin, else the Vipava default. */
+  _geo() {
+    const t = THEATERS[this.theater];
+    return Number.isFinite(t?.lat) && Number.isFinite(t?.lon)
+      ? { lat: t.lat, lon: t.lon }
+      : { lat: DEFAULT_GEO.lat, lon: DEFAULT_GEO.lon };
+  }
+
+  /** Sun-relative hour for a day-part key (dawn, morning, golden, ...) on the current date. */
+  _presetHour(key) {
+    const { lat, lon } = this._geo();
+    const presets = dayPresets(sunTimes(this.date, lat, lon));
+    return presets[key];
+  }
+
+  /** Date row: ◀ and ▶ step one day, the picker sets any date. */
+  _bindDateRow() {
+    const input = this.$('opt-date');
+    if (!input) return;
+    const setDate = (s) => {
+      if (!parseDateString(s)) return;
+      this.date = s;
+      input.value = s;
+      this._refreshDayInfo();
+      this.cb.onDate?.(s);
+    };
+    input.addEventListener('change', () => setDate(input.value));
+    this.$('opt-date-prev')?.addEventListener('click', () => setDate(shiftYmd(this.date, -1)));
+    this.$('opt-date-next')?.addEventListener('click', () => setDate(shiftYmd(this.date, 1)));
+    this._refreshDayInfo();
+  }
+
+  /** Paint the sunrise–sunset and moon-illumination summary for the date and place. */
+  _refreshDayInfo() {
+    const info = this.$('opt-date-info');
+    const input = this.$('opt-date');
+    if (input && input.value !== this.date) input.value = this.date;
+    if (!info) return;
+    const { lat, lon } = this._geo();
+    const p = parseDateString(this.date);
+    if (!p) return;
+    const times = sunTimes(this.date, lat, lon);
+    const moon = moonIllumination(new Date(localClockToMs(p.y, p.m, p.d, 12)));
+    info.textContent = formatDayLabel(times, moon.fraction);
   }
 
   /**
@@ -335,6 +413,8 @@ export class UI {
       this._setPill('opt-time', s.hour, true);
       this._syncTimeSlider(s.hour);
     }
+    if (typeof s.date === 'string' && parseDateString(s.date)) this.date = s.date;
+    this._refreshDayInfo();
   }
 
   setBootProgress(p, text) {

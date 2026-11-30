@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { QUALITY, WEATHER, WIND, THEATERS } from '../config.js';
 import { MISSIONS } from '../combat/missions.js';
 import { clamp } from '../world/noise.js';
+import { parseDateString } from '../sim/time.js';
 
 // Feature 41: localStorage slot holding the last Free Cam pose + environment.
 const LAST_VIEW_KEY = 'falcon.lastView.v1';
@@ -65,6 +66,7 @@ export class AppPersistenceMethods {
         speed: fc.speed,
         theater: this._activeTheater || this.ui.theater || 'vipava',
         hour: this.time.hour,
+        date: this.time.dateString,
         weather: this.weather.presetName,
         quality: this.preset.name,
       };
@@ -105,6 +107,9 @@ export class AppPersistenceMethods {
       if (WEATHER[saved.weather]) out.weather = saved.weather;
       if (WIND[saved.wind]) out.wind = saved.wind;
       if (Number.isFinite(saved.hour) && saved.hour >= 0 && saved.hour <= 24) out.hour = saved.hour;
+      if (typeof saved.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.date) && parseDateString(saved.date)) {
+        out.date = saved.date;
+      }
       return out;
     } catch {
       return {};
@@ -121,6 +126,7 @@ export class AppPersistenceMethods {
         weather: this.ui?.weather || 'few',
         wind: this.ui?.wind || 'auto',
         hour: Number.isFinite(this.ui?.hour) ? this.ui.hour : 17.6,
+        date: this.ui?.date || this.time?.dateString || undefined,
       };
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
       this._savedSettings = settings;
@@ -162,6 +168,11 @@ export class AppPersistenceMethods {
       const restoredHour = Number.isFinite(saved.hour) ? saved.hour : null;
       if (restoredHour !== null) this.time.setHour(saved.hour);
       if (restoredHour !== null) this.ui.applySettings({ hour: restoredHour });
+      // Sticky date wins over the last-view record, like the other menu choices.
+      const wantDate = this._savedSettings?.date || saved.date;
+      if (typeof wantDate === 'string' && this.time.setDateString(wantDate)) {
+        this.ui.applySettings({ date: wantDate });
+      }
       if (saved.weather && WEATHER[saved.weather]) {
         this.weather.setPreset(saved.weather, true);
         this.ui.applySettings({ weather: saved.weather });

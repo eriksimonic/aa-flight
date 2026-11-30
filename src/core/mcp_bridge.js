@@ -25,6 +25,7 @@ import {
   screenRay,
   raycastHeight,
 } from './world_probe.js';
+import { sunTimes, moonIllumination, DEFAULT_GEO } from '../sim/astro.js';
 
 export const BRIDGE_URL = 'http://127.0.0.1:5179';
 export const BRIDGE_VERSION = '1.0.0';
@@ -385,6 +386,37 @@ export function viewOf(app) {
 }
 
 /**
+ * Calendar and astronomy fields: date (YYYY-MM-DD), sunrise / sunset as local
+ * "HH:MM" (null in polar day or night), moonPhase (0 new .. 0.5 full) and
+ * moonIllum (lit share of the disc, 0..1).
+ */
+function dayTelemetry(app) {
+  const time = app && app.time;
+  const sky = app && app.sky;
+  const lat = Number.isFinite(sky && sky.lat) ? sky.lat : DEFAULT_GEO.lat;
+  const lon = Number.isFinite(sky && sky.lon) ? sky.lon : DEFAULT_GEO.lon;
+  const date = (time && typeof time.dateString === 'string') ? time.dateString : null;
+  const out = { date, sunrise: null, sunset: null, moonPhase: null, moonIllum: null };
+  if (!date) return out;
+  const hm = (h) => {
+    if (!Number.isFinite(h)) return null;
+    const t = Math.floor(h * 60 + 1e-6) % 1440;
+    return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+  };
+  const times = attempt(() => sunTimes(date, lat, lon), null);
+  if (times) {
+    out.sunrise = hm(times.sunrise);
+    out.sunset = hm(times.sunset);
+  }
+  const il = attempt(() => moonIllumination(time.dateUTC()), null);
+  if (il) {
+    out.moonPhase = round(il.phase, 3);
+    out.moonIllum = round(il.fraction, 3);
+  }
+  return out;
+}
+
+/**
  * Build the JSON telemetry snapshot exchanged with the MCP server.
  * Every value is finite and JSON-safe; THREE objects never leak through.
  */
@@ -436,6 +468,7 @@ export function buildTelemetry(app, state = {}, extra = {}) {
     autopilot: state.ap ? { ...state.ap } : { mode: 'OFF' },
     nvg: !!(state.nvg),
     clock: (app && app.time && app.time.clock) || null,
+    ...dayTelemetry(app),
     timeScale: finite(app && app.time && app.time.scale, 1),
     weather: (app && app.weather && app.weather.presetName) || null,
     night: round(numberOr(raw.night, numberOr(app && app.sky && app.sky.night, 0)), 2),
@@ -1213,6 +1246,22 @@ export class McpBridge {
       }
     }
 
+    if (has('date')) {
+      const raw = String(args.date).trim();
+      const time = this.app && this.app.time;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        throw new BridgeError('INVALID_ARGUMENT', 'date must be YYYY-MM-DD');
+      }
+      if (!time || typeof time.setDateString !== 'function') {
+        unsupported.push('date');
+      } else if (!time.setDateString(raw)) {
+        throw new BridgeError('INVALID_ARGUMENT', 'date is not a real calendar day: ' + raw);
+      } else {
+        applied.date = time.dateString;
+        attempt(() => this.app.ui.toast('DATE · ' + time.dateString));
+      }
+    }
+
     if (has('timeScale')) {
       const requested = numberOr(args.timeScale, null);
       if (requested === null) throw new BridgeError('INVALID_ARGUMENT', 'timeScale must be a number');
@@ -1253,7 +1302,7 @@ export class McpBridge {
     if (!Object.keys(applied).length && !unsupported.length) {
       throw new BridgeError(
         'INVALID_ARGUMENT',
-        'Provide at least one of weather, wind, theater, hour, timeScale, camera',
+        'Provide at least one of weather, wind, theater, hour, date, timeScale, camera',
       );
     }
 

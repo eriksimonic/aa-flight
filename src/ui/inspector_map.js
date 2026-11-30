@@ -12,7 +12,12 @@
 // runs when a canvas element is attached.
 
 import { terrainHeight, airportsNear } from '../world/terrain.js';
-import { formatHourClock } from '../sim/time.js';
+import { formatHourClock, parseDateString } from '../sim/time.js';
+import { CONFIG } from '../config.js';
+import {
+  DEFAULT_GEO, formatDayLabel, localClockToMs, moonIllumination, sunTimes,
+} from '../sim/astro.js';
+import { shiftYmd, todayYmdString } from './menu.js';
 
 const M_PER_LAT = 111132.92;
 
@@ -30,6 +35,7 @@ export function camYawToHeadingDeg(yaw) {
 export class InspectorMap {
   constructor(callbacks = {}) {
     this.cb = callbacks;
+    this.date = parseDateString(CONFIG.time.date) ? CONFIG.time.date : todayYmdString();
     this.visible = false;
     this.spanM = 46000; // default view: core Vipava Valley + Nova Gorica + Nanos + Stanjel
     this.centerX = -6000;
@@ -83,6 +89,11 @@ export class InspectorMap {
     this._timeInput = rootEl.querySelector('#inspector-time');
     this._timeLabel = rootEl.querySelector('#inspector-time-val');
     this._weatherSelect = rootEl.querySelector('#inspector-weather');
+    this._dateInput = rootEl.querySelector('#inspector-date');
+    this._dateInfo = rootEl.querySelector('#inspector-date-info');
+    this._dateInput?.addEventListener('change', () => this._setDate(this._dateInput.value));
+    rootEl.querySelector('#inspector-date-prev')?.addEventListener('click', () => this._setDate(shiftYmd(this.date, -1)));
+    rootEl.querySelector('#inspector-date-next')?.addEventListener('click', () => this._setDate(shiftYmd(this.date, 1)));
 
     const closeBtn = rootEl.querySelector('#inspector-close');
     closeBtn?.addEventListener('click', () => this.hide());
@@ -275,9 +286,32 @@ export class InspectorMap {
     if (this._weatherSelect && state.weather) {
       this._weatherSelect.value = state.weather;
     }
+    if (typeof state.date === 'string' && parseDateString(state.date)) this.date = state.date;
+    this._refreshDateRow();
     this._rebuildQuickList();
     this._updateHoverReadout();
     this.render(state);
+  }
+
+  /** Date set from the inspector: remember it, repaint, and tell the app. */
+  _setDate(s) {
+    if (!parseDateString(s)) return;
+    this.date = s;
+    this._refreshDateRow();
+    this.cb.onDate?.(s);
+  }
+
+  /** Repaint the date picker and the sunrise–sunset / moon summary. */
+  _refreshDateRow() {
+    if (this._dateInput && this._dateInput.value !== this.date) this._dateInput.value = this.date;
+    if (!this._dateInfo) return;
+    const p = parseDateString(this.date);
+    if (!p) return;
+    const geo = this._data.geoOrigin;
+    const lat = Number.isFinite(geo?.lat0) ? geo.lat0 : DEFAULT_GEO.lat;
+    const lon = Number.isFinite(geo?.lon0) ? geo.lon0 : DEFAULT_GEO.lon;
+    const moon = moonIllumination(new Date(localClockToMs(p.y, p.m, p.d, 12)));
+    this._dateInfo.textContent = formatDayLabel(sunTimes(this.date, lat, lon), moon.fraction);
   }
 
   hide() {

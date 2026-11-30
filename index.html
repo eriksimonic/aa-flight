@@ -91,16 +91,22 @@
         <div class="option-row">
           <div class="option-label">TIME</div>
           <div class="pills" id="opt-time">
-            <button data-v="6.2">DAWN</button>
-            <button data-v="9">MORNING</button>
-            <button data-v="15.5">AFTERNOON</button>
-            <button data-v="17.6" class="on">GOLDEN HR</button>
-            <button data-v="19.1">DUSK</button>
-            <button data-v="23">NIGHT</button>
+            <button data-v="6.2" data-p="dawn">DAWN</button>
+            <button data-v="9" data-p="morning">MORNING</button>
+            <button data-v="15.5" data-p="afternoon">AFTERNOON</button>
+            <button data-v="17.6" data-p="golden" class="on">GOLDEN HR</button>
+            <button data-v="19.1" data-p="dusk">DUSK</button>
+            <button data-v="23" data-p="night">NIGHT</button>
           </div>
           <div class="time-slider">
             <input type="range" id="opt-time-slider" min="0" max="24" step="0.0833333" value="17.6" aria-label="Time of day" />
             <b id="opt-time-val">17:36</b>
+          </div>
+          <div class="date-row">
+            <button type="button" id="opt-date-prev" aria-label="Previous day">◀</button>
+            <input type="date" id="opt-date" aria-label="Date" />
+            <button type="button" id="opt-date-next" aria-label="Next day">▶</button>
+            <span id="opt-date-info" class="date-info"></span>
           </div>
         </div>
 
@@ -237,6 +243,10 @@
           <button type="button" id="inspector-fit-all">100KM</button>
           <span class="im-lbl">TIME <b id="inspector-time-val">17:36</b></span>
           <input type="range" id="inspector-time" min="0" max="24" step="0.0833333" value="17.6" />
+          <button type="button" id="inspector-date-prev" aria-label="Previous day">◀</button>
+          <input type="date" id="inspector-date" aria-label="Date" />
+          <button type="button" id="inspector-date-next" aria-label="Next day">▶</button>
+          <span id="inspector-date-info" class="im-lbl"></span>
           <select id="inspector-weather">
             <option value="clear">CLEAR</option>
             <option value="few">FEW</option>

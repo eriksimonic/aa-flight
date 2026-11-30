@@ -1,5 +1,10 @@
 // Simulated clock and time acceleration.
+//
+// `hour` is local clock time (CET/CEST). `date` is the local calendar date.
+// Together they give a UTC instant for the astronomy in astro.js. Hour wraps
+// past 24 (or below 0) move the date by one day.
 import { CONFIG } from '../config.js';
+import { localClockToMs, sunPosition, sunTimes, DEFAULT_GEO } from './astro.js';
 
 /**
  * Hour of day (0..24, fractional) as "HH:MM", truncated to the minute.
@@ -13,12 +18,31 @@ export function formatHourClock(h) {
   return String(hr).padStart(2, '0') + ':' + String(mn).padStart(2, '0');
 }
 
+/** Today's date in the local timezone of the browser / Node process. */
+function todayLocal() {
+  const now = new Date();
+  return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
+}
+
+/** Parse "YYYY-MM-DD" into {y, m, d}, or null when malformed or impossible. */
+export function parseDateString(s) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s ?? ''));
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) return null;
+  return { y, m, d };
+}
+
 export class TimeSystem {
   constructor() {
     this.hour = CONFIG.time.startHour;
     this.scaleIndex = CONFIG.time.scaleIndex;
     this.dayLengthSeconds = CONFIG.time.dayLengthSeconds;
     this.paused = false;
+    this.date = parseDateString(CONFIG.time.date) || todayLocal();
   }
 
   get scale() {
@@ -38,33 +62,90 @@ export class TimeSystem {
     return this.setScaleIndex(this.scaleIndex + 1);
   }
 
+  /** Absolute hour of day. Does not change the date. */
   setHour(h) {
     this.hour = ((h % 24) + 24) % 24;
   }
 
+  /** Set the local calendar date. Returns false (no change) when malformed. */
+  setDate(y, m, d) {
+    const ok = parseDateString(`${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    if (!ok) return false;
+    this.date = ok;
+    return true;
+  }
+
+  /** Set the date from a "YYYY-MM-DD" string. Returns false when malformed. */
+  setDateString(s) {
+    const ok = parseDateString(s);
+    if (!ok) return false;
+    this.date = ok;
+    return true;
+  }
+
+  /** Shift the calendar date by whole days (negative goes back). */
+  addDays(n) {
+    const t = Date.UTC(this.date.y, this.date.m - 1, this.date.d + Math.trunc(n));
+    const dt = new Date(t);
+    this.date = { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() };
+  }
+
+  /** "YYYY-MM-DD" for the current calendar date. */
+  get dateString() {
+    const { y, m, d } = this.date;
+    return String(y).padStart(4, '0') + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+
+  /**
+   * UTC instant for the current date and local clock hour (CET/CEST).
+   * Pass `out` (a Date) to reuse an allocation each frame.
+   */
+  dateUTC(out) {
+    const ms = localClockToMs(this.date.y, this.date.m, this.date.d, this.hour);
+    if (out) {
+      out.setTime(ms);
+      return out;
+    }
+    return new Date(ms);
+  }
+
+  /**
+   * Move the clock to `raw` hours (any real number). Crossing midnight in
+   * either direction steps the date by the number of whole days crossed.
+   */
+  _advanceTo(raw) {
+    const days = Math.floor(raw / 24);
+    if (days !== 0) this.addDays(days);
+    this.hour = ((raw - days * 24) % 24 + 24) % 24;
+  }
+
+  /** Step the clock by `d` hours (fractional ok). Rolls the date at midnight. */
   addHours(d) {
-    this.setHour(this.hour + d);
+    this._advanceTo(this.hour + d);
   }
 
   update(dt) {
     if (this.paused) return;
     // 24h per dayLengthSeconds at ×1
-    this.hour += dt * (24 / this.dayLengthSeconds) * this.scale;
-    this.hour = ((this.hour % 24) + 24) % 24;
+    this._advanceTo(this.hour + dt * (24 / this.dayLengthSeconds) * this.scale);
   }
 
   get clock() {
     return formatHourClock(this.hour);
   }
 
+  /**
+   * Day-part label from the sun's elevation at the current place, not the
+   * clock hour. Geometry comes from the default origin, so it is only a
+   * rough label when no theatre origin is set.
+   */
   get phase() {
-    const h = this.hour;
-    if (h < 5) return 'NIGHT';
-    if (h < 7.5) return 'DAWN';
-    if (h < 11) return 'MORNING';
-    if (h < 14) return 'MIDDAY';
-    if (h < 18) return 'AFTERNOON';
-    if (h < 20.5) return 'DUSK';
-    return 'NIGHT';
+    const { lat, lon } = DEFAULT_GEO;
+    const el = sunPosition(this.dateUTC(), lat, lon).elevationDeg;
+    const rising = this.hour < sunTimes(this.dateString, lat, lon).solarNoon;
+    if (el < -6) return 'NIGHT';
+    if (el < 0) return rising ? 'DAWN' : 'DUSK';
+    if (el < 20) return rising ? 'MORNING' : 'AFTERNOON';
+    return 'MIDDAY';
   }
 }

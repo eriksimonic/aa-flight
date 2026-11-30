@@ -35,6 +35,8 @@ export const CONFIG = {
 
   time: {
     startHour: 15.5,
+    // Local calendar date (YYYY-MM-DD). null = today's real date.
+    date: null,
     dayLengthSeconds: 1500, // one full 24h at time scale 1
     scales: [1, 5, 20, 60, 300],
     scaleIndex: 0,
@@ -196,6 +198,9 @@ export const THEATERS = {
     label: 'VIPAVA VALLEY',
     demUrl: './media/vipava_dem.png',
     metaUrl: './media/vipava_meta.json',
+    // World origin (x = z = 0) in degrees: sun / moon ephemerides use it.
+    lat: 45.8878,
+    lon: 13.8869,
     // Crisp Adriatic blue zenith, warm limestone haze at the horizon.
     zenithTint: 0x2b74b8,
     horizonTint: 0xe9d7b4,
