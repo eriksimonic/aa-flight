@@ -169,6 +169,18 @@ export const DETAIL_SHEEN = /* glsl */`
     if ( uHasCityNight > 0.5 && nightUrban > 0.06 && nightGlow > 0.03 ) {
       nightEmis += clWindowLights( vTerrWorld.xz, nightUrban, nightGlow, pxL );
     }
+    // C3) Distance depth (nd1): beyond ~4 km the 30 m window grid averages out, so
+    // add a soft dim haze over built-up towns plus sparse brighter dots on a 120 m
+    // grid. The ramp (3.5-6 km) overlaps the near HouseLights handover (~4.5 km),
+    // so there is no ring. Towns get more and brighter dots than villages.
+    if ( uHasCityNight > 0.5 && nightUrban > 0.06 && nightGlow > 0.03 ) {
+      float farDepth = smoothstep( 3500.0, 6000.0, terrDist );
+      if ( farDepth > 0.001 ) {
+        float townHaze = smoothstep( 0.10, 0.50, nightUrban ) * nightGlow;
+        nightEmis += vec3( 1.0, 0.50, 0.18 ) * ( 0.012 * townHaze * farDepth * ( 1.0 - terrWaterW ) );
+        nightEmis += clDistantDots( vTerrWorld.xz, nightUrban, nightGlow, pxL ) * farDepth;
+      }
+    }
 
     // D) Two-way moving traffic on real carriageways (>= 6.5 m, asphalt only).
     // With the edge field decoded back to a centreline distance the two

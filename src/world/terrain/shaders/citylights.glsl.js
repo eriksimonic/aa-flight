@@ -91,4 +91,39 @@ vec3 clWindowLights( vec2 p, float urban, float glow, float px ) {
   }
   return acc;
 }
+
+// Distant brighter dots (beyond ~4 km, where the 30 m window grid averages to
+// nothing): a sparser 120 m grid of brighter point lights. Towns get more and
+// brighter dots than villages (density and amplitude follow baked urban mask and
+// light energy). Sub-pixel: the pixel average replaces the points, which is the
+// soft haze the eye reads as depth. Caller applies the distance ramp.
+const float CL_FAR_CELL = 120.0;
+vec3 clDistantDots( vec2 p, float urban, float glow, float px ) {
+  float towns = smoothstep( 0.10, 0.50, urban ) * ( 0.35 + 0.65 * glow );
+  float pDot = towns * 0.50;
+  if ( pDot < 0.002 ) return vec3( 0.0 );
+  float amp = 1.10 * ( 0.40 + 0.60 * glow );
+  float wPoint = 1.0 - smoothstep( 14.0, 30.0, px );
+  vec3 acc = vec3( 0.0 );
+  if ( wPoint > 0.001 ) {
+    vec2 cell0 = floor( p * ( 1.0 / CL_FAR_CELL ) );
+    for ( int i = -1; i <= 1; i++ ) {
+      for ( int j = -1; j <= 1; j++ ) {
+        vec2 c = cell0 + vec2( float( i ), float( j ) );
+        vec2 hr = thHash2( c, 491.0 );
+        vec2 jr = thHash2( c + vec2( 23.0, 11.0 ), 499.0 );
+        vec2 lampP = ( c + vec2( 0.15 ) + 0.7 * jr ) * CL_FAR_CELL;
+        float on = step( hr.x, pDot );
+        acc += clLampColor( hr.y ) * ( clDisc( length( p - lampP ), px ) * on * amp );
+      }
+    }
+    acc *= wPoint;
+  }
+  if ( wPoint < 0.999 ) {
+    float R = max( 1.0, 0.6 * px );
+    float areaFrac = min( 1.0, 3.14159 * R * R / ( CL_FAR_CELL * CL_FAR_CELL ) );
+    acc += mix( clSodium(), clLed(), 0.28 ) * ( pDot * amp * areaFrac * ( 1.0 - wPoint ) );
+  }
+  return acc;
+}
 `;
