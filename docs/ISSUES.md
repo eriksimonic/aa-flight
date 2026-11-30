@@ -619,7 +619,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
-| I-A53 | Nanos flank does not look like rock formation; test generative textures | IN PROGRESS (tg1b2, gi1) |
+| I-A53 | Nanos flank does not look like rock formation; test generative textures | PARKED (AI gen off; gi1 unlanded) |
 | I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
 | I-C38 | Sharper near ortho from cached native z15 | DESIGN (farmland-only near tier) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
@@ -956,7 +956,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Review 20261130-233813-sqd: on nanos_rock_s11, "thi sis more a drayed out cleay" (it reads as dried-out clay).
 - Diagnosis (nr1, `.temp/tasks/nr1.report.md`): pass 3j karst_city.glsl.js paints a flat limeTone beige. The squares come from the binary rockBare land-use channel (19.5 x 14.7 m texels, about 20 px at 1 km). The rk1 stony pass is altitude-gated off at 743 m.
 - Landed: 55da686 texgen img2img/free-prompt modes and the ortho crop helper (tg1b). The native ortho is 8.33 m/px, too coarse for img2img to add real structure.
-- Status: IN PROGRESS (tg1b2 aerial-scale scree candidates on Opus; gi1 in-game generated-tile layer + soft rock mask, knobs as tunables).
+- Landed: 9260908 aerial-scale scree presets (scree_gravel_streaks, karst_scree_fan) from tg1b2 (Opus).
+- Review luv: the user kept p22_2x2, p22_tile, p55_2x2 and p55_tile (scree_gravel_streaks, seeds 22/55). Copies are in `.temp/texgen/out/tg1b2/`. gi1 (in-game generated-tile layer + soft rock mask, worktree `.temp/wt/gi1`, p22 as rock.jpg) is built but unlanded, with no shots yet.
+- Chat 2026-12-01: "so no ai gen." The user parked AI generation; gi1 is on hold.
+- Status: PARKED (user called off AI gen; gi1 unlanded in its worktree).
 - Gaps: integration of the chosen tile into the terrain shader (after the user picks candidates).
 
 ### I-C37 Texture generator as a persistent service shared by all workers
