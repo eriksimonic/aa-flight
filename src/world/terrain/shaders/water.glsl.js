@@ -85,6 +85,11 @@ export const DETAIL_WATER = /* glsl */`
   swSeaBlend = mix( swSeaBlend, swCoSea, swCoW );
   // Shore distance follows the real coastline wherever the SDF is trusted.
   swShoreDist = mix( swShoreDist, swCoShore, swCoW * swCoNear );
+  // Beyond the SDF range the EMODnet shore distance is only trusted where it is
+  // no closer than the OSM shore: EMODnet "land" shoals the coast bake re-signed
+  // to sea (Grado / Mula di Muggia banks) carry shoreDist ~0 and otherwise grew
+  // lace/breaker foam blobs in open water.
+  swShoreDist = mix( swShoreDist, max( swShoreDist, swCoShore ), swCoW );
   // Hard elevation gate: the EMODnet mask is baked over a 100 km box, so any
   // land pixel that happens to fall inside it (or gets warped into it) must
   // never read as sea. Above ~2.5 m the coast is over; peaks such as the
@@ -143,16 +148,20 @@ export const DETAIL_WATER = /* glsl */`
     swTilt *= min( 1.0, 0.085 / max( length( swTilt ), 1e-5 ) );
     swWaveN = normalize( vec3( -swTilt.x, 1.0, -swTilt.y ) );
 
-    // EMODnet depth absorption: coastal sediment absorbs red first (luminous
-    // Grado/Monfalcone emerald), clear Istria absorbs blue slowest (deep
-    // Adriatic sapphire).
+    // EMODnet depth absorption, palette fitted to the regional ortho (the real
+    // Gulf of Trieste photo): open water reads a dark, muted blue-green (linear
+    // R:G:B ~ 0.25:1:1.4), the turbid Isonzo / Grado shelf an olive green-grey
+    // (~0.3:1:1.05), never a bright tropical turquoise. Turbid water (high
+    // sediment) absorbs blue (CDOM) and scatters olive; clear water absorbs red.
     float swSed = clamp( swSediment, 0.0, 1.0 );
-    vec3 swAbsorb = mix( vec3( 0.24, 0.09, 0.04 ), vec3( 0.14, 0.10, 0.16 ), swSed );
+    vec3 swAbsorb = mix( vec3( 0.20, 0.085, 0.075 ), vec3( 0.12, 0.10, 0.19 ), swSed );
     vec3 swTrans = exp( -swDepth * swAbsorb );
-    vec3 swShallowTint = mix( vec3( 0.10, 0.26, 0.23 ), vec3( 0.18, 0.30, 0.22 ),
+    vec3 swShallowTint = mix( vec3( 0.135, 0.185, 0.150 ), vec3( 0.175, 0.205, 0.150 ),
                               1.0 - smoothstep( 0.0, 2.5, swDepth ) );
-    vec3 swBody = vec3( 0.022, 0.075, 0.145 ) * ( 1.0 - swTrans.g * 0.55 )
-                + swShallowTint * swTrans * 1.15;
+    swShallowTint = mix( swShallowTint, vec3( 0.150, 0.180, 0.120 ), swSed * 0.6 );
+    vec3 swDeepCol = mix( vec3( 0.024, 0.058, 0.080 ), vec3( 0.040, 0.066, 0.064 ), swSed );
+    vec3 swBody = swDeepCol * ( 1.0 - swTrans.g * 0.55 )
+                + swShallowTint * swTrans * 0.80;
     swBody *= swDayLum * ( 0.93 + 0.14 * swCrest );
 
     // Schlick Fresnel sky reflection (muted like the Gulf of Trieste).

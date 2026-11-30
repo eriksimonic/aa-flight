@@ -282,8 +282,49 @@ def bake(size, preview_path, meta_path, write_meta):
                 sign[k] = 255 if sg[k] else 0
             else:
                 sign[k] = 0 if mask[rbase + colidx[i]] >= 128 else 255
+    # Far-field cleanup (0-1 BFS from the OSM band). The 97 m mask disagrees
+    # with OSM away from the shore: EMODnet calls the Grado / Mula di Muggia
+    # sandbanks land (square "islets" with foam rims offshore) and paints sea
+    # squares over the lagoon marsh inland (blocky light-blue rectangles with
+    # hard -RANGE/+RANGE staircase edges). A far-field texel keeps its mask sign
+    # only if it connects through same-sign texels to band texels of that sign
+    # (cost 0); a mask blob that does not is enclosed by the opposite OSM region
+    # and takes that region's sign (cost = number of mask-sign changes on the
+    # cheapest path; the sign is the source band texel's). Mask regions that
+    # reach the open Croatian coastline ends stay connected at cost 0, so the
+    # reason for using the mask out there is preserved.
+    from collections import deque
+    cost = bytearray(b"\xff") * N
+    q = deque()
+    for k in range(N):
+        if best[k] <= R2:
+            cost[k] = 0
+            q.append(k)
+    msk = bytes(sign)  # band sign in the band, mask sign in the far field
+    flipped = 0
+    while q:
+        k = q.popleft()
+        c = cost[k]
+        mk = msk[k]
+        sk = sign[k]
+        i = k % W
+        for n in ((k - 1) if i > 0 else -1, (k + 1) if i < W - 1 else -1, k - W, k + W):
+            if n < 0 or n >= N:
+                continue
+            nc = c + (msk[n] != mk)
+            if nc < cost[n] and nc < 255:
+                cost[n] = nc
+                sign[n] = sk
+                if nc == c:
+                    q.appendleft(n)
+                else:
+                    q.append(n)
+    for k in range(N):
+        if sign[k] != msk[k]:
+            flipped += 1
     img = Image.frombytes("L", (W, H), bytes(sign))
-    print(f"[coast] sign field assembled (far field from sea mask) in {time.perf_counter() - t:.1f}s")
+    print(f"[coast] sign field assembled (far field from sea mask, {flipped} enclosed "
+          f"mask texels re-signed from the OSM band) in {time.perf_counter() - t:.1f}s")
 
     # -- Encode ----------------------------------------------------------------
     t = time.perf_counter()
