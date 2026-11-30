@@ -191,6 +191,7 @@ function resamplePolyline(points, step) {
  */
 export function buildRoadRibbonData(polylines, heightAt) {
   const hFn = typeof heightAt === 'function' ? heightAt : () => 0;
+  const lineList = mergeBridgeRuns(Array.isArray(polylines) ? polylines : []);
   const positions = [];
   const normals = [];
   const uvs = [];
@@ -202,8 +203,7 @@ export function buildRoadRibbonData(polylines, heightAt) {
   let segmentCount = 0;
   let bridgeCount = 0;
 
-  const lines = Array.isArray(polylines) ? polylines : [];
-  for (const line of lines) {
+  for (const line of lineList) {
     if (!line) continue;
     const width = Number.isFinite(line.width) ? Math.max(0.5, line.width) : 9;
     const halfW = width * 0.5;
@@ -450,6 +450,45 @@ export function buildRoadRibbonData(polylines, heightAt) {
     bridgeCount,
     piers,
   };
+}
+
+/**
+ * Join consecutive bridge polylines (same width and tint, end of one within
+ * 1 m of the start of the next) into one run, so the deck is anchored only at
+ * the true abutments of the run. Without this every OSM way boundary inside a
+ * viaduct was treated as an abutment: the deck ramped down to ground there
+ * (clearance ~0.4 m) and then climbed again, which reads as a drop to the
+ * ground mid-span. Non-bridge lines and gaps end a run.
+ */
+function mergeBridgeRuns(lines) {
+  const out = [];
+  let run = null;
+  for (const line of lines) {
+    if (!line) continue;
+    if (line.bridge !== true) {
+      run = null;
+      out.push(line);
+      continue;
+    }
+    const pts = sanitizePoints(line.points);
+    if (run && pts.length >= 2 && run.points.length >= 2 && sameBridgeRun(run, line)) {
+      const tail = run.points[run.points.length - 1];
+      if (Math.hypot(pts[0].x - tail.x, pts[0].z - tail.z) <= 1) {
+        run.points = run.points.concat(pts.slice(1));
+        continue;
+      }
+    }
+    run = { ...line, points: pts };
+    out.push(run);
+  }
+  return out;
+}
+
+function sameBridgeRun(a, b) {
+  if (a.width !== b.width) return false;
+  const ta = Array.isArray(a.tint) ? a.tint.join(',') : '';
+  const tb = Array.isArray(b.tint) ? b.tint.join(',') : '';
+  return ta === tb;
 }
 
 /** Merge bridge pier descriptors into a single BufferGeometry of concrete columns. */
