@@ -3,6 +3,8 @@ export const ALBEDO_ORTHO = /* glsl */`  // 3c) Real satellite ortho-imagery dra
   // cross-faded by a metric edge weight so the three JPEGs never seam. Only
   // active in the baked Vipava theater (uOrthoFlags.w), so temperate/desert
   // stay 100% procedural.
+  vec3 orthoRgb = vec3( 0.0 );
+  float orthoW = 0.0;
   if ( uOrthoFlags.w > 0.5 ) {
     // Atmospheric air blurring & heat-haze distortion: 0 up close (< 4.5 km) so
     // nearby fields & forests stay tack-sharp, ramping progressively softer over
@@ -66,6 +68,8 @@ export const ALBEDO_ORTHO = /* glsl */`  // 3c) Real satellite ortho-imagery dra
     satRgb = mix( satRgb, terrAlb, submerge * 0.85 );
 
     terrAlb = mix( terrAlb, satRgb, satW );
+    orthoRgb = satRgb;
+    orthoW = satW;
   }
 
   // 3c-bis) Mediterranean shoreline band (Monfalcone / Marina Julia / Grado).

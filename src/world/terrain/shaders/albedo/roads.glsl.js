@@ -191,6 +191,20 @@ ${DETAIL_WATER}
             float rwEdgeDark = 1.0 - smoothstep( 0.0, 0.55, abs( roadDistM - ( rwHalfW - 0.26 ) ) );
             rwAsphalt *= 1.0 - rwEdgeDark * 0.22;
 
+            // -- Photo-driven asphalt: blend the satellite ortho's own detail
+            // (patches, wear, shadows, paint) into the procedural asphalt. The
+            // photo is clamped to a grey asphalt range so overhanging canopy
+            // and cars cannot paint foreign colour onto the carriageway. Outside
+            // the baked Vipava ortho theatre orthoW is 0 and this is a no-op.
+            float phW = clamp( orthoW, 0.0, 1.0 ) * uRoadPhotoBlend;
+            float phLum = dot( orthoRgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+            // Photo detail relative to typical asphalt brightness in the ortho
+            // (~0.10-0.16 linear): keeps patches, wear, shadows and paint, but
+            // clamps foreign colour to a grey range.
+            vec3 phAsphalt = mix( vec3( phLum ), orthoRgb, 0.35 );
+            phAsphalt = clamp( phAsphalt, vec3( 0.035 ), vec3( 0.30 ) );
+            rwAsphalt = mix( rwAsphalt, phAsphalt, phW );
+
             // -- Gravel / dirt surface: derived from the ground it crosses.
             // A fixed tan painted every unpaved track as a pale stripe, so the
             // base is the surrounding albedo lifted ~10%, pulled toward stone,
@@ -229,6 +243,11 @@ ${DETAIL_WATER}
             rwDirt *= 1.0 + rwAgg * 0.35;
             // Soft ceiling so sun-bleached karst ground cannot clip to white.
             rwDirt = min( rwDirt, vec3( 0.78 ) );
+            // Same photo blend for the gravel/dirt surface, on a lighter clamp
+            // range so pale karst dust is not pulled down to asphalt grey.
+            vec3 phDirt = mix( vec3( phLum ), orthoRgb, 0.35 );
+            phDirt = clamp( phDirt, vec3( 0.06 ), vec3( 0.40 ) );
+            rwDirt = mix( rwDirt, phDirt, phW );
             vec3 rwSurface = mix( rwAsphalt, rwDirt, roadGravel );
             // Soft gravel blend: a paved carriageway keeps its hard edge,
             // while an unpaved track feathers into the surrounding ground at
@@ -247,7 +266,10 @@ ${DETAIL_WATER}
               rwSurface = mix( rwSurface, rwCorrCol, rwSub );
               rwSurfW = mix( rwSurfW, rwCorrW, rwSub );
             }
-            terrAlb = mix( terrAlb, rwSurface, rwSurfW );
+            // Sub-pixel roads over the photo become a gentle thread rather than
+            // a black worm: the thin-line coverage eases to 70% at full blend.
+            float rwThinCov = mix( 1.0, mix( 1.0, 0.7, phW ), rwSub );
+            terrAlb = mix( terrAlb, rwSurface, rwSurfW * rwThinCov );
 
             // -- Dashed white centreline + thin painted edge lines. Only for
             // real lanes (>= 7 m) and only while a pixel still resolves them
@@ -274,7 +296,10 @@ ${DETAIL_WATER}
               // Paint covers ~0.3 m per line: at distance it can never be
               // brighter than its share of the pixel (no white dotted lines).
               float rwPaintInk = clamp( 0.30 / max( pxM, 0.05 ), 0.0, 1.0 );
-              terrAlb = mix( terrAlb, vec3( 0.82, 0.81, 0.76 ), rwPaint * rwMarkFade * 0.85 * rwPaintInk );
+              // Paint keeps its colour but loses contrast over the photo, so
+              // the satellite's own lane markings are not doubled by ours.
+              terrAlb = mix( terrAlb, vec3( 0.82, 0.81, 0.76 ),
+                             rwPaint * rwMarkFade * 0.85 * rwPaintInk * ( 1.0 - 0.4 * phW ) );
             }
           }
         }
