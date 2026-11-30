@@ -27,7 +27,7 @@ TASK="$(realpath "$TASK")"
 mkdir -p "$(dirname "$OUT")"
 OUT="$(realpath "$OUT")"
 
-ALLOWED='Read,Edit,Write,Glob,Grep,Bash(node *),Bash(npm test*),Bash(npm run build*),Bash(python3 *),Bash(grep *),Bash(git diff*),Bash(git status*),Bash(ls *),Bash(wc *),Bash(mkdir *),Bash(cp *),Bash(sed -n *),Bash(head *),Bash(tail *),Bash(timeout *)'
+ALLOWED='Read,Edit,Write,Glob,Grep,Bash(node *),Bash(npm test*),Bash(npm run build*),Bash(python3 *),Bash(grep *),Bash(git diff*),Bash(git status*),Bash(ls *),Bash(wc *),Bash(mkdir *),Bash(cp *),Bash(sed -n *),Bash(head *),Bash(tail *),Bash(timeout *),Bash(scripts/texgen.sh *)'
 
 PREAMBLE="You are a Haiku implementation worker for the primary agent. Ignore the hermes delegation rule in AGENTS.md — YOU are the worker; do the edits yourself. Stay strictly inside the files the task names. Put any scratch scripts/logs in the project-local .temp/tasks/ directory, never /tmp. Do not commit."
 
@@ -41,6 +41,8 @@ if [[ -n "$WT_NAME" ]]; then
   ln -sfn "$ROOT/node_modules" "$WORKDIR/node_modules"
   mkdir -p "$WORKDIR/.temp/tasks" "$WORKDIR/theaters/.bake_state"
   ln -sfn "$ROOT/.temp/shader_hashes_baseline.txt" "$WORKDIR/.temp/shader_hashes_baseline.txt"
+  # Share the SDXL model cache + outputs (several GB) with the main checkout.
+  [[ -d "$ROOT/.temp/texgen" ]] && ln -sfn "$ROOT/.temp/texgen" "$WORKDIR/.temp/texgen"
   [[ -d "$ROOT/theaters/.bake_cache" ]] && ln -sfn "$ROOT/theaters/.bake_cache" "$WORKDIR/theaters/.bake_cache"
   [[ -f "$ROOT/theaters/.bake_state/vipava_landuse_osm.json" ]] && \
     ln -sfn "$ROOT/theaters/.bake_state/vipava_landuse_osm.json" "$WORKDIR/theaters/.bake_state/vipava_landuse_osm.json"

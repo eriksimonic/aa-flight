@@ -614,7 +614,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
-| I-A53 | Nanos side texture (user going there in Free Cam) | OPEN, waiting for F8 marks |
+| I-A53 | Nanos flank does not look like rock formation; test generative textures | IN PROGRESS (tg1b, nr1) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
@@ -940,6 +940,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### I-A53 Texture on the Nanos side
 - Source: chat 2026-11-30 | "can we try to fix ie the texture ont the anos side, I go there with free camera."
 - Where: Nanos (above Vipava / Podnanos / Razdrto). Related: I-A12 (roads, "bad texture" 1n2) and I-A37 (rock/stony relief on Nanos).
-- Expected: to be defined by the user's F8 marks.
-- Status: OPEN. Waiting for the annotation; annot_wait is armed.
-- Gaps: what exactly looks wrong.
+- Annotation 20261130-232642-vec (2026-11-30 22:26): "Does nto look like a rok formation, this is now a task for generative image gen and we can test the usage of it"
+  - Mark 1 (pen, outline) around the bare-rock patch on the south-west Nanos flank: world (10299, 743, 11220), 1.05 km from camera 9470,1069,11783 hdg 60 pitch -20; 45.78684, 14.01970, 3.10 km at 303° from the Nanos summit/tower.
+- Expected: the bare patches read as a karst limestone rock formation (outcrops, ledges, scree) rather than blurry beige blobs with blocky, staircase edges.
+- Evidence: in annotated.png the rock patches are pale beige squares with aliased edges (a low-res mask, apparently) and a smeared ortho texture with no rock structure.
+- Plan (user direction): test generative imagery. tg1b adds img2img from the real ortho crop plus a free-prompt mode to the SDXL texgen tool and produces Nanos karst-rock candidates as a review batch. nr1 diagnoses where the blocky rock mask and texture come from and where a generated rock tile would plug in (knobs as tunables).
+- Status: IN PROGRESS (tg1b, nr1).
+- Gaps: integration of the chosen tile into the terrain shader (after the user picks candidates).
