@@ -25,6 +25,11 @@ const SKIRT_DEPTH = 1.6;  // embankment skirt below each road edge
 const WATER_LEVEL = 0.8;  // below this the road becomes a bridge
 const BRIDGE_DECK = 2.6;  // minimum bridge deck elevation above the sea
 const UV_METRES = 24;     // one texture repeat per 24 m of road
+// Bridge approach ramp: the deck eases from its raised height down to the
+// terrain over min(BRIDGE_RAMP_MAX, BRIDGE_RAMP_FRAC * span) at each end, so a
+// land-based span never stops in mid-air at the abutment.
+const BRIDGE_RAMP_MAX = 25;   // m
+const BRIDGE_RAMP_FRAC = 0.2; // fraction of span length
 
 // Real-world OSM roads: only ribbons this close to the camera are built.
 const CUSTOM_ROAD_RANGE = 26000;
@@ -229,6 +234,7 @@ export function buildRoadRibbonData(polylines, heightAt) {
       const hStart = localH[0];
       const hEnd = localH[n - 1];
       const totalD = dist[n - 1] || 1;
+      const maxEdgeHAt = new Float64Array(n);
       for (let i = 0; i < n; i++) {
         const p = pts[i];
         const rx = rightX[i];
@@ -238,12 +244,35 @@ export function buildRoadRibbonData(polylines, heightAt) {
         // Clear centerline AND both left/right deck edges so a bridge deck on
         // a steep cross-slope never dips under the uphill bank.
         const maxEdgeH = Math.max(localH[i], hL, hR);
+        maxEdgeHAt[i] = maxEdgeH;
         const t = dist[i] / totalD;
         const interp = hStart * (1 - t) + hEnd * t + DECK_LIFT;
         const minDeck = maxEdgeH < WATER_LEVEL
           ? Math.max(BRIDGE_DECK, maxEdgeH + 1.2)
           : (i === 0 || i === n - 1 ? maxEdgeH + DECK_LIFT : maxEdgeH + 1.2);
         deckY[i] = Math.max(interp, minDeck);
+      }
+      // Approach ramps: smoothstep from the abutment deck level (the ground at
+      // that end of the span, not the terrain under each sample, so a viaduct
+      // does not slide down the valley wall) up to the raised deck. Water
+      // abutments use BRIDGE_DECK, matching minDeck there.
+      const abutDeck = (k) => (maxEdgeHAt[k] < WATER_LEVEL ? BRIDGE_DECK : maxEdgeHAt[k] + DECK_LIFT);
+      const startDeck = abutDeck(0);
+      const endDeck = abutDeck(n - 1);
+      const rampLen = Math.min(BRIDGE_RAMP_MAX, BRIDGE_RAMP_FRAC * totalD);
+      if (rampLen > 0) {
+        for (let i = 0; i < n; i++) {
+          const fromStart = dist[i] <= totalD - dist[i];
+          const edgeD = fromStart ? dist[i] : totalD - dist[i];
+          if (edgeD >= rampLen) continue;
+          const groundDeck = fromStart ? startDeck : endDeck;
+          const u = Math.max(0, edgeD / rampLen);
+          const s = u * u * (3 - 2 * u);
+          // Never bury the deck: if the ground rises above the abutment part
+          // way along the approach, the deck rides on that ground instead.
+          const floorY = maxEdgeHAt[i] < WATER_LEVEL ? BRIDGE_DECK : maxEdgeHAt[i] + DECK_LIFT;
+          deckY[i] = Math.max(floorY, groundDeck + (deckY[i] - groundDeck) * s);
+        }
       }
       bridgeCount++;
     } else {

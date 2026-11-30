@@ -409,6 +409,52 @@ const hillHeight = (x, z) => 10 + 0.25 * x + 0.1 * z;
   net.dispose();
 }
 
+// ------------------------------------------------ 10. bridge approach ramps
+{
+  // Land-based span: abutments at 5 m, a 35 m plateau under the middle. Without
+  // the ramp the deck jumps from ~5.4 m to ~36 m within one 20 m sample.
+  const plateau = (x) => (x <= 20 || x >= 180 ? 5 : 35);
+  const deckSamples = (data) => {
+    const out = [];
+    const pos = data.positions;
+    for (let v = 0; v + 1 < pos.length / 3; v += 4) {
+      out.push({ x: pos[v * 3], y: pos[v * 3 + 1] });
+    }
+    return out;
+  };
+  const span = deckSamples(buildRoadRibbonData(
+    [{ width: 10, bridge: true, points: [{ x: 0, z: 0 }, { x: 200, z: 0 }] }],
+    plateau,
+  ));
+  check(span.length >= 4, `ramp: expected several deck samples (got ${span.length})`);
+  const first = span[0];
+  const last = span[span.length - 1];
+  check(Math.abs(first.y - (5 + DECK_LIFT)) < 0.01,
+    `ramp: start deck must sit on the abutment (y=${fmt(first.y)} m)`);
+  check(Math.abs(last.y - (5 + DECK_LIFT)) < 0.01,
+    `ramp: end deck must sit on the abutment (y=${fmt(last.y)} m)`);
+
+  const approach = span.filter((s) => s.x < 25);
+  let monotonic = true;
+  for (let i = 1; i < approach.length; i++) {
+    if (approach[i].y < approach[i - 1].y - 1e-6) monotonic = false;
+  }
+  check(monotonic, 'ramp: deck must rise monotonically over the approach');
+  check(approach.some((s) => s.x > 5 && s.y > 6 && s.y < 34),
+    'ramp: no approach sample sits between abutment and plateau height (still a step)');
+  const mid = span.filter((s) => s.x >= 40 && s.x <= 160);
+  check(mid.length > 0 && mid.every((s) => s.y >= 35.9),
+    'ramp: mid-span deck must keep its raised height');
+
+  // Short span: ramp = 20% of span (12 m), so the 25 m cap is not reached.
+  const short = deckSamples(buildRoadRibbonData(
+    [{ width: 10, bridge: true, points: [{ x: 0, z: 0 }, { x: 60, z: 0 }] }],
+    (x) => (x <= 5 || x >= 55 ? 5 : 35),
+  ));
+  check(Math.abs(short[0].y - (5 + DECK_LIFT)) < 0.01 && Math.abs(short[short.length - 1].y - (5 + DECK_LIFT)) < 0.01,
+    'ramp: short span must still land on the abutments');
+}
+
 // -------------------------------------------------------------------- report
 if (failures.length) {
   console.error(`ROADNET CHECKS FAILED (${failures.length}/${checks}):`);

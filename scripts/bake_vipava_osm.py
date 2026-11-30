@@ -192,7 +192,12 @@ BRIDGE_CLASSES = {"motorway", "trunk", "primary", "secondary"}
 # Base road network: classes and the legacy import widths (m) the runtime
 # and scripts/bake_roads/common.legacy_width_m() were tuned on. The class is
 # stored as "hw" too, so the road SDF uses real carriageway widths.
-ROAD_CLASS_W = {"motorway": 22, "trunk": 16, "primary": 13, "secondary": 10}
+ROAD_CLASS_W = {"motorway": 22, "trunk": 16, "primary": 13, "secondary": 10,
+                "tertiary": 7, "tertiary_link": 5, "unclassified": 5}
+# Classes added after the original four. They never seed bridge matching (a
+# tertiary road beside a secondary viaduct must not turn into a bridge deck),
+# and their own bridge=yes ways keep b:1 so the RoadNetwork still draws them.
+MINOR_CLASSES = frozenset({"tertiary", "tertiary_link", "unclassified"})
 
 _LOCAL_SPECS = {
     "buildings": {"ways": [[("building", None)], [("man_made", {"tower"})]],
@@ -557,22 +562,98 @@ def point_seg_dist(px, pz, x1, z1, x2, z2):
     return math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz))
 
 
+MINOR_SIMPLIFY_TOL_M = 2.0
+
+
+def _rdp(pts, tol):
+    """Iterative Ramer-Douglas-Peucker on [[x, z], ...] (no recursion limit)."""
+    if len(pts) < 3:
+        return list(pts)
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        i0, i1 = stack.pop()
+        x0, z0 = pts[i0]
+        x1, z1 = pts[i1]
+        dx, dz = x1 - x0, z1 - z0
+        l2 = dx * dx + dz * dz
+        best, best_d = -1, -1.0
+        for i in range(i0 + 1, i1):
+            px, pz = pts[i]
+            if l2 == 0.0:
+                d = math.hypot(px - x0, pz - z0)
+            else:
+                t = max(0.0, min(1.0, ((px - x0) * dx + (pz - z0) * dz) / l2))
+                d = math.hypot(px - (x0 + t * dx), pz - (z0 + t * dz))
+            if d > best_d:
+                best, best_d = i, d
+        if best > 0 and best_d > tol:
+            keep[best] = True
+            stack.append((i0, best))
+            stack.append((best, i1))
+    return [p for p, k in zip(pts, keep) if k]
+
+
+MINOR_TOUCH_M = 6.0   # a minor way whose end lies this close to a bridge is kept
+_TOUCH_CELL_M = 25.0
+
+
+def _touches_bridge(pt, bridge_grid):
+    x, z = pt
+    cx, cz = math.floor(x / _TOUCH_CELL_M), math.floor(z / _TOUCH_CELL_M)
+    for dx in (-1, 0, 1):
+        for dz in (-1, 0, 1):
+            for px, pz in bridge_grid.get((cx + dx, cz + dz), ()):
+                if math.hypot(px - x, pz - z) <= MINOR_TOUCH_M:
+                    return True
+    return False
+
+
 def pbf_base_roads(bbox):
     """motorway..secondary from the local extracts, legacy widths + class tag.
     Tunnel bores are dropped (they would put traffic and asphalt on the ridge
-    above, see TERRAIN_BAKE_DECISIONS D4)."""
+    above, see TERRAIN_BAKE_DECISIONS D4).
+
+    MINOR_CLASSES (tertiary, tertiary_link, unclassified) are kept ONLY when
+    the way is a bridge or one of its ends meets a bridge way (<= MINOR_TOUCH_M).
+    Every other minor street is already drawn from the streets bin and its
+    surfaces from the baked road SDF rasters, so carrying all ~34k of them here
+    pushed vipava_osm.json past its size budget. Kept minor ways are also
+    simplified to MINOR_SIMPLIFY_TOL_M."""
     pbfs = osm_local.require_pbfs()
     roads = osm_pbf.extract_roads_from_pbf(pbfs, bbox, ROAD_CLASS_W, LAT0, LON0)
-    out = []
+    roads = [r for r in roads if r.get("t") != 1]
+
+    bridge_grid = {}
     for r in roads:
-        if r.get("t") == 1:
-            continue
-        rec = {"w": r["w"], "hw": r["hw"], "pts": r["pts"]}
         if r.get("b") == 1:
+            for x, z in r["pts"]:
+                key = (math.floor(x / _TOUCH_CELL_M), math.floor(z / _TOUCH_CELL_M))
+                bridge_grid.setdefault(key, []).append((x, z))
+
+    out = []
+    dropped_minor = 0
+    for r in roads:
+        pts = r["pts"]
+        if len(pts) < 2:
+            continue
+        is_bridge = r.get("b") == 1
+        if r["hw"] in MINOR_CLASSES and not is_bridge:
+            if not (_touches_bridge(pts[0], bridge_grid)
+                    or _touches_bridge(pts[-1], bridge_grid)):
+                dropped_minor += 1
+                continue
+        if r["hw"] in MINOR_CLASSES:
+            pts = _rdp(pts, MINOR_SIMPLIFY_TOL_M)
+            if len(pts) < 2:
+                continue
+        rec = {"w": r["w"], "hw": r["hw"], "pts": pts}
+        if is_bridge:
             rec["b"] = 1
         out.append(rec)
-    print(f"Roads: {len(out)} motorway..secondary ways from {len(pbfs)} cached "
-          f".osm.pbf ({len(roads) - len(out)} tunnels dropped)")
+    print(f"Roads: {len(out)} ways from {len(pbfs)} cached .osm.pbf "
+          f"({dropped_minor} minor non-bridge ways dropped)")
     return out
 
 
@@ -665,6 +746,8 @@ def load_roads(force, reuse=False):
         match = None
         best_key = None
         for ri, x1, z1, x2, z2 in index.candidates(mid_x, mid_z):
+            if base[ri].get("hw") in MINOR_CLASSES:
+                continue
             ratio = base_lengths[ri] / max(1e-6, seg_len)
             if not (0.75 <= ratio <= 1.4):
                 continue

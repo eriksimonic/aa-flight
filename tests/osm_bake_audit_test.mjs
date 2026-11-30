@@ -200,6 +200,13 @@ check(bridged.every((r) => Array.isArray(r.pts) && r.pts.length >= 2 &&
   'every bridged road has finite polyline points');
 check(osm.roads.length > bridged.length, 'non-bridge roads are preserved');
 
+// Lozice (way 1278239686, unclassified, asphalt): the road was dropped by the
+// class filter before tertiary/unclassified were added to ROAD_CLASS_W.
+const LOZICE_POINT = [9646, 12703];
+const lozice = osm.roads.filter((r) => r && r.hw === 'unclassified' && Array.isArray(r.pts) && r.pts.length >= 2 &&
+  distToPolyline(LOZICE_POINT[0], LOZICE_POINT[1], r.pts) <= 6);
+check(lozice.length > 0, 'Lozice: an unclassified road must pass within 6 m of (9646, 12703)');
+
 // Both carriageways of the H4 viaduct near Vipavski Križ (OSM ways 72569538 and
 // 72569545, both bridge=yes) must stay bridge-flagged polylines. Before the fix
 // one of them lost b:1 when the bridge matching reused the same base road.
