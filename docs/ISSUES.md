@@ -508,6 +508,14 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Status: IN PROGRESS. Worker tune1 (framework + exposure demo knob). Night-light knobs get wired after nh1b/nd1 land.
 - Gaps: whole feature.
 
+### I-C34 Live tuning sessions: click → knob appears → tune together
+- Source: chat 2026-11-30 | "would be even more efective if we do it live ir now I am looking at the night landscape and I can clikc and tel youwhat to change + you could dynamicy crate the controls that can be tuned? for each of those settigs that we tune, when a contrl is built then it can be reused as now we are still in guess game."
+- Where: tune panel (I-C32) + F8 annotator + bridge.
+- Expected: the user clicks a spot and says what is wrong; the agent maps it to the responsible layer and moves its knobs live (`tune_set`) while the user watches; a missing knob is added on the spot and appears in the panel through HMR; every knob stays in the registry for reuse; the user's accepted values are saved with `tune_save`.
+- Plan: (1) land tune1; (2) tune2: runtime `tune_define` bridge tool (bind a knob to an existing uniform without a code edit), a "pick" mode in the panel (click → shows the knobs for the layers at that point), knobs tagged by layer; (3) after nh1b/nd1 land, a knob pass that turns every night-light look constant into a tunable; (4) first live night-light session.
+- Status: OPEN (queued behind tune1, nh1b, nd1).
+- Gaps: whole feature.
+
 ### I-C33 Review page for worker results
 - Source: same chat as I-C32.
 - Where: dev page `/__review/`.
@@ -860,6 +868,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C23 | HD ortho landscape goal | LANDED-UNVERIFIED (a5ad9f7, 0483bb1) |
 | I-C32 | Live tuning panel (tunables) | IN PROGRESS (tune1) |
 | I-C33 | Review page for worker results | IN PROGRESS (rev1) |
+| I-C34 | Live tuning sessions (click → knob → tune) | OPEN |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
