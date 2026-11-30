@@ -41,8 +41,13 @@ if [[ -n "$WT_NAME" ]]; then
   ln -sfn "$ROOT/node_modules" "$WORKDIR/node_modules"
   mkdir -p "$WORKDIR/.temp/tasks" "$WORKDIR/theaters/.bake_state"
   ln -sfn "$ROOT/.temp/shader_hashes_baseline.txt" "$WORKDIR/.temp/shader_hashes_baseline.txt"
-  # Share the SDXL model cache + outputs (several GB) with the main checkout.
-  [[ -d "$ROOT/.temp/texgen" ]] && ln -sfn "$ROOT/.temp/texgen" "$WORKDIR/.temp/texgen"
+  # Share only the SDXL model cache (~7 GB, read by Docker, never by the worker) with the
+  # main checkout. in/ and out/ stay real worktree dirs: the worker sandbox refuses to
+  # write through symlinks that leave the worktree.
+  if [[ -d "$ROOT/.temp/texgen/hf_cache" ]]; then
+    mkdir -p "$WORKDIR/.temp/texgen"
+    ln -sfn "$ROOT/.temp/texgen/hf_cache" "$WORKDIR/.temp/texgen/hf_cache"
+  fi
   [[ -d "$ROOT/theaters/.bake_cache" ]] && ln -sfn "$ROOT/theaters/.bake_cache" "$WORKDIR/theaters/.bake_cache"
   [[ -f "$ROOT/theaters/.bake_state/vipava_landuse_osm.json" ]] && \
     ln -sfn "$ROOT/theaters/.bake_state/vipava_landuse_osm.json" "$WORKDIR/theaters/.bake_state/vipava_landuse_osm.json"
