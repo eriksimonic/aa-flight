@@ -1,5 +1,18 @@
 // Micro-roughness sheen, injected where the outgoing radiance is summed.
 export const DETAIL_SHEEN = /* glsl */`
+  // 0) Mountain self-shadow (terrain_shadow.js): sunlit fraction from the CPU
+  // horizon sweep, one texture fetch. Fades out at the window border and at
+  // sunrise/sunset so there is no hard flicker. Computed first because the
+  // sheen below and the direct term both scale by it.
+  float mtnLit = 1.0;
+  if ( uTerrShadowOn > 0.5 ) {
+    vec2 msUv = ( vTerrWorld.xz - uTerrShadowBounds.xy ) * uTerrShadowBounds.zw;
+    float msEdge = min( min( msUv.x, 1.0 - msUv.x ), min( msUv.y, 1.0 - msUv.y ) );
+    float msIn = smoothstep( 0.0, 0.06, msEdge );          // fade out at the window border
+    float msSun = smoothstep( 0.02, 0.10, uTerrSunDir.y );  // no hard shadows at sunrise/sunset flicker
+    mtnLit = mix( 1.0, texture2D( uTerrShadowTex, clamp( msUv, 0.0, 1.0 ) ).r, msIn * msSun );
+  }
+
   // 1b) Micro-roughness: rough ground scatters, smooth ground glints.
   vec3 terrV = normalize( cameraPosition - vTerrWorld );
   vec3 terrH = normalize( uTerrSunDir + terrV );
@@ -10,7 +23,7 @@ export const DETAIL_SHEEN = /* glsl */`
   terrRough = clamp( terrRough + forestMask * 0.25, 0.05, 1.0 );
   float terrGlint = pow( max( dot( terrNp, terrH ), 0.0 ), mix( 90.0, 6.0, terrRough ) );
   vec3 terrSheenTerm = uTerrSunColor * ( terrGlint * ( 1.0 - terrRough )
-    * uTerrSheen * bumpFade );
+    * uTerrSheen * bumpFade * mtnLit );
   outgoingLight += terrSheenTerm;
 
   // 2) Soft drifting cloud shadows: two low-frequency masks (~1.8 km) advected
@@ -26,7 +39,7 @@ export const DETAIL_SHEEN = /* glsl */`
   float cloudB = thNoise( cloudP * 1.73 + vec2( 13.0, 7.0 ), 227.0 ).x;
   float cloudMask = smoothstep( 0.54, 0.84, cloudA * 0.62 + cloudB * 0.38 );
   float cloudShadow = 1.0 - 0.20 * cloudMask * cloudSun * cloudPx;
-  reflectedLight.directDiffuse *= cloudShadow;
+  reflectedLight.directDiffuse *= cloudShadow * mtnLit;
   outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse
     + totalEmissiveRadiance + terrSheenTerm;
 

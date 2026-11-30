@@ -15,6 +15,11 @@ uniform vec3 uTerrSunDir;
 uniform vec3 uTerrSunColor;
 uniform float uTerrTime;
 uniform vec3 uTerrSkyColor;
+// Mountain self-shadow (terrain_shadow.js): R = sunlit fraction over a
+// window (xMin, zMin, 1/spanX, 1/spanZ); off until the first sweep lands.
+uniform sampler2D uTerrShadowTex;
+uniform vec4 uTerrShadowBounds;
+uniform float uTerrShadowOn;
 
 // Baked Esri World Imagery tiers (vipava only). Bounds are
 // vec4( xMin, zMin, 1/spanX, 1/spanZ ); every JPEG is stored flipY = false, so

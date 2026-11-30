@@ -5,6 +5,8 @@ import { PALETTES } from './terrain/palettes.js';
 import { neutralOrthoArrayTexture } from './terrain/ortho_tiles.js';
 import { ORTHO_META_URL, WATER_META_URL, LAND_META_URL, LANDUSE_META_URL, neutralOrthoTexture, neutralEditColorTexture, neutralSeaTexture, neutralRiverTexture, neutralCoastTexture, neutralRoadTexture, neutralCityTexture, neutralLanduseTexture } from './terrain/textures.js';
 import { createDetailUniforms, createDetailMaterial } from './terrain/detail_material.js';
+import { TerrainShadow } from './terrain/terrain_shadow.js';
+import { terrainHeight } from './terrain.js';
 import { applyMixin } from '../core/mixin.js';
 import { TerrainTextureMethods } from './terrain/view_textures.js';
 import { TerrainTileMethods } from './terrain/view_tiles.js';
@@ -56,6 +58,10 @@ export class TerrainView {
     this._glowVol = null;        // volumetric glow over the bright towns (town_glow_volume.js)
     this.detailUniforms = createDetailUniforms(this);
     this.material = createDetailMaterial(this.detailUniforms);
+    // Mountain self-shadows (CPU horizon sweep). Always constructed, but the
+    // preset gate in update() keeps it off (no work, no GPU texture) on 'low'.
+    this.terrainShadow = new TerrainShadow({ heightAt: (x, z) => terrainHeight(x, z) });
+    this._terrShadowFailed = false;
 
     this.tiles = new Map();       // key -> mesh
     this._stale = new Set();      // keys kept alive until LOD replacements build
@@ -117,6 +123,7 @@ export class TerrainView {
     this.detailUniforms.uTerrTime.value += dt;
     // Drives the single-surface sea waves, beach foam and river flow.
     this.detailUniforms.uTime.value += dt;
+    this._updateTerrainShadow(camera);
     this.timeSinceRebuild += dt;
     const moved = Math.hypot(_cam.x - this.lastBuildX, _cam.z - this.lastBuildZ);
 
@@ -146,6 +153,27 @@ export class TerrainView {
         this._nightLights.material.uniforms.uSizeScale.value = 900 * proj.elements[5];
       }
     }
+  }
+
+  // Mountain self-shadow: budgeted CPU work, then bind the uniforms. The
+  // preset is read every frame so a live switch to 'low' turns it off.
+  _updateTerrainShadow(camera) {
+    const ts = this.terrainShadow;
+    if (!ts || !camera) return;
+    ts.enabled = !this._terrShadowFailed && !(this.preset && this.preset.name === 'low');
+    if (ts.enabled) {
+      try {
+        ts.update(camera.position, this.detailUniforms.uTerrSunDir.value);
+      } catch (err) {
+        this._terrShadowFailed = true;
+        ts.enabled = false;
+        console.warn('Mountain shadows disabled after a terrain height error:', err);
+      }
+    }
+    const u = this.detailUniforms;
+    u.uTerrShadowTex.value = ts.ready && ts.texture ? ts.texture : this._neutralTerrShadow;
+    u.uTerrShadowBounds.value = ts.bounds;
+    u.uTerrShadowOn.value = ts.ready && ts.enabled ? 1 : 0;
   }
 
   /**

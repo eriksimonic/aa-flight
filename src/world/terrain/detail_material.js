@@ -5,6 +5,19 @@ import { createOrthoTileUniforms } from './ortho_tiles.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, neutralLakeTexture, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_ALBEDO, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
 
+// 1x1 fully-lit red texture: the always-legal sampler default for the mountain
+// shadow (uTerrShadowOn = 0 keeps it out of the lighting).
+function neutralTerrShadowTexture() {
+  const tex = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Shared uniforms for the terrain detail pass. `view` must already carry the
  * neutral 1x1 textures (`_neutralOrtho`, ...) so the fallbacks are shared.
@@ -15,6 +28,7 @@ export function createDetailUniforms(view) {
   // Shared neutral lake map (A = 0): stored on the view so the water binder can
   // fall back to the same texture when a lake bind is cleared.
   if (!view._neutralLake) view._neutralLake = neutralLakeTexture();
+  if (!view._neutralTerrShadow) view._neutralTerrShadow = neutralTerrShadowTexture();
   return {
     uTerrRockLight: { value: new THREE.Color(0xffffff) },
     uTerrRockMid: { value: new THREE.Color(0xffffff) },
@@ -94,6 +108,10 @@ export function createDetailUniforms(view) {
     uLanduse: { value: view._neutralLanduse },
     uLanduseBounds: { value: waterBoundsVec4(LANDUSE_TIERS.hd) },
     uHasLanduse: { value: 0 },
+    // Mountain self-shadow: neutral 1x1 (fully lit) and off until a sweep lands.
+    uTerrShadowTex: { value: view._neutralTerrShadow },
+    uTerrShadowBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uTerrShadowOn: { value: 0 },
     uTime: { value: 0 },
   };
 }
