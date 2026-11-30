@@ -163,7 +163,8 @@ export class TerrainView {
     ts.enabled = !this._terrShadowFailed && !(this.preset && this.preset.name === 'low');
     if (ts.enabled) {
       try {
-        ts.update(camera.position, this.detailUniforms.uTerrSunDir.value);
+        // 1.5 ms/frame: a full window fill spreads over ~2 s instead of spiking frames.
+        ts.update(camera.position, this.detailUniforms.uTerrSunDir.value, 1.5);
       } catch (err) {
         this._terrShadowFailed = true;
         ts.enabled = false;
