@@ -148,9 +148,37 @@ function describeMarkWorld(probe) {
   return parts.join(', ');
 }
 
+// note.md for a review submission (kind: 'review', written by mcp/review/plugin.mjs).
+function renderReviewMarkdown(n) {
+  const r = n.review && typeof n.review === 'object' ? n.review : {};
+  const items = Array.isArray(r.items) ? r.items : [];
+  const counts = { keep: 0, reject: 0, comment: 0 };
+  for (const it of items) if (counts[it.verdict] !== undefined) counts[it.verdict] += 1;
+  const lines = [];
+  lines.push(`# Review ${r.batch ?? '?'}  (${n.createdAt ?? '?'})`);
+  lines.push('');
+  if (r.title) lines.push(`Batch: ${r.title}`);
+  if (typeof r.summary === 'string' && r.summary.trim()) lines.push(`Summary: ${r.summary.trim().replace(/\s*\n\s*/g, ' / ')}`);
+  if (Array.isArray(r.issues) && r.issues.length) lines.push(`Issues: ${r.issues.join(', ')}`);
+  if (r.worker) lines.push(`Worker: ${r.worker}`);
+  lines.push(`Verdicts: keep ${counts.keep} · reject ${counts.reject} · comment ${counts.comment}`);
+  lines.push('');
+  lines.push(`**Note:** ${typeof n.note === 'string' ? n.note : ''}`);
+  lines.push('');
+  lines.push('## Items');
+  if (items.length === 0) lines.push('(none rated)');
+  items.forEach((it, i) => {
+    const text = typeof it.comment === 'string' && it.comment ? ` — "${it.comment}"` : '';
+    lines.push(`${i + 1}. [${it.verdict}] ${it.name}${text}`);
+  });
+  lines.push('');
+  return lines.join('\n');
+}
+
 // note.md: agent-readable summary of one annotation (contract C4).
 export function renderNoteMarkdown(noteJson) {
   const n = noteJson && typeof noteJson === 'object' ? noteJson : {};
+  if (n.kind === 'review') return renderReviewMarkdown(n);
   const lines = [];
   lines.push(`# Annotation ${n.id ?? '?'}  (${n.createdAt ?? '?'})`);
   lines.push('');

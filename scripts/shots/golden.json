@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "Golden reference views for review batches. Each view's reference is the raw.png of its source annotation dir (source). make_review.mjs compares each new 'after' capture of that view with the reference and flags drift above --drift-threshold (default 0.5 mean diff).",
+  "views": [
+    {
+      "name": "ann_5af_ref",
+      "camera": { "x": -1082, "y": 4485, "z": 6329, "heading": 356, "pitch": -30, "fov": 60, "hour": 22, "freeze": true },
+      "source": ".temp/annotations/20261130-220628-5af",
+      "quote": "thsi looks good"
+    },
+    {
+      "name": "ann_j1a_target",
+      "camera": { "x": 326, "y": 3646, "z": 6820, "heading": 317, "pitch": -38, "fov": 60, "hour": 22, "freeze": true },
+      "source": ".temp/annotations/20261130-220827-j1a",
+      "quote": "basicly this is the texture that i expet from the distance and it looks grat"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Falcon review</title>
+<link rel="stylesheet" href="/__review/review.css">
+</head>
+<body>
+<header id="top">
+  <a href="/__review/" class="brand">Falcon review</a>
+  <span id="crumb"></span>
+  <span class="spacer"></span>
+  <span id="status" role="status"></span>
+</header>
+<main id="app"><p class="muted">Loading…</p></main>
+<div id="help" hidden>
+  <div class="help-box">
+    <h3>Keys</h3>
+    <table>
+      <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd> / <kbd>[</kbd> <kbd>]</kbd></td><td>previous / next item</td></tr>
+      <tr><td><kbd>K</kbd> / <kbd>R</kbd> / <kbd>C</kbd></td><td>keep / reject / comment on this item</td></tr>
+      <tr><td><kbd>M</kbd></td><td>cycle view: side, wipe, flick, diff</td></tr>
+      <tr><td><kbd>Space</kbd></td><td>flick: switch before / after (enters flick view)</td></tr>
+      <tr><td>click image</td><td>4x pixel zoom of before and after at that point (click / <kbd>Esc</kbd> closes)</td></tr>
+      <tr><td><kbd>Z</kbd></td><td>4x zoom at the pointer position (toggle)</td></tr>
+      <tr><td><kbd>G</kbd></td><td>show or hide the golden panel</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>send the review (writes verdicts.json and one inbox annotation)</td></tr>
+      <tr><td><kbd>?</kbd></td><td>this help</td></tr>
+    </table>
+  </div>
+</div>
+<script type="module" src="/__review/review.js"></script>
+</body>
+</html>

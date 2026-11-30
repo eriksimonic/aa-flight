@@ -88,6 +88,13 @@ see `scripts/shots/README.md` "Live mode". The user accepts brief main-window in
 
 **Look parameters are tunables.** Any value that changes how the world looks (exposure, fog, tints, light levels, shader constants) must be registered with `defineTunable` in `src/core/tunables.js` and read through `getTunable` or `bindUniform`, not hard-coded. The user picks the values live in the tune panel (Ctrl+Shift+K) and presses Save, which writes `src/config/tunables.json`. Do not tune look values by guessing constants; expose them and let the user choose. See `docs/features/44-live-tuning-panel.md`.
 
+**Review batches:** worker results are checked on the dev-only review page `/__review/` (`docs/features/45-review-page.md`).
+Build a batch with `node scripts/review/make_review.mjs --before <dir> --after <dir> --title "<what we review>" [--summary "<what changed>"] [--hints hints.json] [--issues I-..] [--worker <name>] --open`
+(before/after/diff/golden drift). Batches are always stored in the MAIN checkout's `.temp/review/` (even from a worktree).
+`--open` pops a "Review ready: <title>" banner in the user's game tab (`--open-browser` = xdg-open fallback).
+The user rates each item keep/reject/comment and sends; the verdicts land as one review annotation in the main inbox.
+Golden views (`scripts/shots/golden.json`) flag drift against the source annotation's `raw.png` (mean > 0.5 or > 0.5% px off by > 24/255).
+
 ### 1d. Live dev bridge & user annotations (`docs/features/42-dev-agent-bridge-and-annotator.md`)
 
 While the user runs `npm run dev`, the Vite server hosts the game bridge on `127.0.0.1:5179`
