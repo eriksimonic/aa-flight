@@ -319,9 +319,9 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "bled isle has no ground."
 - Where: Lake Bled, Blejski otok (world 15756,477,-52737; 46.36234, 14.09007)
 - Expected: The island (with its church) stands on land above the lake surface, not floating in water.
-- Status: OPEN — worker b1 IN-PROGRESS
+- Status: LANDED 11da051, verified at Bled only — b1: inner rings and closed natural=island / place=islet|island ways (≥100 m²) are kept as holes, keyhole-joined to the lake outer ring (1294 islands in 159 lakes/riverbanks), plus a full theater re-bake. Bled shot `.temp/shots/b1_after/bled_island_6a3.png`: the island is land with its church. Spot-check of other islands for keyhole seam artefacts → b1c (Haiku) running.
 - Evidence: root cause from code: scripts/bake_vipava_water.py drops inner rings of multipolygon lakes ("inner islands dropped, as for plain way lakes"), so the lake polygon fills over the island and the DEM is flattened under it.
-- Gaps: fix must be generic (all lake islands / inner rings, plus natural=island|islet ways inside lakes), not Bled-only. Needs a before/after shot from the 6a3 camera.
+- Gaps: other islands not yet checked (b1c); keyhole seam could show as a thin line in the lakes raster.
 
 ---
 
@@ -387,28 +387,45 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "grad see see colors can be infered from satalite imaginaray so the wont look like a malidavas as grado are is very green. tihs is overal texture feal fix."
 - Where: Grado / Marano lagoon and the Gulf of Trieste (camera -29741,4415,24516 hdg 309 pitch -44); slab at pins 1 and 5 (world -32110,1,21615 and -33254,1,23015)
 - Expected: Water tint is derived from the satellite (ortho) colour, so it is murky green/olive-teal where the real water is, with no Maldives turquoise. The blocky dark-green slab with sawtooth edges on the sea is gone.
-- Status: OPEN — sea1 attempt (ortho-ratio multiply) amplified cyan → reverted; found the "slab" is a real low spit (ortho olive), jagged edge = far-LOD sea-pinned vertices. sea2 (Haiku) STILL RUNNING (ortho-chroma target in water.glsl.js; spit edge). sea3 spec (`.temp/tasks/sea3_spec.md`, covers defects 1-4 below) runs next in worktree sea1 — on Opus if sea2 fails (rule: failed Haiku implementation → Opus). | UPDATE: sea2 FAILED (Grado still teal-grey — Beer-Lambert absorption pushes back to cyan; land colour leaked into shallow water at coast_trieste; sawtooth unchanged; disabling sea-pin did not change it) → escalated: sea3 on OPUS running (worktree sea1) covering defects 1-4.
+- Status: OPEN — sea1 attempt (ortho-ratio multiply) amplified cyan → reverted; found the "slab" is a real low spit (ortho olive), jagged edge = far-LOD sea-pinned vertices. sea2 (Haiku) STILL RUNNING (ortho-chroma target in water.glsl.js; spit edge). sea3 spec (`.temp/tasks/sea3_spec.md`, covers defects 1-4 below) runs next in worktree sea1 — on Opus if sea2 fails (rule: failed Haiku implementation → Opus). | UPDATE: sea2 FAILED (Grado still teal-grey — Beer-Lambert absorption pushes back to cyan; land colour leaked into shallow water at coast_trieste; sawtooth unchanged; disabling sea-pin did not change it) → escalated: sea3 on OPUS running (worktree sea1) covering defects 1-4. | UPDATE: sea3 ran out of 90 turns — left an uncommitted coast_sdf bake fix (far-field re-sign of mask blobs not connected to OSM coast: targets square islets + inland sea squares), no colour change, no after-shots. → sea4 (Opus continuation, 120 turns) running: verify coast fix, then colour (defect 1). | UPDATE: sea4 LANDED 7b483ba (coast SDF re-signs detached EMODnet shoals, shore distance clamped to OSM, ortho-fitted olive/blue-green palette in water.glsl.js). VERIFIED on main (`.temp/shots/sea4_main/{user_grado,annot_slab}.png` vs `.temp/tasks/sea3_user_view_main.png`): defect 1 turquoise → olive/green-grey FIXED; defect 2 square islets with foam rims GONE; defect 3 staircase marsh rectangles GONE; defect 4 spit sawtooth not visible at these views. Kept OPEN for the gaps below.
 - Follow-up (chat 2026-11-30 ~20:05): "the grado are is stll no ok". The user's view on main (camera -39568.6,2344.2,24906.7 hdg 331 pitch -39; `.temp/tasks/sea3_user_view_main.png`) shows: (1) turquoise sea/lagoon; (2) square dark-green islets with rounded white foam rims offshore; (3) blocky staircase light-blue water rectangles over the marsh north of Grado; (4) plus the spit sawtooth from ra1.
 - Evidence: the annotated shot shows saturated turquoise water and a staircase-edged green slab offshore.
-- Gaps: needs shots of ra1, Grado from 1 km, Piran/Koper and open Adriatic.
+- Gaps: (a) blotchy teal/blue sediment patches in the near-shore band (visible in both views); (b) lagoon/marsh ponds are still slate-blue: a different lake shader draws them, and they need the same ortho palette; (c) open sea slightly too green; (d) no shots yet of Grado from 1 km, Piran/Koper or the open Adriatic.
 
 ### I-A41 Near roads look like flat black geometry strips; wedge gaps at joints
 - Source: annotation 20261130-195723-hh9 (2026-11-30 18:57)
 - User said: "the road look like they are geometry, do they need to be?"
 - Where: Karst road near Krajna vas (world -7050,263,13227, 72 m from camera -7060,297,13289 hdg 5 pitch -27); all road ribbons
 - Expected: Roads read as asphalt laid into the terrain (grey, grain, lit, soft shoulder), with no light wedge cracks at segment joints.
-- Status: OPEN — rg1 (Haiku) answered the question: ground roads are already SDF-painted into the terrain (world.js:29 bridgesOnly); only bridges and approach stubs are geometry, and the black strip is one of those. Its ribbon fix failed: the wedges are still visible and roadnet_test broke. Escalated to **rg1b (Opus)** for the joint fix and the asphalt look.
+- Status: CLOSED (d20ce68) — rg1 (Haiku) answered the question: ground roads are already SDF-painted into the terrain (world.js:29 bridgesOnly); only bridges and approach stubs are geometry, and the black strip is one of those. Its ribbon fix failed: the wedges are still visible and roadnet_test broke. Escalated to **rg1b (Opus)** for the joint fix and the asphalt look. | rg1b LANDED d20ce68: the black strip was BuildingSystem town-street ribbons (street_ribbons.js), not RoadNetwork; joints now share one bisector cross-section (wedges gone), terrain-lit asphalt with procedural grain, roadnet 1/cos miter removed. Verified on the hh9 view: `.temp/shots/rg1b_landed/rg1b_after/annot_pin1.png` vs `rg1_before/` (no wedges, mid-grey instead of black); baseline views stayed within noise.
 - Moiré/tile seam in the same view → I-A42 (tm1) and I-A39.
 - Evidence: the annotated shot shows a uniform near-black ribbon with light triangular gaps at joints. The same view also shows a hard terrain tile seam and coarse striped field texture (moiré) — not yet assigned.
-- Gaps: the terrain tile seam and field stripes in the hh9 view need their own worker (after cs1, which may cover the seam).
+- Gaps: the terrain tile seam and field stripes in the hh9 view need their own worker (after cs1, which may cover the seam). Ribbon is still a bit darker/less warm than the photo-blended SDF road; junctions of 3+ streets keep square ends; hairpins >120° keep a tiny notch; gravel ribbons have no grain. Long term: move town streets to SDF paint.
 
 ### I-A42 Fields blurry/blocky with moiré stripes — use local image-gen textures
 - Source: chat 2026-11-30 ("can we use image gen local llm to genrate textures for fields and similar areas to use them to be baked in?" / "can you set up it use docker contaire for it." / "and add docuemtnaion how to use it then") + annotation 20261130-200013-cyd (2026-11-30 19:00) "apply the texture gen here."
 - Where: Karst plateau near Pliskovica / Krajna vas (pin world -7316,258,13178; camera -7020,1076,13196 hdg 258 pitch -70); also the field stripes in hh9 (I-A41 gap)
 - Expected: crisp, natural field/meadow/vineyard/karst-grass detail baked from locally generated seamless textures; no moiré stripes.
-- Status: OPEN — tg1 (Docker SDXL generator in tools/texgen + docs/features/43) IN-PROGRESS, then tg1b (img2img "enhance the real ortho" + free-prompt modes, per user: "we can use the real texture and instruct the gen to enahance it .. or describe what it should look like"). tg2 done (code-reading; `.temp/tasks/tg2.report.md`): moiré = row-pattern Nyquist fade too permissive (open_land.glsl.js:120-147, fragment_pars.glsl.js:247-249) → tm1 IN-PROGRESS. Integration plan T1 (bake tiles → 512² DataArrayTexture) + T2 (shader luminance overlay) waits for tg1 output. | tm1 landed e3754ff: hh9 diagonal/horizontal field stripes largely gone in worker shots; cyd not verified, close-range rows not verified. Docker image falcon-texgen built; first generation (wheat_field_ripe) running.
+- Status: OPEN — tg1 LANDED 40d0d60 (Docker SDXL generator tools/texgen + docs/features/43; generation verified: wheat_field_ripe 2 seeds, ~8 s/1024² tile, seamless). Next: Texture Lab I-C30 (tx1) to assess tiles, then tg1b (img2img "enhance the real ortho" + free-prompt modes, per user: "we can use the real texture and instruct the gen to enahance it .. or describe what it should look like"). tg2 done (code-reading; `.temp/tasks/tg2.report.md`): moiré = row-pattern Nyquist fade too permissive (open_land.glsl.js:120-147, fragment_pars.glsl.js:247-249) → tm1 IN-PROGRESS. Integration plan T1 (bake tiles → 512² DataArrayTexture) + T2 (shader luminance overlay) waits for tg1 output. | tm1 landed e3754ff: hh9 diagonal/horizontal field stripes largely gone in worker shots; cyd not verified, close-range rows not verified. Docker image falcon-texgen built; first generation (wheat_field_ripe) running.
 - Evidence: —
 - Gaps: integration into the terrain shader + bake step is pending tg2's plan.
+
+
+### I-A43 Clouds need work: plane shake + white radial streaks/smear when flying in/through clouds
+- Source: annotation 20261130-202209-w9j (2026-11-30 19:22) "the plane shakes an those white strikes apera, this is somethign to do with the clouds, log tis as clouds need work" + annotation 20261130-202308-07e (19:23) "simial smear and defects when passing trought a cloud. note for later work"
+- Where: cockpit view, fov 140, sunset. w9j: camera -11149,845,1549 hdg 256 pitch 36, jet 2763 ft / 297 kts, near the cloud base (box on sky). 07e: camera -12431,1864,1868 hdg 253 pitch 44, jet 6105 ft / 289 kts, inside a cloud.
+- Expected: no camera/plane shake from cloud entry; no white radial streaks, dithered smear or blocky halos while inside or near clouds; cloud interior reads as smooth fog.
+- Status: OPEN — deferred by the user ("note for later work"). Related to I-C22 (volumetric cloud redesign). Not started.
+- Evidence: 07e shows strong radial streaks fanning out from the screen centre, plus a dithered/checkered noise pattern in the cloud interior, at fov 140 (likely raymarch step/jitter banding stretched by the wide FOV, or temporal reprojection smear). w9j shows wispy streaked cloud edges around the view centre. The "shake" may be cockpit turbulence tied to cloud density, or reprojection jitter — not yet diagnosed.
+- Gaps: everything — diagnosis (cloud raymarch at wide FOV, temporal upscale/reprojection, turbulence shake source), then a fix.
+
+### I-C30 Texture Lab: inspect/assess generated textures before big bakes
+- Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
+- Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
+- Expected: (a) gallery of every texgen run/tile with prompt/seed metadata, 3×3 tiled seam view, view at world scale (m/tile), side-by-side with a real ortho crop of the target landuse class, keep/reject marking; (b) live in-game preview of a chosen tile on the terrain for a landuse class with scale/strength sliders and A/B toggle — no bake; bridge tool so shots can be compared.
+- Status: OPEN — (a) gallery LANDED 66e6b4d + VERIFIED: `npm run dev` → http://localhost:<port>/__texlab/ (dev-only, absent from dist); Seam 3×3 with tile-edge lines, Scale (camera-distance slider, px/tile, texel/px), Compare (real ortho tile next to the tiled texgen), Meta (prompt/seed/model), Keep/Maybe/Reject + note → `<run>/ratings.json`; shots `.temp/shots/tx1/{seam,scale,compare,meta}.png`, no console errors, tests/texlab_test.mjs 33/33. Gap: Compare at ortho scale (8.33 m/px vs 20 m tile = 2.4 px) collapses the tile to its mean colour, so it checks colour, not grain. (b) in-game preview tx2 LANDED fe6df01 (TEXLAB panel, bridge `texlab_preview`, shot.mjs `texlab`); preview off renders the same as before (views_baseline pre/post diff ≤0.13 except unfrozen clouds; `.temp/shots/tx2_offdiff`). NOT usable yet (`.temp/shots/tx2_main/`): the farmland mask covers only field outline bands, the replace mode barely shows the tile, and the panel does not appear in shots → tx3 (Opus escalation, tx2 ran out of turns) running.
+- Evidence: first texgen output `.temp/texgen/out/20261130-191414_wheat_field_ripe/contact_sheet.png` (2 seeds)
+- Gaps: —
 
 ---
 
@@ -448,16 +465,19 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A30 | Annotator distance and persist | LANDED-UNVERIFIED (2eac1a4) |
 | I-A31 | Mission target tanks visible at 10 km | LANDED-UNVERIFIED (6425e39) |
 | I-A32 | City lights at dawn too bright | LANDED-UNVERIFIED (615f119) |
-| I-A33 | Bled island has no ground | OPEN (b1) |
+| I-A33 | Bled island has no ground | LANDED 11da051, Bled verified; other islands being checked (b1c) |
 | I-A34 | Lake Bled road over water / coarse shoreline | OPEN (ls1 queued) |
 | I-A35 | Bridges dip to ground mid-span / broken | LANDED-UNVERIFIED (14b8545); loop-crest gap |
 | I-A36 | Facade variety / weathering / palette | LANDED-UNVERIFIED (1177927; footprint walls unweathered) |
 | I-A37 | Alpine summit grass patch / no rock relief | LANDED-UNVERIFIED (2c2f79c) |
 | I-A38 | Roads vanish beyond ~2 km (not in low-res tiers) | LANDED-UNVERIFIED (0fb79e7) |
 | I-A39 | Low/high-res tier colour seam (Kranj) | OPEN (cs1 inconclusive: noise floor 0.83) |
-| I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | OPEN (sea2 failed → sea3 Opus running) |
-| I-A41 | Near roads flat black strips, joint wedges | OPEN (rg1 failed → rg1b Opus) |
+| I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | OPEN (sea4 landed+verified 7b483ba: colour, islets and marsh fixed; gaps: blotchy near-shore patches, slate-blue lagoon ponds) |
+| I-A41 | Near roads flat black strips, joint wedges | CLOSED — d20ce68, wedges gone + grey asphalt in the hh9 view (gaps: slightly dark, 3-way junction ends) |
 | I-A42 | Fields blurry/moiré — local image-gen textures (Docker) | OPEN (moiré e3754ff landed-unverified; texgen generating) |
+| I-C30 | Texture Lab: assess texgen tiles before bakes | OPEN (gallery verified 66e6b4d; in-game preview fe6df01 landed but masks wrong → tx3 Opus) |
+| I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
+| I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
 # Part C — chat requests
@@ -753,6 +773,6 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: chat 2026-11-30 | "inthe free camera we can have a layer list that we can enable disable" / "like couds bloom ashadows and so on .." / "this will help diagnose and make screens that can be compered."
 - Where: Free Cam UI; dev bridge; scripts/shot.mjs
 - Expected: compact LAYERS panel with a checkbox per render layer (clouds, bloom/post, shadows, fog, water, buildings, trees, roads, ortho blend, night lights, HUD/jet) + "freeze time/animation" so identical frames diff at the noise floor; same toggles via bridge tools and a per-view "layers" field in shot.mjs.
-- Status: IN-PROGRESS — worker fl1 (Haiku, worktree fl1, port 5249); also removes the duplicate FPS (I-C26)
+- Status: CLOSED — worker fl1 (Haiku, worktree fl1, port 5249); also removes the duplicate FPS (I-C26) | fl1 LANDED e125a67 (panel, freeze, bridge, shot.mjs layers) but frozen shots still differ 0.44 → fl2 (Opus) wrote fixed-time pins (freezeAt in layers.js, clouds/storm/postfx/stars/weather pinTime, ORTHO PHOTO layer) but ran out of turns unverified → fl3 Opus continuation running (wire callers, determinism table). | fl3 LANDED 39d4e6d. VERIFIED: worker table, 2× all 11 baseline views frozen = 0.000 mean each (was 0.44 on clouds_scattered); primary re-check on main: clouds_scattered frozen A vs B = 0.000 (`.temp/shots/fl3_main_{A,B}`); LAYERS panel moved clear of time bar (`.temp/shots/fl3/fl3_panel2/layers_panel.png`). Shader-hash baseline refreshed from main 39d4e6d (old one was stale; saved as `.temp/shader_hashes_baseline.pre_39d4e6d.txt`).
 - Evidence: cs1 measured 0.83 mean diff between identical runs (animated clouds); r4/tm1 regressions show clouds_scattered 1.4–4.7.
-- Gaps: —
+- Gaps: Free Cam cannot move while frozen (freeze pauses the sim update, by fl1 design); unfreeze to move.
