@@ -196,7 +196,13 @@ ${DETAIL_WATER}
             // photo is clamped to a grey asphalt range so overhanging canopy
             // and cars cannot paint foreign colour onto the carriageway. Outside
             // the baked Vipava ortho theatre orthoW is 0 and this is a no-op.
-            float phW = clamp( orthoW, 0.0, 1.0 ) * uRoadPhotoBlend;
+            // rd3: the photo's ground-coloured lift (wide mips of field and
+            // verge pulled into the 2-10 m road texels) washes the carriageway
+            // out to the ground colour past ~1.5 km. Ramp the photo share off
+            // over 1.5..2.6 km so the procedural asphalt keeps its contrast to
+            // the horizon; the near look (< 1.5 km) is unchanged.
+            float phDistK = 1.0 - smoothstep( 1500.0, 2600.0, terrDist );
+            float phW = clamp( orthoW, 0.0, 1.0 ) * uRoadPhotoBlend * phDistK;
             float phLum = dot( orthoRgb, vec3( 0.2126, 0.7152, 0.0722 ) );
             // Photo detail relative to typical asphalt brightness in the ortho
             // (~0.10-0.16 linear): keeps patches, wear, shadows and paint, but
@@ -306,5 +312,4 @@ ${DETAIL_WATER}
       }
     }
   }
-
 `;
