@@ -501,6 +501,20 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Status: IN PROGRESS. Bulbs: nh1b addendum 2 (wider min footprint, lower peak, dim instead of shrink). Far dots: nd1 addendum 5. Each worker stays in its own files, so they do not conflict.
 - Gaps: whole fix.
 
+### I-C32 Live tuning panel: user picks look values (tunables)
+- Source: chat 2026-11-30 | "insted of trying to do it all on your own i think we need to build a system where we can valdate easily what you prioduce and I can give feedback or even controls that I can twak" -> on the proposal: "aha this is what we need! this is the next thing we need to build! then we can proceed with other implemetaions."
+- Where: in-game dev overlay plus bridge; values committed in `src/config/tunables.json`.
+- Expected: every look parameter is a live slider; Save writes the defaults; A/B saved vs current; Snapshot saves camera + values as a reference view; bridge tools tune_get/set.
+- Status: IN PROGRESS. Worker tune1 (framework + exposure demo knob). Night-light knobs get wired after nh1b/nd1 land.
+- Gaps: whole feature.
+
+### I-C33 Review page for worker results
+- Source: same chat as I-C32.
+- Where: dev page `/__review/`.
+- Expected: per batch, before/after per view with wipe/flick/diff/4x zoom; keep/reject/comment sent back through the annotation inbox; golden views (user-praised 5af, j1a) flagged on drift.
+- Status: IN PROGRESS. Worker rev1.
+- Gaps: whole feature.
+
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
 - Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
 - Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
@@ -844,6 +858,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C21 | Weak night landscape | OPEN |
 | I-C22 | Volumetric clouds design | OPEN |
 | I-C23 | HD ortho landscape goal | LANDED-UNVERIFIED (a5ad9f7, 0483bb1) |
+| I-C32 | Live tuning panel (tunables) | IN PROGRESS (tune1) |
+| I-C33 | Review page for worker results | IN PROGRESS (rev1) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
