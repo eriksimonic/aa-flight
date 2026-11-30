@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Falcon Texture Lab (dev)</title>
+  <link rel="stylesheet" href="./texlab.css">
+</head>
+<body>
+  <header class="top">
+    <strong>Texture Lab</strong>
+    <span class="dim">dev only · texgen outputs</span>
+    <span id="status" class="dim"></span>
+  </header>
+  <div class="layout">
+    <aside class="side">
+      <label>Run
+        <select id="run"></select>
+      </label>
+      <label>Preset filter
+        <select id="presetFilter"><option value="">all presets</option></select>
+      </label>
+      <div id="tileList" class="tile-list"></div>
+    </aside>
+    <main class="main">
+      <div class="toolbar">
+        <div class="tabs" role="tablist">
+          <button data-tab="seam" class="tab active" role="tab">Seam</button>
+          <button data-tab="scale" class="tab" role="tab">Scale</button>
+          <button data-tab="compare" class="tab" role="tab">Compare</button>
+          <button data-tab="meta" class="tab" role="tab">Meta</button>
+        </div>
+        <div class="ratebar">
+          <button data-rate="keep" class="rate keep">1 Keep</button>
+          <button data-rate="maybe" class="rate maybe">2 Maybe</button>
+          <button data-rate="reject" class="rate reject">3 Reject</button>
+          <span id="rateState" class="dim"></span>
+        </div>
+      </div>
+      <div class="current" id="current">Loading runs…</div>
+
+      <section id="panel-seam" class="panel active">
+        <div class="row">
+          <canvas id="seamCanvas" width="780" height="780"></canvas>
+          <div class="info" id="seamInfo"></div>
+        </div>
+      </section>
+
+      <section id="panel-scale" class="panel">
+        <div class="row">
+          <div>
+            <label>Camera distance <span id="distVal"></span>
+              <input id="dist" type="range" min="20" max="3000" step="10" value="300">
+            </label>
+            <canvas id="scaleCanvas" width="600" height="600"></canvas>
+          </div>
+          <div class="info" id="scaleInfo"></div>
+        </div>
+      </section>
+
+      <section id="panel-compare" class="panel">
+        <div class="row">
+          <div>
+            <label>Ortho tile col <input id="ortC" type="number" min="0" value="7" class="small">
+              row <input id="ortR" type="number" min="0" value="8" class="small">
+              <button id="ortLoad">Load</button>
+            </label>
+            <canvas id="cmpCanvas" width="1200" height="600"></canvas>
+          </div>
+          <div class="info" id="cmpInfo"></div>
+        </div>
+      </section>
+
+      <section id="panel-meta" class="panel">
+        <div class="info wide" id="metaInfo"></div>
+      </section>
+
+      <div class="openbar">
+        <button id="openGame">Open in game preview</button>
+        <label>Landuse class
+          <select id="cls">
+            <option value="meadow">meadow</option>
+            <option value="farmland">farmland</option>
+            <option value="orchard">orchard</option>
+            <option value="vineyard">vineyard</option>
+            <option value="scrub">scrub</option>
+            <option value="rock">rock</option>
+          </select>
+        </label>
+        <code id="cmdOut" class="dim"></code>
+      </div>
+      <label class="note">Note
+        <textarea id="note" rows="2" maxlength="2000" placeholder="What is wrong or good about this tile"></textarea>
+      </label>
+    </main>
+  </div>
+  <script type="module" src="./texlab.js"></script>
+</body>
+</html>

@@ -168,6 +168,29 @@ The container runs as your host uid and gid (`HOST_UID`/`HOST_GID`, set by the w
 output files are owned by you and not by root. The wrapper creates the bind-mount folders itself
 for the same reason: if Docker creates a missing bind-mount source, it makes it root-owned.
 
+## Assessing tiles: Texture Lab
+
+A dev-only page at `/__texlab/` on the Vite dev server (`npm run dev`, then open
+`http://localhost:5173/__texlab/`). It reads `<texgen out>/<run>/` directly, so no copy step is needed.
+Out dir: `$TEXLAB_DIR` if set, else `<repo>/.temp/texgen/out`, else the main checkout's
+`.temp/texgen/out` when running from a git worktree. Not included in `npm run build`.
+
+- **Runs / tiles (left):** pick a run and filter by preset. Thumbnails show the rating colour.
+- **Seam:** 3×3 tiling with magenta tile edges, plus `seam_score` (≤1.2 seamless, ≤1.5 borderline).
+- **Scale:** tiles repeated at a chosen camera distance (fov 60, 1080 px). Shows texel size and
+  the distance at which one texel equals one screen pixel. Use it to spot visible repetition.
+- **Compare:** the game's ortho tile (1:1 texel scale, native gutter cropped) next to this tile repeated
+  at the same metres-per-texel. Falls back to `vipava_ortho_hd.jpg` if the tile is missing.
+- **Meta:** the JSON sidecar, prompt and negative prompt.
+- **Rating:** Keep / Maybe / Reject (keys 1/2/3), with an optional note. Saved atomically to
+  `<out>/ratings.json`. Keys: ←/→ move between tiles.
+- **Open in game preview:** copies `node scripts/dev/falcon.mjs texlab_preview '{"file":"<run>/<name>","cls":"<class>"}'`.
+  The class defaults to the landuse class the preset maps to (`orchard`, `vineyard`, `scrub`, `rock`,
+  `farmland` or `meadow`). `texlab_preview` is not implemented yet; the command is a placeholder.
+
+Server code: `mcp/texlab.mjs` (routes `/__texlab/api/runs`, `/__texlab/file/<run>/<name>`,
+`POST /__texlab/api/rate`). Tests: `tests/texlab_test.mjs`.
+
 ## Adding a preset
 
 Edit `tools/texgen/presets.json`. No rebuild is needed, because the file is bind-mounted into the

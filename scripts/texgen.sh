@@ -32,4 +32,6 @@ fi
 TTY_FLAG=()
 if [[ ! -t 1 ]]; then TTY_FLAG=(-T); fi
 
+# Texture Lab: inspect tiles in the browser before a big bake (needs `npm run dev`).
+echo "Texture Lab: ${TEXGEN_LAB_URL:-http://localhost:5173/__texlab/} (rate tiles, then bake)" >&2
 exec docker compose -f "$COMPOSE_FILE" run --rm "${TTY_FLAG[@]}" texgen "$@"
