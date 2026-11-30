@@ -45,10 +45,13 @@ export const SPATIAL_CELL_SIZE = 1000; // 1 km spatial hash cells for O(visible)
 // the +-1,400 m shadow box cannot show anyway.
 export const SHADOW_NEAR_R = 2400;
 export const CUSTOM_KINDS = ['house', 'apartment', 'industrial', 'tower', 'church', 'shed'];
-// LJAJ (Ajdovscina) is a true East-West strip at the DEM centre: RWY 09/27 runs
-// along +-X. Nothing built by OSM may sit on the pavement or the graded strip.
-export const LJAJ_RUNWAY_HALF_LENGTH_M = 960; // 1800 m runway + 60 m overrun either end
-export const LJAJ_RUNWAY_HALF_WIDTH_M = 95;   // 36 m runway + shoulders/apron clearance
+// LJAJ (Ajdovscina) is a near-East-West grass strip, RWY 09/27 (heading 87),
+// centred ~180 m from the DEM centre at (-22.8, -176). This fallback only runs
+// when no custom airport list is installed, so it stays origin-centred: a
+// 1,009 m x 60 m strip plus 30 m / 30 m clearance. Nothing built by OSM may sit
+// on the strip.
+export const LJAJ_RUNWAY_HALF_LENGTH_M = 540; // 1009 m strip / 2 + 35 m clearance either end
+export const LJAJ_RUNWAY_HALF_WIDTH_M = 60;   // 60 m strip / 2 + 30 m clearance
 
 // 4-tier procedural display/hide LOD thresholds (metres) per quality preset.
 export const LOD_THRESHOLDS = {

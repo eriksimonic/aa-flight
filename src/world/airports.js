@@ -129,6 +129,81 @@ function makeAsphaltTexture() {
   return tex;
 }
 
+// Mown grass strip (surface 'grass'). Stripes run along the runway axis; their
+// period is MOW_PERIOD_M across the width, band-limited in the shader below.
+const MOW_PERIOD_M = 12;
+const GRASS_COLOR = 0x6f7d4a;
+
+/**
+ * Alpha mask for the grass strip: opaque across the middle, feathered over the
+ * outer ~12% of the width and the first/last 2% of the length, so the mown
+ * strip melts into the satellite-coloured terrain instead of showing a hard
+ * rectangle.
+ */
+function makeGrassFeatherTexture() {
+  const W = 256;
+  const H = 64;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    const fv = Math.min(y / (H * 0.12), (H - 1 - y) / (H * 0.12), 1);
+    for (let x = 0; x < W; x++) {
+      const fu = Math.min(x / (W * 0.02), (W - 1 - x) / (W * 0.02), 1);
+      const i = (y * W + x) * 4;
+      img.data[i] = 255;
+      img.data[i + 1] = 255;
+      img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(255 * Math.min(fu, fv));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Muted mown-grass material for the runway strip. Flat colour × feather mask,
+ * with faint mowing stripes injected after `map_fragment`. The stripe amplitude
+ * is multiplied by a screen-space Nyquist fade (metres per pixel across the
+ * strip), so the 12 m pattern dissolves to flat grass with distance instead of
+ * shimmering. Haze is attached the same way as every other airport surface.
+ */
+function makeGrassStripMaterial(widthM, atmos) {
+  const mat = new THREE.MeshLambertMaterial({
+    color: GRASS_COLOR,
+    map: makeGrassFeatherTexture(),
+    transparent: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  attachAirportAerialHaze(mat, atmos);
+  const hazeHook = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => 'airport-grass-mow-v1';
+  mat.onBeforeCompile = (shader, renderer) => {
+    hazeHook(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      /* glsl */`#include <map_fragment>
+      {
+        // Mowing stripes across the strip (v runs across the width).
+        float mowV = vMapUv.y * ${widthM.toFixed(2)};
+        float mowFw = max( fwidth( mowV ), 1e-4 );           // metres per pixel
+        float mowFade = 1.0 - smoothstep( ${(MOW_PERIOD_M * 0.10).toFixed(2)}, ${(MOW_PERIOD_M * 0.30).toFixed(2)}, mowFw );
+        float mowTri = abs( fract( mowV / ${MOW_PERIOD_M.toFixed(2)} ) - 0.5 ) * 2.0;
+        diffuseColor.rgb *= 1.0 + 0.05 * mowFade * ( mowTri * 2.0 - 1.0 );
+      }`,
+    );
+  };
+  return mat;
+}
+
 /**
  * Stable cache key for a material: the material type plus every flag that
  * changes the compiled program or the draw state. Colours are normalised to
@@ -272,65 +347,108 @@ export function buildAirport(ap, weatherRef, matCache = null, atmosUniforms = _d
 
   const L = ap.length;
   const Wd = ap.width;
-  const runwayTex = makeRunwayTexture(L, Wd, ap.heading);
-  const runway = new THREE.Mesh(
-    new THREE.PlaneGeometry(L, Wd),
-    attachAirportAerialHaze(new THREE.MeshLambertMaterial({
-      map: runwayTex,
+  const grass = ap.surface === 'grass';
+  const runwayMat = grass
+    ? makeGrassStripMaterial(Wd, atmosUniforms)
+    : attachAirportAerialHaze(new THREE.MeshLambertMaterial({
+      map: makeRunwayTexture(L, Wd, ap.heading),
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
-    }), atmosUniforms),
-  );
+    }), atmosUniforms);
+  const runway = new THREE.Mesh(new THREE.PlaneGeometry(L, Wd), runwayMat);
   runway.rotation.x = -Math.PI / 2;
   runway.position.y = 0.08;
   group.add(runway);
 
-  // shoulders
-  const shoulderMat = cachedMaterial(matCache, 'lambert', { color: 0x50544f }, atmosUniforms);
-  const shoulder = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, Wd + 24), shoulderMat);
-  shoulder.rotation.x = -Math.PI / 2;
-  shoulder.position.y = 0.04;
-  shoulder.receiveShadow = false;
-  group.add(shoulder);
+  // shoulders (asphalt only: a grass strip melts into the terrain)
+  if (!grass) {
+    const shoulderMat = cachedMaterial(matCache, 'lambert', { color: 0x50544f }, atmosUniforms);
+    const shoulder = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, Wd + 24), shoulderMat);
+    shoulder.rotation.x = -Math.PI / 2;
+    shoulder.position.y = 0.04;
+    shoulder.receiveShadow = false;
+    group.add(shoulder);
+  }
 
   const asphaltTex = makeAsphaltTexture();
   asphaltTex.repeat.set(9, 2);
   const asphaltMat = attachAirportAerialHaze(new THREE.MeshLambertMaterial({ map: asphaltTex }), atmosUniforms);
 
-  // taxiway parallel to the runway
   const taxiZ = Wd * 0.5 + 110;
-  const taxi = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.72, 24), asphaltMat);
-  taxi.rotation.x = -Math.PI / 2;
-  taxi.position.set(0, 0.07, taxiZ);
-  taxi.material = asphaltMat;
-  group.add(taxi);
-
-  // links to runway
-  for (const sx of [-0.28, 0.1, 0.34]) {
-    const link = new THREE.Mesh(new THREE.PlaneGeometry(28, 116), asphaltMat);
-    link.rotation.x = -Math.PI / 2;
-    link.position.set(L * sx, 0.071, taxiZ - 60);
-    group.add(link);
-  }
-
-  // apron
-  const apron = new THREE.Mesh(new THREE.PlaneGeometry(320, 190), asphaltMat);
-  apron.rotation.x = -Math.PI / 2;
-  apron.position.set(L * 0.09, 0.065, taxiZ + 150);
-  group.add(apron);
-
-  // taxi/apron markings
+  // hangar front / apron geometry shared by both layouts
+  const hangarZ = taxiZ + 250;
   const markMat = cachedMaterial(matCache, 'basic', { color: 0xd7d19a, transparent: true, opacity: 0.75 });
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.7, 0.9), markMat);
-  line.rotation.x = -Math.PI / 2;
-  line.position.set(0, 0.09, taxiZ);
-  group.add(line);
-  for (let i = -2; i <= 2; i++) {
-    const stand = new THREE.Mesh(new THREE.PlaneGeometry(16, 0.75), markMat);
-    stand.rotation.x = -Math.PI / 2;
-    stand.position.set(L * 0.09 + i * 34, 0.09, taxiZ + 80);
-    group.add(stand);
+  if (!grass) {
+    // taxiway parallel to the runway
+    const taxi = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.72, 24), asphaltMat);
+    taxi.rotation.x = -Math.PI / 2;
+    taxi.position.set(0, 0.07, taxiZ);
+    taxi.material = asphaltMat;
+    group.add(taxi);
+
+    // links to runway
+    for (const sx of [-0.28, 0.1, 0.34]) {
+      const link = new THREE.Mesh(new THREE.PlaneGeometry(28, 116), asphaltMat);
+      link.rotation.x = -Math.PI / 2;
+      link.position.set(L * sx, 0.071, taxiZ - 60);
+      group.add(link);
+    }
+
+    // apron
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(320, 190), asphaltMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(L * 0.09, 0.065, taxiZ + 150);
+    group.add(apron);
+
+    // taxi/apron markings
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.7, 0.9), markMat);
+    line.rotation.x = -Math.PI / 2;
+    line.position.set(0, 0.09, taxiZ);
+    group.add(line);
+    for (let i = -2; i <= 2; i++) {
+      const stand = new THREE.Mesh(new THREE.PlaneGeometry(16, 0.75), markMat);
+      stand.rotation.x = -Math.PI / 2;
+      stand.position.set(L * 0.09 + i * 34, 0.09, taxiZ + 80);
+      group.add(stand);
+    }
+  } else {
+    // Small concrete pad (60 x 40 m) directly in front of the hangar doors.
+    const apronX = L * 0.02 + 5;
+    const apronZ = hangarZ - 27.2 - 20;
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), asphaltMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(apronX, 0.065, apronZ);
+    group.add(apron);
+
+    // Narrow 15 m grass taxi lane from the runway edge to the apron's far side.
+    const laneZ0 = Wd * 0.5;
+    const laneZ1 = apronZ - 20;
+    const lane = new THREE.Mesh(
+      new THREE.PlaneGeometry(15, laneZ1 - laneZ0),
+      cachedMaterial(matCache, 'lambert', { color: GRASS_COLOR, polygonOffset: true }, atmosUniforms),
+    );
+    lane.rotation.x = -Math.PI / 2;
+    lane.position.set(apronX, 0.08, (laneZ0 + laneZ1) * 0.5);
+    group.add(lane);
+
+    // White edge marker boards every ~100 m along both sides of the strip.
+    const boardMat = cachedMaterial(matCache, 'lambert', { color: 0xf2f2ec }, atmosUniforms);
+    for (const side of [-1, 1]) {
+      for (let x = -L / 2 + 50; x < L / 2 - 20; x += 100) {
+        const board = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 0.25), boardMat);
+        board.position.set(x, 0.5, side * (Wd / 2 + 2.5));
+        group.add(board);
+      }
+    }
+    // Painted threshold bar at each end of the strip.
+    const thresholdMat = cachedMaterial(matCache, 'basic', { color: 0xeeeee6, transparent: true, opacity: 0.8 });
+    for (const end of [-1, 1]) {
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(3, Wd * 0.6), thresholdMat);
+      bar.rotation.x = -Math.PI / 2;
+      bar.position.set(end * (L / 2 - 10), 0.09, 0);
+      group.add(bar);
+    }
   }
 
   // hangars with curved roofs
@@ -339,7 +457,7 @@ export function buildAirport(ap, weatherRef, matCache = null, atmosUniforms = _d
   const nHangars = isIntl ? 5 : ap.kind === 'regional' ? 3 : 2;
   for (let i = 0; i < nHangars; i++) {
     const hx = L * 0.02 + i * 78 - (nHangars - 1) * 34;
-    const hz = taxiZ + 250;
+    const hz = hangarZ;
     const body = box(64, 16, 54, hangarColors[i % hangarColors.length], hx, 8, hz, matCache, atmosUniforms);
     group.add(body);
     const roof = new THREE.Mesh(
@@ -433,97 +551,108 @@ export function buildAirport(ap, weatherRef, matCache = null, atmosUniforms = _d
   // runway edge lights. `lightMat`/`redMat`/`greenMat` keep their opacity
   // animation (`animate()` writes `this.night` into them) and every airport
   // writes the same value, so they are safe to share through the cache.
+  // Grass strips carry no runway lights; they get one or two apron lamps.
   const lightMat = cachedMaterial(matCache, 'basic', { color: 0xffe2a8, toneMapped: false, transparent: true, opacity: 0.9 });
   const redMat = cachedMaterial(matCache, 'basic', { color: 0xff4b3a, toneMapped: false, transparent: true, opacity: 0.9 });
   const greenMat = cachedMaterial(matCache, 'basic', { color: 0x60ff9a, toneMapped: false, transparent: true, opacity: 0.9 });
   const lightGeo = new THREE.BoxGeometry(1.1, 0.5, 1.1);
-  const count = Math.floor(L / 55) * 2;
-  const lights = new THREE.InstancedMesh(lightGeo, lightMat, count);
-  const dummy = new THREE.Object3D();
-  let li = 0;
-  for (let s = 0; s < 2; s++) {
-    const z = s === 0 ? -Wd / 2 - 3 : Wd / 2 + 3;
-    for (let i = 0; i < count / 2; i++) {
-      dummy.position.set(-L / 2 + 18 + i * (L - 36) / (count / 2 - 1), 0.4, z);
-      dummy.updateMatrix();
-      lights.setMatrixAt(li++, dummy.matrix);
-    }
-  }
-  lights.instanceMatrix.needsUpdate = true;
-  group.add(lights);
-
-  // threshold lights (green approach, red departure)
-  const tGeo = new THREE.BoxGeometry(1.4, 0.6, 1.4);
-  const tGroup = new THREE.Group();
-  for (const end of [-1, 1]) {
-    const mat = end === -1 ? greenMat : redMat;
-    const n = 7;
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(tGeo, mat);
-      m.position.set(end * (L / 2 + 2), 0.4, -Wd / 2 + 4 + i * (Wd - 8) / (n - 1));
-      tGroup.add(m);
-    }
-  }
-  group.add(tGroup);
-
-  // PAPI: 4-lamp glideslope bar beside the touchdown zone on the approach end
-  // (two white upper / two red lower lamps). Registered so the night animation
-  // can brighten them without touching the shared runway materials. Each lamp
-  // keeps its own material: `animate()` writes `p.material.opacity` per lamp, so
-  // these are deliberately NOT taken from the shared cache.
-  const papiColors = [0xffffff, 0xffffff, 0xff3322, 0xff3322];
   const papi = [];
-  for (let i = 0; i < 4; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: papiColors[i], toneMapped: false, transparent: true, opacity: 0.9,
-    });
-    const m = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 3), mat);
-    m.position.set(L * 0.28, 0.7, -Wd / 2 - 16 - i * 8);
-    group.add(m);
-    papi.push({ mesh: m, material: mat });
-  }
-
-  // approach light bars (static, and their opacity is never animated, so the
-  // eight bars share one cached material)
-  const barMat = cachedMaterial(matCache, 'basic', { color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.7 });
-  for (let i = 0; i < 8; i++) {
-    const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(18, 0.4, 1.2),
-      barMat,
-    );
-    bar.position.set(-L / 2 - 60 - i * 45, 0.5, 0);
-    group.add(bar);
-  }
-
-  // Sequenced flashing approach strobes ("the rabbit"): six lamps marching
-  // inward from 620 m to 120 m off the heading approach threshold. They sit far
-  // outside the flattened runway platform, so each one is grounded on the real
-  // terrain sample (converted from the airport's rotated local frame to world
-  // metres) instead of on the group's flat elevation.
-  const rotY = Math.PI / 2 - (ap.heading * Math.PI) / 180;
-  const cosR = Math.cos(rotY);
-  const sinR = Math.sin(rotY);
-  const RABBIT_NEAR = 120;
-  const RABBIT_FAR = 620;
-  const RABBIT_COUNT = 6;
   const rabbit = [];
-  for (let i = 0; i < RABBIT_COUNT; i++) {
-    const dist = RABBIT_NEAR + (i * (RABBIT_FAR - RABBIT_NEAR)) / (RABBIT_COUNT - 1);
-    const lx = -(L / 2 + dist);
-    const lz = 0;
-    const wx = ap.x + cosR * lx + sinR * lz;
-    const wz = ap.z - sinR * lx + cosR * lz;
-    const groundY = (Number.isFinite(terrainHeight(wx, wz)) ? terrainHeight(wx, wz) : ap.elevation) + 1.5;
-    // Per-lamp material: each strobe flashes at its own phase, so the opacity
-    // is mutated per lamp in `animate()` and must not be shared.
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xfff6e0, toneMapped: false, transparent: true, opacity: 0.95,
-    });
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5, 1.2), mat);
-    mast.position.set(lx, groundY - ap.elevation + 2.5, lz);
-    group.add(mast);
-    // `order` 0 = nearest the threshold; the far lamp flashes first.
-    rabbit.push({ mesh: mast, material: mat, order: RABBIT_COUNT - 1 - i });
+  if (grass) {
+    const apronX = L * 0.02 + 5;
+    const apronZ = hangarZ - 27.2 - 20;
+    for (const [dx, dz] of [[-26, -17], [26, 17]]) {
+      const apronLamp = new THREE.Mesh(lightGeo, lightMat);
+      apronLamp.position.set(apronX + dx, 0.4, apronZ + dz);
+      group.add(apronLamp);
+    }
+  } else {
+    const count = Math.floor(L / 55) * 2;
+    const lights = new THREE.InstancedMesh(lightGeo, lightMat, count);
+    const dummy = new THREE.Object3D();
+    let li = 0;
+    for (let s = 0; s < 2; s++) {
+      const z = s === 0 ? -Wd / 2 - 3 : Wd / 2 + 3;
+      for (let i = 0; i < count / 2; i++) {
+        dummy.position.set(-L / 2 + 18 + i * (L - 36) / (count / 2 - 1), 0.4, z);
+        dummy.updateMatrix();
+        lights.setMatrixAt(li++, dummy.matrix);
+      }
+    }
+    lights.instanceMatrix.needsUpdate = true;
+    group.add(lights);
+
+    // threshold lights (green approach, red departure)
+    const tGeo = new THREE.BoxGeometry(1.4, 0.6, 1.4);
+    const tGroup = new THREE.Group();
+    for (const end of [-1, 1]) {
+      const mat = end === -1 ? greenMat : redMat;
+      const n = 7;
+      for (let i = 0; i < n; i++) {
+        const m = new THREE.Mesh(tGeo, mat);
+        m.position.set(end * (L / 2 + 2), 0.4, -Wd / 2 + 4 + i * (Wd - 8) / (n - 1));
+        tGroup.add(m);
+      }
+    }
+    group.add(tGroup);
+
+    // PAPI: 4-lamp glideslope bar beside the touchdown zone on the approach end
+    // (two white upper / two red lower lamps). Registered so the night animation
+    // can brighten them without touching the shared runway materials. Each lamp
+    // keeps its own material: `animate()` writes `p.material.opacity` per lamp, so
+    // these are deliberately NOT taken from the shared cache.
+    const papiColors = [0xffffff, 0xffffff, 0xff3322, 0xff3322];
+    for (let i = 0; i < 4; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: papiColors[i], toneMapped: false, transparent: true, opacity: 0.9,
+      });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 3), mat);
+      m.position.set(L * 0.28, 0.7, -Wd / 2 - 16 - i * 8);
+      group.add(m);
+      papi.push({ mesh: m, material: mat });
+    }
+
+    // approach light bars (static, and their opacity is never animated, so the
+    // eight bars share one cached material)
+    const barMat = cachedMaterial(matCache, 'basic', { color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.7 });
+    for (let i = 0; i < 8; i++) {
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(18, 0.4, 1.2),
+        barMat,
+      );
+      bar.position.set(-L / 2 - 60 - i * 45, 0.5, 0);
+      group.add(bar);
+    }
+
+    // Sequenced flashing approach strobes ("the rabbit"): six lamps marching
+    // inward from 620 m to 120 m off the heading approach threshold. They sit far
+    // outside the flattened runway platform, so each one is grounded on the real
+    // terrain sample (converted from the airport's rotated local frame to world
+    // metres) instead of on the group's flat elevation.
+    const rotY = Math.PI / 2 - (ap.heading * Math.PI) / 180;
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const RABBIT_NEAR = 120;
+    const RABBIT_FAR = 620;
+    const RABBIT_COUNT = 6;
+    for (let i = 0; i < RABBIT_COUNT; i++) {
+      const dist = RABBIT_NEAR + (i * (RABBIT_FAR - RABBIT_NEAR)) / (RABBIT_COUNT - 1);
+      const lx = -(L / 2 + dist);
+      const lz = 0;
+      const wx = ap.x + cosR * lx + sinR * lz;
+      const wz = ap.z - sinR * lx + cosR * lz;
+      const groundY = (Number.isFinite(terrainHeight(wx, wz)) ? terrainHeight(wx, wz) : ap.elevation) + 1.5;
+      // Per-lamp material: each strobe flashes at its own phase, so the opacity
+      // is mutated per lamp in `animate()` and must not be shared.
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfff6e0, toneMapped: false, transparent: true, opacity: 0.95,
+      });
+      const mast = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5, 1.2), mat);
+      mast.position.set(lx, groundY - ap.elevation + 2.5, lz);
+      group.add(mast);
+      // `order` 0 = nearest the threshold; the far lamp flashes first.
+      rabbit.push({ mesh: mast, material: mat, order: RABBIT_COUNT - 1 - i });
+    }
   }
 
   const _sockUp = new THREE.Vector3(0, 1, 0);

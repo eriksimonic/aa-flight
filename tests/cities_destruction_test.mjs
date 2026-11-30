@@ -539,7 +539,7 @@ check(ruinSys.destroyed.size === ruinBlast.destroyedCount,
 // 11. Baked OSM city: virtual settlement registered, hittable, then reverted
 // ---------------------------------------------------------------------------
 const customSys = new BuildingSystem(null, HEADLESS_PRESET);
-// Off the LJAJ runway strip (|x| < 960, |z| < 95): OSM buildings there are dropped.
+// Off the LJAJ runway strip (|x| < 540, |z| < 60): OSM buildings there are dropped.
 const custom = customSys.setCustomBuildings([[3200, 1500, 20, 16, 35, 0.2, 3]]);
 check(!!custom, 'setCustomBuildings returned nothing');
 check(customSys.customSettlement === custom, 'customSettlement was not stored');
@@ -616,10 +616,11 @@ check(reapplied && reapplied.buildings[0].kind === 'house', 'kindCode 0 decoded 
 const strip = customSys.setCustomBuildings([
   [0, 0, 20, 16, 10, 0, 0],
   [-320, 20, 20, 16, 10, 0, 0],
-  [959, -94, 20, 16, 10, 0, 0],
+  [520, -55, 20, 16, 10, 0, 0],
+  [-600, 0, 20, 16, 10, 0, 0],
   [3200, 1500, 20, 16, 10, 0, 0],
 ]);
-check(!!strip && strip.buildings.length === 1,
+check(!!strip && strip.buildings.length === 2,
   `runway-strip filter kept ${strip ? strip.buildings.length : -1} buildings on LJAJ`);
 customSys.setCustomBuildings(null);
 

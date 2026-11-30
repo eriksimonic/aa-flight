@@ -295,19 +295,25 @@ def best_elevation(lat, lon):
     return outer.sample(lat, lon)
 
 
-airports = [
-    # LJAJ sits in the open airfield west of downtown Ajdovščina (RWY 08/26, ~1100 m).
-    {"id": "LJAJ", "code": "LJAJ", "name": "Ajdovscina Airfield", "ll": (45.8890, 13.8811), "heading": 84, "length": 1100, "width": 28},
-    {"id": "LJPO", "code": "LJPO", "name": "Postojna Airfield", "ll": (45.7544, 14.1939), "heading": 100, "length": 1600, "width": 34},
-    {"id": "LJDI", "code": "LJDI", "name": "Divaca Airfield", "ll": (45.6761, 13.9947), "heading": 120, "length": 1500, "width": 32},
-    {"id": "LIPQ", "code": "LIPQ", "name": "Trieste Friuli Intl", "ll": (45.8275, 13.4722), "heading": 90, "length": 3000, "width": 45},
-    {"id": "LJPZ", "code": "LJPZ", "name": "Portoroz Airport", "ll": (45.4733, 13.6150), "heading": 146, "length": 1800, "width": 36},
-]
-for ap in airports:
-    x, z = ll_to_xz(*ap["ll"])
-    ap["x"], ap["z"] = x, z
-    ap["elevation"] = round(best_elevation(*ap["ll"]), 1)
-    del ap["ll"]
+# Airports come from the theatre config (theaters/<id>.json, OSM-corrected by
+# scripts/fix_airports_from_osm.py). Config x/z are world metres; the lat/lon
+# is recovered for the DEM elevation lookup. Keep this list in step with
+# scripts/sync_airports_meta.py, which patches the meta without a re-bake.
+airports = []
+for cfg_ap in THEATRE.cfg.get("airports", []):
+    ap = {
+        "id": cfg_ap["id"],
+        "code": cfg_ap.get("code", cfg_ap["id"]),
+        "name": cfg_ap["name"],
+        "heading": cfg_ap["heading"],
+        "length": cfg_ap["length"],
+        "width": cfg_ap["width"],
+        "x": cfg_ap["x"],
+        "z": cfg_ap["z"],
+        "elevation": round(best_elevation(*THEATRE.to_latlon(cfg_ap["x"], cfg_ap["z"])), 1),
+        "surface": cfg_ap.get("surface", "asphalt"),
+    }
+    airports.append(ap)
 
 meta = {
     "name": f"Vipava Valley ({SIZE_M / 1000:.0f}x{SIZE_M / 1000:.0f} km)",

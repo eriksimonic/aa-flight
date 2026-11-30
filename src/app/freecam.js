@@ -173,7 +173,7 @@ export class AppFreeCamMethods {
     }
     const spots = [
       null,
-      { name: 'AJDOVŠČINA & LJAJ', x: -450, z: -130, agl: 220, yaw: -1.2, pitch: -0.35 },
+      { name: 'AJDOVŠČINA & LJAJ', x: -23, z: -176, agl: 220, yaw: -1.2, pitch: -0.35 },
       { name: 'VIPAVA & H4 VIADUCT', x: 5150, z: 4550, agl: 240, yaw: 0.4, pitch: -0.38 },
       { name: 'SOLKAN BRIDGE & GORGE', x: -18325, z: -10035, agl: 190, yaw: 0.8, pitch: -0.42 },
       { name: 'SVETA GORA BASILICA', x: -17930, z: -12391, agl: 140, yaw: 2.4, pitch: -0.38 },

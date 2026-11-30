@@ -979,9 +979,10 @@ function ilsFlight(x, z, y, heading = 90, onGround = false, agl) {
 // --- 12. real FlightModel on LJAJ: short runway, high / steep final entry
 {
   const RAD = Math.PI / 180;
-  // Actual Ajdovščina (LJAJ) dimensions: 1,100 m of asphalt at 113 m elevation.
+  // Actual Ajdovščina (LJAJ) strip from OSM (RWY 08/26, grass, 1,009 m) at 113 m
+  // elevation; mirrors theaters/vipava.json after scripts/fix_airports_from_osm.py.
   const ljaj = {
-    x: -450, z: -130, elevation: 113.1, heading: 84, length: 1100, width: 28,
+    x: -22.8, z: -176, elevation: 113.1, heading: 87, length: 1009, width: 60,
     code: 'LJAJ', name: 'Ajdovscina Airfield',
   };
   const fx = Math.sin(ljaj.heading * RAD);
@@ -1076,7 +1077,7 @@ function ilsFlight(x, z, y, heading = 90, onGround = false, agl) {
     ok(touchdown.speed < 95, 'LJAJ touchdown speed is near on-speed',
       `${touchdown.speed.toFixed(0)} m/s`);
     ok(touchdown.along > 0 && touchdown.along < ljaj.length,
-      'LJAJ touchdown is on the 1,100 m pavement',
+      'LJAJ touchdown is on the 1,009 m grass strip',
       `${touchdown.along.toFixed(0)} m from the threshold`);
     ok(Math.abs(touchdown.lateral) < ljaj.width,
       'LJAJ touchdown is on the runway centreline',
@@ -1084,8 +1085,8 @@ function ilsFlight(x, z, y, heading = 90, onGround = false, agl) {
   }
   const stopAlong = alongOf(f.position.x, f.position.z);
   ok(Math.abs(lateralOf(f.position.x, f.position.z)) < ljaj.width,
-    'LJAJ rollout stays on the pavement', lateralOf(f.position.x, f.position.z).toFixed(1) + ' m');
-  ok(stopAlong > 0 && stopAlong < ljaj.length, 'LJAJ rollout stops on the 1,100 m runway',
+    'LJAJ rollout stays on the strip', lateralOf(f.position.x, f.position.z).toFixed(1) + ' m');
+  ok(stopAlong > 0 && stopAlong < ljaj.length, 'LJAJ rollout stops on the 1,009 m runway',
     `${stopAlong.toFixed(0)} m from the threshold`);
   ok(f.speed < 5, 'LJAJ jet is stopped after the rollout', f.speed.toFixed(2));
   ok(ap.mode === 'OFF', 'LJAJ auto-land completes and disengages', ap.mode);

@@ -86,7 +86,8 @@ export class AppTheaterMethods {
         // procedural land (now open sea); rebuild them on the real terrain.
         clearSettlementCaches();
         // The real fields (LJAJ, LJPO, LJDI, LIPQ, LJPZ) replace the procedural
-        // grid, so the terrain flattens and runways are paved where they are.
+        // grid, so the terrain flattens and runways are laid where they are
+        // (asphalt paved, grass strips mown).
         setCustomAirports(customAirports);
         // Feature 38/39/41: full 53k binary OSM buildings + urban ground zones,
         // falling back seamlessly to the compact JSON list if needed.
@@ -205,8 +206,9 @@ export class AppTheaterMethods {
           geoOrigin: this._vipavaGeoOrigin,
           area: this._vipavaArea,
         });
-        // Ajdovscina Airfield (LJAJ) sits at the DEM centre and runs East-West:
-        // start on the RWY 09 threshold, nose east into the sunrise.
+        // Ajdovscina Airfield (LJAJ, ~180 m from the DEM centre) runs near
+        // East-West (heading 87, RWY 09/27): spawnForAirport() starts the jet
+        // 90 m before the RWY 09 threshold, nose east into the sunrise.
         const ljaj = customAirports?.find((ap) => ap.id === 'LJAJ' || ap.code === 'LJAJ')
           || customAirports?.[0]
           || null;

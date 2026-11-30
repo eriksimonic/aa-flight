@@ -259,6 +259,7 @@ export function setCustomAirports(list) {
       padRadius: length * 0.5 + 140,
       blend: length * 0.5 + 320,
       kind: length >= 2400 ? 'intl' : 'regional',
+      surface: ap.surface === 'grass' ? 'grass' : 'asphalt',
     };
   });
   return _customAirports;
