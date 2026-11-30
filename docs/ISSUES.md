@@ -614,6 +614,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
+| I-A53 | Nanos side texture (user going there in Free Cam) | OPEN, waiting for F8 marks |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
@@ -935,3 +936,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: F8-style marks (pin, arrow, box, pen, each with a numbered text label) drawn on the current item's image. They are kept with the verdict and sent with the review. The inbox annotation includes each marked item's annotated PNG and the mark coordinates and text, so the agent sees exactly where.
 - Status: IN PROGRESS. Worker ra1.
 - Gaps: marks are in image coordinates only. World positions would need the camera pose of each capture.
+
+### I-A53 Texture on the Nanos side
+- Source: chat 2026-11-30 | "can we try to fix ie the texture ont the anos side, I go there with free camera."
+- Where: Nanos (above Vipava / Podnanos / Razdrto). Related: I-A12 (roads, "bad texture" 1n2) and I-A37 (rock/stony relief on Nanos).
+- Expected: to be defined by the user's F8 marks.
+- Status: OPEN. Waiting for the annotation; annot_wait is armed.
+- Gaps: what exactly looks wrong.
