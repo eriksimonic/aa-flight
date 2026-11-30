@@ -11,7 +11,8 @@
 // road lamp stations (town: every station, village: a few) and street-anchored
 // lights for place nodes without baked houses.
 //
-// Far layer (I-A51): bulb-only points from 3.5 km to FAR_RANGE (20 km), from
+// Far layer (I-A51): bulb-only points from 3.5 km out to the live range knob
+// (night.far3d.range, default 20 km, up to 60 km), from
 // the same lit decisions, thinned per light by a fixed hash against a
 // distance keep-fraction (no flicker), additive on top of the baked far
 // light sprites.
@@ -26,7 +27,7 @@ import {
 
 export const HOUSE_LIGHT_RANGE = 4500;   // metres around the camera
 const HOUSE_LIGHT_CAP = 12000;
-const FAR_CAP = 16000;
+const FAR_CAP = 65536;                   // instance buffer size (60 km, default falloff)
 const FAR_INNER = 3500;                  // far points fade in over 3.5-4.5 km (near fades out)
 const FIELD_BUDGET_MS = 3;               // per-frame field work at night
 const FAR_REWRITE_CELLS = 40;            // re-upload the far buffer every N new cells
@@ -55,11 +56,13 @@ const BULB_KNOBS = [
   ['night.bulb.handoverStart', 'uBulbHand', 'x', { group: G_FAR3, label: 'Near->far handover start (m)', default: 3500, min: 3500, max: 4400, step: 50 }],
   ['night.bulb.handoverEnd', 'uBulbHand', 'y', { group: G_FAR3, label: 'Near->far handover end (m)', default: 4500, min: 3600, max: 4500, step: 50 }],
   ['night.far3d.falloff', 'uBulbFar', 'x', { group: G_FAR3, label: 'Density falloff exponent', default: 2.2, min: 0, max: 5, step: 0.05 }],
-  ['night.far3d.fadeStart', 'uBulbFar', 'y', { group: G_FAR3, label: 'Fade-out start (m)', default: 17000, min: 5000, max: 40000, step: 500 }],
-  ['night.far3d.fadeEnd', 'uBulbFar', 'z', { group: G_FAR3, label: 'Fade-out end (m)', default: 20000, min: 5500, max: 45000, step: 500 }],
+  ['night.far3d.fadeStart', 'uBulbFar', 'y', { group: G_FAR3, label: 'Fade-out start (m)', default: 17000, min: 5000, max: 60000, step: 500 }],
+  ['night.far3d.fadeEnd', 'uBulbFar', 'z', { group: G_FAR3, label: 'Fade-out end (m)', default: 20000, min: 5500, max: 60000, step: 500 }],
   ['night.far3d.gain', 'uBulbFar', 'w', { group: G_FAR3, label: 'Far points brightness', default: 0.65, min: 0, max: 4, step: 0.05 }],
 ];
 for (const [id, , , spec] of BULB_KNOBS) defineTunable(id, spec);
+// Horizon radius of the far field (CPU-side only: cells beyond it are never built or uploaded).
+defineTunable('night.far3d.range', { group: G_FAR3, label: 'Far points range (m)', default: 20000, min: 5000, max: 60000, step: 1000 });
 // One shared set of uniform objects for all three materials.
 const BULB_UNIFORMS = {
   uBulbCore: { value: new THREE.Vector4() },
@@ -237,6 +240,11 @@ export class HouseLights {
     this._farNew = 0;
     this._farDirty = false;
     onTunable('night.far3d.falloff', () => { this._farDirty = true; });
+    onTunable('night.far3d.fadeEnd', () => { this._farDirty = true; });   // _writeFar skips cells past fadeEnd
+    this.field.setFarRange(getTunable('night.far3d.range'));
+    onTunable('night.far3d.range', (v) => {
+      if (this.field.setFarRange(v)) this._farDirty = true;
+    });
     this._cache = new WeakMap();
     this._cacheVer = -1;
     this._places = null;
@@ -375,6 +383,8 @@ export class HouseLights {
     this._farNew = 0;
     const f = this.field;
     const q = f.queue();
+    // Beyond fadeEnd the shader fade is exactly zero, so those cells are skipped.
+    const fadeEnd = getTunable('night.far3d.fadeEnd');
     const arr = this.farMesh.instanceMatrix.array;
     const col = this.farMesh.instanceColor.array;
     let n = 0;
@@ -382,6 +392,7 @@ export class HouseLights {
       for (let i = 0; i < q.length && n < FAR_CAP; i++) {
         const c = q[i];
         if (c.dmax < FAR_INNER - FIELD_CELL) continue;
+        if (c.dmin - FIELD_CELL > fadeEnd) continue;
         const cell = f.cell(c.ix, c.iz);
         if (!cell) continue;
         const fa = cell.far;

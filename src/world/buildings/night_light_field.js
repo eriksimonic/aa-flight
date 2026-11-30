@@ -16,7 +16,10 @@ import { hash2 } from '../noise.js';
 import { terrainHeight } from '../terrain.js';
 
 export const FIELD_CELL = 1000;          // far / record bucket size (m)
-export const FAR_RANGE = 20000;          // horizon layer radius (m)
+export const FAR_RANGE = 20000;          // default horizon layer radius (m)
+export const FAR_RANGE_MIN = 5000;       // live knob bounds (m)
+export const FAR_RANGE_MAX = 60000;
+const FAR_PRUNE_MARGIN = 5000;           // cached cells beyond range + margin are dropped
 export const REC = 24;                   // record stride: pool mat16, bulb xyz, rgb, kind, hash
 export const FAR = 7;                    // far point stride: xyz, rgb, hash
 
@@ -197,6 +200,7 @@ const isMainRoad = (w) => !w.unpaved && (w.cls <= 5 || w.cls === 13 || w.cls ===
 export class NightLightField {
   constructor() {
     this.version = 0;
+    this.farRange = FAR_RANGE;   // horizon radius for queue() (live knob)
     this._b = null;
     this._st = null;
     this._pl = null;
@@ -246,11 +250,38 @@ export class NightLightField {
     return true;
   }
 
-  /** 1 km cells within FAR_RANGE of the centre, nearest first (key, dmin). */
+  /**
+   * Horizon radius (m). Changing it re-sorts the cell queue (cached cells are
+   * kept) and drops cached cells beyond range + FAR_PRUNE_MARGIN.
+   */
+  setFarRange(r) {
+    const v = Math.min(FAR_RANGE_MAX, Math.max(FAR_RANGE_MIN, Number.isFinite(r) ? r : FAR_RANGE));
+    if (v === this.farRange) return false;
+    this.farRange = v;
+    this._queue = null;
+    this._qi = 0;
+    return true;
+  }
+
+  /** Drop cached cells that are beyond the range plus the prune margin. */
+  _prune() {
+    const lim = this.farRange + FAR_PRUNE_MARGIN;
+    const C = FIELD_CELL;
+    let dropped = 0;
+    for (const [k, c] of this.cells) {
+      const ddx = Math.max(c.ix * C - this.cx, 0, this.cx - (c.ix + 1) * C);
+      const ddz = Math.max(c.iz * C - this.cz, 0, this.cz - (c.iz + 1) * C);
+      if (Math.hypot(ddx, ddz) > lim) { this.cells.delete(k); dropped++; }
+    }
+    return dropped;
+  }
+
+  /** 1 km cells within farRange of the centre, nearest first (key, dmin). */
   queue() {
     if (this._queue || !Number.isFinite(this.cx)) return this._queue;
     const C = FIELD_CELL;
-    const span = Math.ceil(FAR_RANGE / C) + 1;
+    const R = this.farRange;
+    const span = Math.ceil(R / C) + 1;
     const ix0 = Math.floor(this.cx / C);
     const iz0 = Math.floor(this.cz / C);
     const list = [];
@@ -259,7 +290,7 @@ export class NightLightField {
         const ddx = Math.max(ix * C - this.cx, 0, this.cx - (ix + 1) * C);
         const ddz = Math.max(iz * C - this.cz, 0, this.cz - (iz + 1) * C);
         const dmin = Math.hypot(ddx, ddz);
-        if (dmin > FAR_RANGE) continue;
+        if (dmin > R) continue;
         const fx = Math.max(Math.abs(ix * C - this.cx), Math.abs((ix + 1) * C - this.cx));
         const fz = Math.max(Math.abs(iz * C - this.cz), Math.abs((iz + 1) * C - this.cz));
         list.push({ ix, iz, k: key(ix, iz), dmin, dmax: Math.hypot(fx, fz) });
@@ -268,6 +299,7 @@ export class NightLightField {
     list.sort((a, b) => a.dmin - b.dmin);
     this._queue = list;
     this._qi = 0;
+    this._prune();
     return list;
   }
 
@@ -456,7 +488,7 @@ export class NightLightField {
     for (let o = 0; o < rec.length; o += REC) {
       far.push(rec[o + 16], rec[o + 17], rec[o + 18], rec[o + 19], rec[o + 20], rec[o + 21], rec[o + 23]);
     }
-    this.cells.set(c.k, { rec: new Float32Array(rec), far: new Float32Array(far) });
+    this.cells.set(c.k, { ix: c.ix, iz: c.iz, rec: new Float32Array(rec), far: new Float32Array(far) });
     this._cur = null;
     return true;
   }
