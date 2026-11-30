@@ -441,7 +441,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
   - (b) Marks 4-7: every settlement gets lights by rule. Rural/small settlements get lights at houses and at road crossings. Towns get lights along roads and at crossings, "basically a lot of lights". Today it looks random, with some settlements fully dark.
   - (c) Distant view (8-12): add depth, e.g. brighter dots in the far texture, simulating haze around the lights.
 - Go-ahead (chat, 2026-11-30): "city town brightnes is brighter then vilage or small settelmant lats say palče has lights on cornes and fiew on the main road, ajdovcina has light at all cornes at houses and on all main road.." and "to overal look that we have now is good, but it needs a little tweaks."
-  - Tier rule: towns are brighter than villages. A village (e.g. Palče) gets lights at corners/crossings plus a few along the main road. A town (e.g. Ajdovščina) gets lights at all corners, at houses, and along all main roads.
+  - Tier rule: towns are brighter than villages. A village (e.g. Plače, between Vipavski Križ and Ajdovščina at x -570 z 1370; user clarified 2026-11-30) gets lights at corners/crossings plus a few along the main road. A town (e.g. Ajdovščina) gets lights at all corners, at houses, and along all main roads.
   - Constraint: keep the current overall look; tweaks only, no redesign.
 - Status: IN PROGRESS. Workers nh1 (tiers + unlit villages + dot look) and nd1 (distant depth + I-A46).
 - Evidence: annotated.png shows lit clusters at 1-3. At 4-7 the houses are visible but there are no lights; Pobegi/Čežarji are probably outside the OSM `customSettlement` that HouseLights (49248ea) anchors to. At 8-12 there are only faint sparse dots.
@@ -473,7 +473,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 ### I-A49 Valley from 7.6 km at night: small villages render as filled glowing patches
 - Source: annotation 20261130-220650-yz9 (2026-11-30 22:06) | "this looks bad, am refereing to small vialges like pače here."
 - Where: night, free cam -721,7635,11734 hdg 356 pitch -30 fov 60 (same direction as the I-A48 reference, from higher up).
-- Expected: small villages (Palče-like) should read as sparse discrete points: corners plus a few along the main road (I-A45 tier rule). Today the whole village footprint is filled with a smeared orange glow. Ajdovščina (the town) may stay denser and brighter. The I-A48 view at 4.5 km must not regress.
+- Expected: small villages (Plače-like) should read as sparse discrete points: corners plus a few along the main road (I-A45 tier rule). Today the whole village footprint is filled with a smeared orange glow. Ajdovščina (the town) may stay denser and brighter. The I-A48 view at 4.5 km must not regress.
 - Status: IN PROGRESS. The far-texture lights are owned by worker nd1 (addendum added); view `ann_yz9` added.
 - Evidence: annotated.png shows village areas as solid orange blobs or strings across the valley, unlike the point-like look at 4.5 km.
 - Gaps: whole fix.
