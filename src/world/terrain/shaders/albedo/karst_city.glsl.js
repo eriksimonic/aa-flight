@@ -10,6 +10,11 @@ export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Karst rock faces. Rock is p
   // twCliffW / twCliffGrad are consumed by DETAIL_NORMAL (normal.glsl.js 4a-quater).
   float twCliffW = 0.0;                 // rock weight (0..1)
   vec3 twCliffGrad = vec3( 0.0 );       // world-space tangent relief gradient (m/m)
+  // Stony relief on bare high slopes (consumed by DETAIL_NORMAL, normal.glsl.js).
+  // Independent of the ortho drape: the photo tier is opaque there, so the
+  // procedural rock above never reaches a DEM-only summit slope.
+  float twStonyW = 0.0;                 // stony weight (0..1)
+  vec3 twStonyGrad = vec3( 0.0 );       // world-space tangent stone gradient (m/m)
   {
     // Metres per pixel measured ON THE FACE: the larger of the XZ and the true
     // vertical footprint, so a near-vertical wall gets its own Nyquist budget.
@@ -134,8 +139,12 @@ export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Karst rock faces. Rock is p
     // Real built-up ground only: a coarse urban weight must be strongly on, and
     // cultivated ground (OSM land-use, pass 3i-bis) is excluded so ploughed red
     // fields next to houses are never repainted as yards.
+    // Altitude gate: yards exist only in the valley towns. Above ~1500-1800 m
+    // the roof-hue test was catching mountain hut meadows and turning them into
+    // lawn ovals (annotation j83 mark 1); those slopes are rock/scree instead.
     float dyUrb = dyDry * ( 1.0 - roadMask ) * ( 1.0 - forestMask )
-                * smoothstep( 0.55, 0.85, urbW ) * ( 1.0 - twLandW );
+                * smoothstep( 0.55, 0.85, urbW ) * ( 1.0 - twLandW )
+                * ( 1.0 - smoothstep( 1500.0, 1800.0, vTerrWorld.y ) );
     float dyLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
     float dyRMax = max( terrAlb.r, 0.001 );
     float dyRed = ( terrAlb.r - terrAlb.g ) / dyRMax;     // terracotta ~0.45
@@ -172,6 +181,30 @@ export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Karst rock faces. Rock is p
       vec3 dyWeather = vec3( dyLum ) * vec3( 1.02, 1.00, 0.95 );
       terrAlb = mix( terrAlb, dyWeather, 0.35 * dyRoof * dyUrb * dyFar );
     }
+  }
+
+  // Stony bare high ground (annotation j83 marks 2, 3 and the Nanos karst edge).
+  // Two value-noise octaves, the 1.4 m one Nyquist-faded with pixel footprint.
+  // Weight: steep-ish slope, above ~1100-1500 m, and not forest, road, town,
+  // cultivated land, sea or river. Albedo goes toward grey-beige stone, and
+  // the gradient goes to DETAIL_NORMAL as a small saturated bump.
+  {
+    float stSlope = smoothstep( 0.22, 0.40, terrSlope );
+    float stAlt = smoothstep( 1100.0, 1500.0, vTerrWorld.y );
+    float stExcl = ( 1.0 - forestMask ) * ( 1.0 - roadMask ) * ( 1.0 - urbW )
+                 * ( 1.0 - twLandW )
+                 * ( 1.0 - smoothstep( 0.004, 0.05, swSeaBlend ) )
+                 * ( 1.0 - smoothstep( 0.004, 0.05, swRiverMask ) );
+    twStonyW = stSlope * stAlt * stExcl;
+    float stFine = twNyquist( 1.4, pxM );
+    vec3 stA = thNoise( terrP * ( 1.0 / 6.0 ), 701.0 );
+    vec3 stB = thNoise( terrP * ( 1.0 / 1.4 ), 719.0 );
+    float stVal = mix( stA.x, stB.x, 0.5 * stFine );
+    vec2 stG = stA.yz * ( 0.30 / 6.0 ) + stB.yz * ( 0.12 * stFine / 1.4 );
+    twStonyGrad = vec3( stG.x, 0.0, stG.y );
+    float stK = twStonyW * smoothstep( 0.10, 0.90, stVal );
+    vec3 stCol = mix( vec3( 0.40, 0.38, 0.34 ), terrAlb * 0.90, 0.45 );
+    terrAlb = mix( terrAlb, stCol, 0.22 * stK );
   }
 
   {

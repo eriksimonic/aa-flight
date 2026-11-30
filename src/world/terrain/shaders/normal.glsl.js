@@ -115,6 +115,13 @@ export const DETAIL_NORMAL = /* glsl */`
   float clLen = length( cliffG );
   cliffG *= 0.30 / ( 0.30 + clLen );
 
+  // 4a-sexies) Stony high ground. Independent of the albedo rock weight, so a
+  // photo-draped summit still gets a fine stony bump. Saturated like the others
+  // and multiplied by landBump, so water and asphalt stay flat.
+  vec3 stonyG = twStonyGrad * ( twStonyW * bumpFade * mix( 0.55, 1.0, sunBump ) );
+  float stLen = length( stonyG );
+  stonyG *= 0.20 / ( 0.20 + stLen );
+
   // 4a-quinquies) Water is a sheet, not a forest floor. Every land micro-bump
   // assembled above (tree-crown domes and leaf ruffle, open-land furrows and
   // grain, coastal/karst stone, sedimentary cliff ledges) is multiplied out over
@@ -174,11 +181,11 @@ export const DETAIL_NORMAL = /* glsl */`
 
   vec3 terrNp = normalize( vec3(
     terrN.x - ( bumpG.x * bumpAmt + canopyG.x * furBump + midG.x * midBump + openBump.x
-             + cliffG.x + rockGradN.x ) * landBump
+             + cliffG.x + rockGradN.x + stonyG.x ) * landBump
              - cityGrad.x * cityReliefW * bumpFade,
     terrN.y - ( cliffG.y ) * landBump,
     terrN.z - ( bumpG.y * bumpAmt + canopyG.y * furBump + midG.y * midBump + openBump.y
-             + cliffG.z + rockGradN.y ) * landBump
+             + cliffG.z + rockGradN.y + stonyG.z ) * landBump
              - cityGrad.y * cityReliefW * bumpFade
   ) );
   normal = normalize( mat3( viewMatrix ) * terrNp );
