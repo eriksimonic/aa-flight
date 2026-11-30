@@ -1,6 +1,6 @@
 {
-  "night.bake.glowGain": 1.1,
-  "night.bake.glowGamma": 2.25,
+  "night.bake.glowGain": 1.2,
+  "night.bake.glowGamma": 2.4,
   "night.bake.urbanGain": 0.2,
   "night.bake.urbanGamma": 1.1,
   "night.bulb.coreMinM": 0.3,
@@ -27,8 +27,9 @@
   "night.far3d.gain": 0.45,
   "night.far3d.range": 25000,
   "night.lamps.gain": 1.5,
+  "night.lights.master": 1.08,
   "night.spill.haze": 0.08,
   "night.streets.gain": 3.9,
-  "night.windows.gain": 1.25,
+  "night.windows.gain": 2.2,
   "render.exposure": 0.77
 }
