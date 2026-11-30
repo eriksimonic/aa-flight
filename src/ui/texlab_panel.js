@@ -1,7 +1,7 @@
 // Texture Lab panel (task I-C30): a TEXLAB button in the Free Cam bar (before
 // MAP) that opens a floating panel driving src/app/texlab_preview.js. All DOM
 // work happens inside mountTexLabPanel, so importing this module is Node-safe.
-import { setTexLabPreview, texLabState, TEXLAB_CLASSES, TEXLAB_MODES } from '../app/texlab_preview.js';
+import { setTexLabPreview, texLabState, onTexLabChange, TEXLAB_CLASSES, TEXLAB_MODES } from '../app/texlab_preview.js';
 
 const PANEL_CSS = [
   'position:fixed', 'right:16px', 'bottom:70px', 'z-index:27', 'display:none',
@@ -53,14 +53,15 @@ function select(options, onChange) {
 /**
  * Mount the TEXLAB button into the Free Cam bar and build the panel.
  * `bar` is #freecam-bar; the button is inserted before #freecam-map.
- * Returns { refresh, setOpen, root }.
+ * Ctrl+Shift+L toggles the panel in any camera mode.
+ * Returns { refresh, setOpen, toggle, isOpen, root }.
  */
 export function mountTexLabPanel(bar) {
   if (!bar || typeof document === 'undefined') return null;
 
   const btn = el('button', '', 'TEXLAB');
   btn.id = 'freecam-texlab-btn';
-  btn.title = 'Texture Lab: live tile preview over the terrain';
+  btn.title = 'Texture Lab: live tile preview over the terrain (Ctrl+Shift+L anywhere)';
   const mapBtn = document.getElementById('freecam-map');
   if (mapBtn && mapBtn.parentNode === bar) bar.insertBefore(btn, mapBtn);
   else bar.appendChild(btn);
@@ -147,9 +148,25 @@ export function mountTexLabPanel(bar) {
     if (open) refresh();
   }
 
-  btn.addEventListener('click', () => setOpen(root.style.display === 'none'));
+  const isOpen = () => root.style.display !== 'none';
+  const toggle = () => setOpen(!isOpen());
+
+  btn.addEventListener('click', toggle);
   abBtn.addEventListener('click', () => apply({ on: !texLabState().on }));
 
+  // Ctrl+Shift+L opens the panel from anywhere (flight, chase or Free Cam): the
+  // Free Cam bar that holds the TEXLAB button is hidden outside Free Cam.
+  // Capture phase + stopImmediatePropagation so plain L (wingman) never fires.
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyL' || !e.ctrlKey || !e.shiftKey || e.altKey || e.repeat) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    toggle();
+  }, true);
+
+  // Async tile load finished/failed: update the status line if the panel is visible.
+  onTexLabChange(() => { if (isOpen()) refresh(); });
+
   refresh();
-  return { refresh, setOpen, root };
+  return { refresh, setOpen, toggle, isOpen, root };
 }

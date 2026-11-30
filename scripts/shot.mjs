@@ -112,8 +112,12 @@ function loadViews(path) {
       throw new Error(`${path}: view ${v.name} freeze must be a boolean`);
     }
     // Optional Texture Lab state: {on, file|url, cls, scale, strength, mode, antiTile, fade, panel}.
+    // panel:true opens the TEXLAB panel and implies a `page` capture.
     if (v.texlab !== undefined && (v.texlab === null || typeof v.texlab !== 'object' || Array.isArray(v.texlab))) {
       throw new Error(`${path}: view ${v.name} texlab must be an object`);
+    }
+    if (v.texlab?.panel !== undefined && typeof v.texlab.panel !== 'boolean') {
+      throw new Error(`${path}: view ${v.name} texlab.panel must be a boolean`);
     }
   }
   return data;
@@ -394,12 +398,10 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
       // idle: freezing earlier skips the sim tick that applies set_environment's hour,
       // which left some frames at night (observed race). Absent = untouched.
       if (v.layers !== undefined) await call('set_layers', { layers: v.layers });
-      // Optional Texture Lab preview (I-C30): applied via the bridge; panel:true opens the Free Cam TEXLAB panel.
-      if (v.texlab !== undefined) {
-        const { panel, ...tl } = v.texlab;
-        if (Object.keys(tl).length) await call('texlab_preview', tl);
-        if (panel === true) await evaluate(cdp, "document.getElementById('freecam-texlab-btn')?.click(); true");
-      }
+      // Optional Texture Lab preview (I-C30): applied via the bridge. `panel` opens/closes
+      // the TEXLAB panel (bridge arg, any camera mode); panel:true also forces a page capture,
+      // since the panel is DOM and the default canvas+HUD capture would not contain it.
+      if (v.texlab !== undefined && Object.keys(v.texlab).length) await call('texlab_preview', v.texlab);
       let idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
       await sleep(v.settleMs ?? 1500);
       if (v.freeze !== undefined) {
@@ -414,7 +416,7 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
       if (typeof v.probe === 'string') log(`${v.name} probe: ${JSON.stringify(await evaluate(cdp, v.probe))}`);
       // `page: true` grabs the whole page via CDP (DOM UI panels included);
       // the default bridge capture is canvas + HUD only.
-      const shot = v.page
+      const shot = v.page || v.texlab?.panel === true
         ? { png: (await cdp.send('Page.captureScreenshot', { format: 'png' })).data }
         : await call('capture_screenshot', { hud: !!v.hud });
       if (!shot || typeof shot.png !== 'string') throw new Error('capture_screenshot returned no png');

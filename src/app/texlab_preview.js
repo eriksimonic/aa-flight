@@ -11,7 +11,7 @@ export const TEXLAB_CLASSES = { meadow: 0, farmland: 1, orchard: 2, vineyard: 3,
 // 0 overlay (luminance modulation), 1 replace (tile colour), 2 mask debug.
 export const TEXLAB_MODES = { overlay: 0, replace: 1, mask: 2 };
 
-const DEFAULTS = { on: false, url: '', cls: 'farmland', scale: 20, strength: 0.8, mode: 'overlay', antiTile: 1, fade: 3000 };
+const DEFAULTS = { on: false, url: '', cls: 'farmland', scale: 20, strength: 0.8, mode: 'overlay', antiTile: 1, fade: 8000 };
 const state = { ...DEFAULTS, loaded: false, error: null };
 let loadToken = 0;
 let currentTex = null;
@@ -41,6 +41,21 @@ function applyTexture(tex) {
   currentTex = tex;
 }
 
+// Listeners notified when an async tile load finishes or fails (the panel's
+// status line would otherwise stay at "loading tile…").
+const listeners = new Set();
+function notify() {
+  for (const fn of listeners) {
+    try { fn(texLabState()); } catch (err) { console.warn('[texlab] listener failed', err); }
+  }
+}
+
+/** Subscribe to async state changes (tile loaded / load error). Returns an unsubscribe fn. */
+export function onTexLabChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 function loadTexture(url) {
   const token = ++loadToken;
   state.loaded = false;
@@ -68,11 +83,13 @@ function loadTexture(url) {
       if (currentTex && currentTex !== neutralTex) currentTex.dispose();
       applyTexture(tex);
       state.loaded = true;
+      notify();
     },
     undefined,
     () => {
       if (token !== loadToken) return;
       state.error = 'could not load ' + url;
+      notify();
     },
   );
 }

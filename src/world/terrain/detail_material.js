@@ -21,7 +21,7 @@ export const TEXLAB_UNIFORMS = {
   uTexLabMode: { value: 0 },
   uTexLabClass: { value: 1 },
   uTexLabAntiTile: { value: 1 },
-  uTexLabFade: { value: 3000 },
+  uTexLabFade: { value: 8000 },
 };
 
 /**
@@ -178,7 +178,7 @@ export function createDetailMaterial(detailUniforms) {
       .replace('#include <common>', '#include <common>\n' + DETAIL_FRAGMENT_PARS + DETAIL_CITYLIGHTS + (texLab.on ? TEXLAB_PARS : ''))
       .replace(
         '#include <color_fragment>',
-        '#include <color_fragment>\n' + (texLab.on ? DETAIL_ALBEDO_PRE + TEXLAB_ALBEDO + DETAIL_ALBEDO_POST : DETAIL_ALBEDO_PRE + DETAIL_ALBEDO_POST),
+        '#include <color_fragment>\n' + (texLab.on ? DETAIL_ALBEDO_PRE + DETAIL_ALBEDO_POST + TEXLAB_ALBEDO : DETAIL_ALBEDO_PRE + DETAIL_ALBEDO_POST),
       )
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + DETAIL_NORMAL)
       .replace(

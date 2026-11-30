@@ -837,11 +837,13 @@ export class McpBridge {
   }
 
   /**
-   * texlab_preview: { on?, file?: "run/name", url?, cls?, scale?, strength?, mode?, antiTile?, fade? }.
-   * `file` maps to /__texlab/file/<run>/<name>. Returns the applied state.
+   * texlab_preview: { on?, file?: "run/name", url?, cls?, scale?, strength?, mode?, antiTile?, fade?, panel? }.
+   * `file` maps to /__texlab/file/<run>/<name>; `panel` opens/closes the TEXLAB
+   * panel (works in any camera mode). Returns the applied state plus `panelOpen`.
    */
   texLabPreview(args) {
-    const { file, url, ...rest } = args;
+    const { file, url, panel, ...rest } = args;
+    if (panel !== undefined && typeof panel !== 'boolean') throw new BridgeError('INVALID_ARGUMENT', 'panel must be a boolean');
     if (file !== undefined) {
       if (typeof file !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(file) || file.includes('..')) {
         throw new BridgeError('INVALID_ARGUMENT', 'file must look like "run/name"');
@@ -856,8 +858,10 @@ export class McpBridge {
     } catch (err) {
       throw new BridgeError('INVALID_ARGUMENT', err.message);
     }
-    this.app.ui?.texLabPanel?.refresh?.();
-    return texLabState();
+    const ui = this.app.ui?.texLabPanel;
+    if (panel !== undefined) ui?.setOpen?.(panel);
+    ui?.refresh?.();
+    return { ...texLabState(), panelOpen: ui?.isOpen ? ui.isOpen() : null };
   }
 
   async execute(tool, args = {}) {
