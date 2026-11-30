@@ -620,7 +620,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
 | I-A53 | Nanos flank does not look like rock formation; test generative textures | PARKED (AI gen off; gi1 unlanded) |
-| I-A54 | Round grey discs around isolated buildings | IN PROGRESS (bc1) |
+| I-A54 | Round grey discs around isolated buildings | ON HOLD (discussion) |
 | I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
 | I-C38 | Sharper near ortho from cached native z15 | IN PROGRESS (nt1, Ajdovščina) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
@@ -972,7 +972,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 - bc1 fix rejected by the primary: an 8-tap ring per terrain fragment is too heavy for the GPU, and it had no tunables. bc1b: at most 1 coarse-mip fetch, plus tunables, plus a description of the bake-side fix.
 - Chat 2026-12-01: "is this a bake problem". Answer: yes at the root. The cleanest fix is in the bake (halo only where buildings cluster, zero GPU cost), pending whether the city bake runs offline from the OSM cache.
 - Chat 2026-12-01 (user decision): "ok so we need to do a new bake and remove the circles it is better to rebake then modifiying it with sharers as that cost time and gpu, we nca use shaders but in the end we need to rebake". bc1b (shader version) was stopped and its changes discarded. bc2 (Haiku, worktree bc1) scales the urban G halo in `city.py` by settlement density (lone houses get no halo, towns are unchanged), then re-bakes `--city-only`. No shader change.
-- Status: IN PROGRESS (bc2 bake fix).
+- Chat 2026-12-01: "wait with this we need to discus tis further. as thse circles and blis areas are not what I want.." bc2 was stopped mid-run. Its partial edits (city.py, common.py, bake_road_sdf.py; no bake output) stay unlanded in `.temp/wt/bc1`.
+- Status: ON HOLD (design discussion with the user: what the ground around buildings should be).
 
 ### I-C37 Texture generator as a persistent service shared by all workers
 - Source: chat 2026-11-30 | "model should be downlowded only one and reused for allworkers, if we need more gen it can stay loaded in memory (docker) adn we just call it over http"
