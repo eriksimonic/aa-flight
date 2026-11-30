@@ -967,7 +967,11 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: annotation 20261201-001902-s11 (2026-12-01 00:19): "another worker can look at this problem round circles around buildings."
 - Where: farmland south of Ajdovščina. Camera 1146,697,1826, hdg 6, pitch -71. Mark 2 circles a single house at (1154, 88, 1597); mark 1 points at the disc edge (1248, 89, 1589). A similar disc with no house sits by the road junction at the top of the frame, and there is a halo around the farm cluster.
 - Expected: isolated buildings sit on the satellite imagery with at most a tight yard, and no round 60-80 m grey-green discs.
-- Status: IN PROGRESS (bc1 Haiku: diagnose + fix, knobs as tunables).
+- Annotation 20261201-002233-znt (2026-12-01 00:22): "this cords". Pin at (-33915, 45, -6575) near Cormons (IT), camera -33200,4850,-5950, hdg 269, pitch -77. Read as: the same round grey discs over the Friuli farmland (several are visible around the pin). Interpretation not confirmed with the user.
+- Root cause (bc1): the city bake stamps a 120 m radial G halo around EVERY footprint (`scripts/bake_roads/city.py:102`, `URBAN_HALO_M` in common.py). base.glsl.js `smoothstep(0.10, 0.60, cityUrban)` turns it into urban weight, which drives the grey karst-city grade.
+- bc1 fix rejected by the primary: an 8-tap ring per terrain fragment is too heavy for the GPU, and it had no tunables. bc1b: at most 1 coarse-mip fetch, plus tunables, plus a description of the bake-side fix.
+- Chat 2026-12-01: "is this a bake problem". Answer: yes at the root. The cleanest fix is in the bake (halo only where buildings cluster, zero GPU cost), pending whether the city bake runs offline from the OSM cache.
+- Status: IN PROGRESS (bc1b).
 
 ### I-C37 Texture generator as a persistent service shared by all workers
 - Source: chat 2026-11-30 | "model should be downlowded only one and reused for allworkers, if we need more gen it can stay loaded in memory (docker) adn we just call it over http"
@@ -992,5 +996,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - fp3 result (worktree `.temp/wt/fp3`, unlanded; overlays in its `.temp/tasks/fp3/`): a speckle detector (|L − median3|, threshold 6) plus the OSM urban/rock veto, at about 0.06 s/km². Forest, villages, the quarry, the motorway and tree lines are non-field; smooth strips are field. Wrong: vineyards and orchards (row speckle) are non-field, small canopy blobs in forest are field, and some 3to dark crop strips are split. The worker's gate was refused by the harness; the primary runs it.
 - fp3b (same worktree): reformulate as 1 − tree cover (speckle AND dark), so vineyards count as field and the 3to crop strips are field; adds a vineyard window.
 - Landed: 50ad300 `scripts/bake_field_mask.py` (fp3+fp3b): field = 1 − tree cover. Final overlays: 3to 88.5% field, and its dark crop strips are field; vineyard rows are field; forest and tree lines are not. Villages and roads also count as field (sharp imagery there is fine).
-- Status: IN PROGRESS (nt1 runtime+bake; field mask landed, to be wired into the near bake).
+- Review jro (2026-12-01 00:22) on the field-detector batch: keep 4/4 (3to, forest_edge, podraga, vineyard). Field mask accepted.
+- nt1 done (runtime + 35 tiles, 10.4 MB; colour match within 0.1). nt1b: bake the field mask into the tiles (mask*near + (1-mask)*far) and make the runtime land-use mask optional (`ortho.near.landuseMask`, default 0).
+- Status: IN PROGRESS (nt1b).
 - Gaps: the tiles are tracked in git (63 MB today); a 4x tile count is a repo-size decision for the user.
