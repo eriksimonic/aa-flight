@@ -239,6 +239,14 @@ float twNyquist( float L, float px ) {
   return 1.0 - smoothstep( L * 0.10, L * 0.45, px );
 }
 
+// Stricter rolloff for sharp periodic ROW / STRIPE / FURROW profiles (rich
+// harmonics alias well before twNyquist's ~2.2 px per period). Full strength
+// at >= 20 px per period, gone at 5 px per period. px is the footprint ACROSS
+// the rows (metres per pixel), so pass max( pxM, across-row footprint ).
+float twRowNyquist( float L, float px ) {
+  return 1.0 - smoothstep( L * 0.05, L * 0.20, px );
+}
+
 // One ridged-rock octave. 1 - |2n-1| folds the value noise into sharp ridge
 // crests separated by wide saddles, which is exactly how fractured limestone
 // reads: crisp crag rims falling away into broken ground. thNoise carries the

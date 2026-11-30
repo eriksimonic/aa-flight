@@ -18,7 +18,8 @@ export const ALBEDO_OPEN_LAND = /* glsl */`  // 3h-bis) Strict foliage / land-te
   // win, forest keeps its crown fur, cliffs keep their strata. Every row and
   // grain frequency is band-limited by twNyquist(), so the detail is razor
   // sharp at low AGL and fades to neutral mean (multiplier 1.0) with range -
-  // zero moire, zero shimmer.
+  // zero moire, zero shimmer. Sharp row / furrow profiles use twRowNyquist()
+  // on the ACROSS-row footprint and filter their edges by the same width.
   //
   // State is declared at main() scope (initialized neutral) because
   // DETAIL_NORMAL reads it to rake sunlight across the rows.
@@ -40,6 +41,13 @@ export const ALBEDO_OPEN_LAND = /* glsl */`  // 3h-bis) Strict foliage / land-te
                    * ( 1.0 - forestMask )
                    * ( 1.0 - urbW );     // towns: no parcel rows or stripes
   twOpenW = twOpenMask * twFieldGate;
+
+  // Screen-space derivatives of the world XZ are taken HERE, at main() scope,
+  // never inside the gated parcel branch below (non-uniform control flow).
+  // The row patterns project them onto their own row normal to get the
+  // footprint ACROSS the rows, which is what actually aliases.
+  vec2 twDX = dFdx( terrP );
+  vec2 twDY = dFdy( terrP );
 
   // Nyquist fades for the dedicated near-field octaves. Computed
   // unconditionally (they only read pxM), so the fetches below can be gated.
@@ -111,13 +119,19 @@ export const ALBEDO_OPEN_LAND = /* glsl */`  // 3h-bis) Strict foliage / land-te
 
     if ( twSpacing > 0.0 ) {
       float twK = 6.2831853 / twSpacing;
-      float twRowFade = twNyquist( twSpacing, pxM );
+      // Across-row footprint: the phase gradient points along twRowN, so the
+      // pixel-to-pixel phase step is twK * projected footprint (rad / px).
+      vec2 twRowN = vec2( twSn, twCs );
+      float twPxRow = max( pxM, length( vec2( dot( twDX, twRowN ), dot( twDY, twRowN ) ) ) );
+      float twRowFade = twRowNyquist( twSpacing, twPxRow );
+      // Filter width of the sharp row edges in sin() units (= fwidth of phase).
+      float twSw = clamp( twK * twPxRow, 0.0, 0.5 );
       float twPhase = ( twRowP.y + twWob ) * twK + twE3 * 6.2831853;
       float twSin = sin( twPhase );
       float twCos = cos( twPhase );
       if ( twVine > 0.5 ) {
         // Crisp dark vine-canopy strips against warm Vipava soil/straw tracks.
-        float cw = smoothstep( -0.35, 0.35, twSin );
+        float cw = smoothstep( -0.35 - twSw, 0.35 + twSw, twSin );
         twShade *= mix( 1.0, mix( 1.15, 0.865, cw ), twRowFade );
         twTint = mix( twTint, mix( vec3( 1.07, 1.01, 0.90 ),
                                    vec3( 0.90, 0.99, 0.89 ), cw ), twRowFade );

@@ -30,6 +30,17 @@ export const ALBEDO_LANDUSE = /* glsl */`  // 3i-bis) OSM land-use cultivation m
     float wSum = max( wVine + wOrch + wFarm + wMead, 1e-4 );
     twLandW = clamp( luLand * clamp( wVine + wOrch + wFarm + wMead, 0.0, 1.0 ), 0.0, 1.0 );
 
+    // Derivatives at main() scope only (never inside the gated branch below).
+    vec2 luDX = dFdx( terrP );
+    vec2 luDY = dFdy( terrP );
+
+    // Mask edge: the 20 m land-use texels are LinearFilter with no mips, so
+    // the cultivation gate is soft-ramped across its own transition band.
+    // Rows then fade out once a land-use texel is under ~4 px, so the texel
+    // stair-steps can never show through the pattern.
+    float luEdgeW = twLandW * smoothstep( 0.15, 0.55, twLandW );
+    float luRowFade = 1.0 - smoothstep( 0.6, 1.6, pxM / 19.5 * 8.0 );
+
     if ( twLandW > 0.002 ) {
       // Per-parcel row orientation: one 210 m hash cell, so neighbouring
       // vineyards and orchards run at genuinely different bearings.
@@ -41,27 +52,35 @@ export const ALBEDO_LANDUSE = /* glsl */`  // 3i-bis) OSM land-use cultivation m
       vec2 luP = vec2( terrP.x * luC - terrP.y * luS,
                        terrP.x * luS + terrP.y * luC );
       vec2 luRowDir = vec2( luS, luC );
+      // Footprint across the rows (luP.y gradient == luRowDir), never below pxM.
+      float luPx = max( pxM, length( vec2( dot( luDX, luRowDir ), dot( luDY, luRowDir ) ) ) );
 
       // Vineyard: 2.1-3.0 m trellis rows, dark vine canopy against warm
       // Vipava soil/straw tracks. The sunlit track is capped well under 1.0 and
       // tinted toward olive, so a bleached parcel can never bloom into a pale
       // whitish field against the dark pine forest.
       float vSpacing = 2.1 + 0.9 * fract( luH * 7.13 );
-      float vFade = twNyquist( vSpacing, pxM );
+      float vFade = twRowNyquist( vSpacing, luPx ) * luRowFade;
       float vK = 6.2831853 / vSpacing;
+      float vSw = clamp( vK * luPx, 0.0, 0.5 );     // edge filter width (sin units)
       float vPhase = luP.y * vK + luH * 6.2831853;
       float vSin = sin( vPhase );
-      float vRow = smoothstep( -0.30, 0.30, vSin );
+      float vRow = smoothstep( -0.30 - vSw, 0.30 + vSw, vSin );
       float vShade = mix( 1.0, mix( 1.05, 0.78, vRow ), vFade );
-      vec3 vTint = mix( vec3( 0.98, 0.94, 0.85 ), vec3( 0.82, 0.94, 0.78 ), vRow );
+      // Tint uses the band-limited row value: at vFade 0 it averages to the
+      // stripe mean, so the parcel colour does not jump as the rows fade out.
+      vec3 vTint = mix( vec3( 0.98, 0.94, 0.85 ), vec3( 0.82, 0.94, 0.78 ),
+                        mix( 0.5, vRow, vFade ) );
 
       // Orchard: regular 7.5 x 9 m tree lattice, individual crowns on mown
-      // grass rather than continuous rows.
+      // grass rather than continuous rows. Crown edge is filtered by the
+      // metric footprint (smoothstep widened by luPx metres).
       vec2 oGrid = luP / vec2( 7.5, 9.0 );
       vec2 oF = fract( oGrid ) - 0.5;
       float oDist = length( oF * vec2( 7.5, 9.0 ) );
-      float oFade = twNyquist( 5.0, pxM );
-      float oTree = 1.0 - smoothstep( 1.1, 2.7, oDist );
+      float oFade = twRowNyquist( 5.0, luPx ) * luRowFade;
+      float oW = min( luPx, 0.8 );                   // keeps smoothstep edges ordered
+      float oTree = 1.0 - smoothstep( 1.1 - oW, 2.7 + oW, oDist );
       float oShade = mix( 1.0, 0.74, oTree * oFade );
       vec3 oTint = mix( vec3( 0.97, 0.99, 0.92 ), vec3( 0.82, 0.96, 0.79 ), oTree * oFade );
 
@@ -69,11 +88,11 @@ export const ALBEDO_LANDUSE = /* glsl */`  // 3i-bis) OSM land-use cultivation m
       // earth stays in the warm brown family: no band is allowed to brighten
       // past 1.0, which is what turned harvested parcels into white patches.
       float fSpacing = 7.0 + 5.0 * fract( luH * 3.71 + 0.31 );
-      float fFade = twNyquist( fSpacing, pxM );
+      float fFade = twRowNyquist( fSpacing, luPx ) * luRowFade;
       float fK = 6.2831853 / fSpacing;
       float fPhase = luP.y * fK + luH * 9.0;
       float fBand = 0.5 + 0.5 * sin( fPhase );
-      float fFineFade = twNyquist( 0.9, pxM );
+      float fFineFade = twRowNyquist( 0.9, luPx ) * luRowFade;
       float fFine = 0.5 + 0.5 * sin( luP.y * ( 6.2831853 / 0.9 ) + luH * 3.0 );
       float fShade = mix( 1.0, 0.91 + 0.11 * fBand, fFade );
       fShade *= mix( 1.0, 0.955 + 0.07 * fFine, fFineFade * fFade );
@@ -91,7 +110,7 @@ export const ALBEDO_LANDUSE = /* glsl */`  // 3i-bis) OSM land-use cultivation m
                   + fTint * wFarm + mTint * wMead ) / wSum;
       vec3 luMod = clamp( tint * clamp( shade, 0.74, 1.08 ),
                           vec3( 0.74 ), vec3( 1.08 ) );
-      terrAlb *= mix( vec3( 1.0 ), luMod, twLandW );
+      terrAlb *= mix( vec3( 1.0 ), luMod, luEdgeW );
 
       // Sun-bleached parcels (mown straw, pale limestone tillage, harvested
       // vine rows) still read as washed-out white against the deep green
