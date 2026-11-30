@@ -31,7 +31,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "rvers to wide" (9we, Trtnik/Podbrdo); "not rendered river or to wide river." (xkh, Oleis/Orsaria); "river width is wrong" (jcl mark 1, Čepovan)
 - Where: Trtnik/Podbrdo; Oleis/Orsaria (Natisone, IT); Čepovan
 - Expected: Rivers drawn at real widths and present where they exist, including the Natisone.
-- Status: OPEN
+- Status: OPEN — b0fb0da re-baked all rivers/named+long streams/riverbanks (data verified); shading still shows pale sand + white stream strokes → worker r3 (shader) IN-PROGRESS
 - Evidence: 01ed683 "real river widths stored without texel inflation, thin streams drawn as energy-conserving lines" is the main fix for widths. `.temp/tasks/ledger.md` shows r1 (xkh) as OPEN, "was dropped". No r1 report exists in `.temp/tasks/`, so the Natisone case was never checked.
 - Gaps: Natisone (xkh) not rendered: unchecked. Trtnik/Čepovan widths: unchecked against the new widths. Needs a shot of the xkh and 9we views.
 
