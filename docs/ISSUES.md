@@ -615,6 +615,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
 | I-A53 | Nanos flank does not look like rock formation; test generative textures | IN PROGRESS (tg1b, nr1) |
+| I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
@@ -947,3 +948,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Plan (user direction): test generative imagery. tg1b adds img2img from the real ortho crop plus a free-prompt mode to the SDXL texgen tool and produces Nanos karst-rock candidates as a review batch. nr1 diagnoses where the blocky rock mask and texture come from and where a generated rock tile would plug in (knobs as tunables).
 - Status: IN PROGRESS (tg1b, nr1).
 - Gaps: integration of the chosen tile into the terrain shader (after the user picks candidates).
+
+### I-C37 Texture generator as a persistent service shared by all workers
+- Source: chat 2026-11-30 | "model should be downlowded only one and reused for allworkers, if we need more gen it can stay loaded in memory (docker) adn we just call it over http"
+- Where: tools/texgen, scripts/texgen.sh, scripts/agents/haiku_task.sh.
+- Expected: the SDXL weights are downloaded once and shared. A long-running Docker service keeps the model in GPU memory, and workers request textures over HTTP (127.0.0.1:7861) instead of each run reloading the model.
+- Status: PARTIAL. The download is already shared: worktrees symlink the main checkout's `.temp/texgen` (e4ab9f6). The HTTP service is spec'd as tg1c and starts after tg1b lands, because both edit generate.py and the compose file.
+- Gaps: VRAM is shared with the game, so the server unloads the model after it sits idle (default 15 min).
