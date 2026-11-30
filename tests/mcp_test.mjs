@@ -8,11 +8,15 @@
 // bridge. No browser, no npm dependencies beyond the repo.
 
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { McpBridge, attachMcpBridge, buildTelemetry, viewOf } from '../src/core/mcp_bridge.js';
 import { FreeCamController } from '../src/aircraft/weapon_cam.js';
+import { GameBridge, TOOLS, executeTool } from '../mcp/bridge_core.mjs';
+import { falconDevBridgePlugin } from '../mcp/vite_plugin.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = path.join(ROOT, 'mcp', 'server.mjs');
@@ -908,11 +912,11 @@ try {
   // -------------------------------------------------------------- tools/list
   const list = await rpc('tools/list', {});
   const tools = list.result && list.result.tools;
-  ok(Array.isArray(tools) && tools.length === 10, 'tools/list returns 10 tools', String(tools && tools.length));
+  ok(Array.isArray(tools) && tools.length === 14, 'tools/list returns 14 tools', String(tools && tools.length));
   const expected = [
     'get_telemetry', 'set_flight_state', 'set_controls', 'combat_action',
     'set_environment', 'start_mission', 'send_radio', 'capture_screenshot',
-    'set_camera', 'wait_for_idle',
+    'set_camera', 'wait_for_idle', 'get_position', 'probe_screen', 'measure', 'list_tabs',
   ];
   ok(deepEqual(tools.map((t) => t.name).sort(), [...expected].sort()), 'tool names match the feature contract');
   for (const tool of tools) {
@@ -1003,7 +1007,7 @@ try {
         result = { ok: true, tool: command.tool, args: command.args };
       }
       await this.post('/result', { id: command.id, ok: true, result });
-      await this.post('/telemetry', this.snapshot);
+      await this.post('/telemetry', { client: 'mock-browser', telemetry: this.snapshot });
     }
     async post(pathname, body) {
       const res = await fetch(this.base + pathname, {
@@ -1172,6 +1176,413 @@ try {
 // ===========================================================================
 // Summary
 // ===========================================================================
+
+// ===========================================================================
+// Part C — active-tab routing, /call API, screenshots, proxy + Vite host
+// ===========================================================================
+
+function delayed(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitFor(fn, timeoutMs = 4000, label = 'condition') {
+  const started = Date.now();
+  for (;;) {
+    const value = await fn();
+    if (value) return value;
+    if (Date.now() - started > timeoutMs) throw new Error('timed out waiting for ' + label);
+    await delayed(20);
+  }
+}
+
+async function postJson(url, body, headers = { 'Content-Type': 'application/json' }) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
+
+async function errorOf(promise) {
+  try {
+    await promise;
+    return null;
+  } catch (err) {
+    return err;
+  }
+}
+
+async function startBridge(extra = {}) {
+  const bridge = new GameBridge({ port: 0, resultTimeoutMs: 1500, screenshotTimeoutMs: 3000, ...extra });
+  await bridge.listen();
+  return bridge;
+}
+
+// A fake browser tab: long-polls /commands with its own id and query, answers
+// through POST /result. respond=false swallows commands (tab never answers).
+class FakeTab {
+  constructor(base, id, query = {}) {
+    this.base = base;
+    this.id = id;
+    this.query = query;
+    this.seen = [];
+    this.running = false;
+    this.loop = null;
+    this.respond = true;
+    this.answer = (cmd) => ({ ok: true, tool: cmd.tool, who: this.id });
+  }
+
+  start(waitMs = 300) {
+    this.running = true;
+    this.loop = (async () => {
+      while (this.running) {
+        try {
+          const params = new URLSearchParams({ wait: String(waitMs), client: this.id });
+          for (const [key, value] of Object.entries(this.query)) params.set(key, String(value));
+          const res = await fetch(this.base + '/commands?' + params.toString());
+          const data = await res.json();
+          for (const cmd of data.commands) {
+            this.seen.push(cmd);
+            if (!this.respond) continue;
+            const result = await this.answer(cmd);
+            await postJson(this.base + '/result', { id: cmd.id, ok: true, result });
+          }
+        } catch {
+          if (this.running) await delayed(50);
+        }
+      }
+    })();
+    return this;
+  }
+
+  async stop() {
+    this.running = false;
+    if (this.loop) await this.loop;
+  }
+}
+
+const TEXT_PLAIN = { 'Content-Type': 'text/plain;charset=UTF-8' };
+
+{
+  // ---------------------------------------- two visible tabs, newest focus wins
+  const bridge = await startBridge();
+  const base = 'http://127.0.0.1:' + bridge.port;
+  const A = new FakeTab(base, 'tab-a', {
+    visible: '1', focus: '0', focusAt: '1000', inputAt: '0', href: '/a?x=1',
+  });
+  const B = new FakeTab(base, 'tab-b', {
+    visible: '1', focus: '1', focusAt: '2000', inputAt: '0', href: '/b',
+  });
+  A.answer = (cmd) => ({ ok: true, tool: cmd.tool, who: 'A' });
+  B.answer = (cmd) => ({ ok: true, tool: cmd.tool, who: 'B' });
+  A.start();
+  B.start();
+  try {
+    await waitFor(() => bridge.clientsPayload().clients.length === 2, 3000, 'two tabs');
+    const reply = await executeTool(bridge, 'set_environment', { weather: 'clear' });
+    ok(reply.who === 'B', 'visible tabs: the newest focusAt wins', JSON.stringify(reply));
+    ok(B.seen.length === 1 && A.seen.length === 0, 'a command reaches only the active tab');
+
+    const clients = await (await fetch(base + '/clients')).json();
+    ok(clients.ok === true && clients.active === 'tab-b', 'GET /clients names the active tab');
+    const entry = clients.clients.find((c) => c.id === 'tab-b');
+    ok(entry && entry.href === '/b' && entry.visible === true && entry.focus === true && entry.focusAt === 2000,
+      'GET /clients entry carries href, visible, focus, focusAt', JSON.stringify(entry));
+    ok(entry && entry.live === true && entry.active === true && typeof entry.ageMs === 'number'
+      && 'inputAt' in entry && 'title' in entry, 'GET /clients entry carries live, active, ageMs, inputAt, title');
+    const other = clients.clients.find((c) => c.id === 'tab-a');
+    ok(other && other.href === '/a?x=1' && other.live === true && other.active === false,
+      'a live but inactive tab is listed as not active');
+
+    // Telemetry is stored per client; bridge.telemetry follows the active tab.
+    await postJson(base + '/telemetry', { client: 'tab-a', telemetry: { kts: 111 } });
+    await postJson(base + '/telemetry', { client: 'tab-b', telemetry: { kts: 222 } });
+    ok(bridge.telemetry && bridge.telemetry.kts === 222, 'bridge.telemetry is the active tab\'s snapshot', JSON.stringify(bridge.telemetry));
+    const aBefore = A.seen.length;
+    const fast = await executeTool(bridge, 'get_telemetry', {});
+    ok(fast.kts === 222 && A.seen.length === aBefore, 'get_telemetry fast path uses the active tab cache');
+    await postJson(base + '/telemetry', { kts: 5 });
+    ok(bridge.telemetry.kts === 222, 'telemetry without a client id lands on "default", not the active tab');
+
+    // Presence: hiding the active tab moves commands to the other visible tab.
+    B.query.visible = '0';
+    const hide = await postJson(base + '/presence', {
+      client: 'tab-b', visible: false, focus: false, focusAt: 2000, inputAt: 2000, href: '/b', title: 'Falcon B',
+    });
+    ok(hide.status === 200 && hide.body.active === 'tab-a', 'presence hides tab B and activity moves to A', JSON.stringify(hide.body));
+    const hidden = await executeTool(bridge, 'set_environment', { weather: 'few' });
+    ok(hidden.who === 'A' && B.seen.length === 1, 'a hidden tab never receives commands');
+
+    const lt = await executeTool(bridge, 'list_tabs', {});
+    ok(lt.ok === true && lt.active === 'tab-a' && Array.isArray(lt.clients), 'list_tabs answers from bridge state');
+    ok(B.seen.length === 1, 'list_tabs makes no browser round-trip');
+  } finally {
+    await A.stop();
+    await B.stop();
+    await bridge.close();
+  }
+}
+
+{
+  // ------------------------------------ hidden-only tabs, explicit override
+  const bridge = await startBridge();
+  const base = 'http://127.0.0.1:' + bridge.port;
+  const H1 = new FakeTab(base, 'hid-1', { visible: '0' });
+  const H2 = new FakeTab(base, 'hid-2', { visible: '0' });
+  H1.answer = (cmd) => ({ ok: true, tool: cmd.tool, who: 'H1' });
+  H1.start();
+  H2.start();
+  try {
+    await waitFor(() => bridge.clientsPayload().clients.length === 2, 3000, 'hidden tabs');
+    const err = await errorOf(executeTool(bridge, 'set_environment', { weather: 'clear' }));
+    ok(err && err.code === 'NO_ACTIVE_TAB' && err.message.includes('hid-1'),
+      'hidden-only tabs -> NO_ACTIVE_TAB naming the tabs', err && err.message);
+
+    const explicit = await executeTool(bridge, 'set_environment', { weather: 'clear' }, { client: 'hid-1' });
+    ok(explicit.who === 'H1' && H2.seen.length === 0, 'explicit client id overrides routing');
+
+    const unknown = await errorOf(executeTool(bridge, 'set_environment', {}, { client: 'ghost' }));
+    ok(unknown && unknown.code === 'UNKNOWN_CLIENT', 'unknown explicit client -> UNKNOWN_CLIENT');
+
+    const payload = await (await fetch(base + '/clients')).json();
+    ok(payload.active === null && payload.clients.every((c) => c.active === false),
+      'GET /clients reports no active tab when only hidden tabs exist');
+  } finally {
+    await H1.stop();
+    await H2.stop();
+    await bridge.close();
+  }
+}
+
+{
+  // ------------------------------------------- presence gone rejects the tab's work
+  const bridge = await startBridge();
+  const base = 'http://127.0.0.1:' + bridge.port;
+  const E = new FakeTab(base, 'tab-gone', { visible: '1' });
+  E.respond = false;
+  E.start(4000);
+  try {
+    await waitFor(() => bridge.activeClient() !== null, 3000, 'gone tab live');
+    const pending = executeTool(bridge, 'set_environment', { weather: 'clear' }, { client: 'tab-gone' })
+      .then(() => null, (e) => e);
+    await waitFor(() => E.seen.length === 1, 3000, 'command delivered to the tab');
+    E.running = false;
+    const gone = await postJson(base + '/presence', JSON.stringify({ client: 'tab-gone', gone: true }), TEXT_PLAIN);
+    ok(gone.status === 200 && gone.body.gone === true, 'gone beacon accepted from a text/plain body', JSON.stringify(gone));
+    const err = await pending;
+    ok(err && err.code === 'TAB_CLOSED', 'in-flight command fails with TAB_CLOSED', err && err.code);
+    const entry = (await (await fetch(base + '/clients')).json()).clients.find((c) => c.id === 'tab-gone');
+    ok(entry && entry.live === false, 'a gone tab is no longer live');
+    const after = await errorOf(executeTool(bridge, 'set_environment', {}, { client: 'tab-gone' }));
+    ok(after && ['BRIDGE_OFFLINE', 'UNKNOWN_CLIENT'].includes(after.code), 'commands to a gone tab are refused', after && after.code);
+  } finally {
+    await E.stop();
+    await bridge.close();
+  }
+}
+
+{
+  // ------------------------------------------------ POST /call round trip + errors
+  const bridge = await startBridge();
+  const base = 'http://127.0.0.1:' + bridge.port;
+  const C = new FakeTab(base, 'call-tab', { visible: '1', href: '/cockpit' });
+  C.answer = (cmd) => ({ ok: true, applied: { ...cmd.args } });
+  C.start();
+  try {
+    await waitFor(() => bridge.activeClient() !== null, 3000, 'call tab live');
+    const res = await postJson(base + '/call', { tool: 'set_environment', args: { weather: 'storm' } });
+    ok(res.status === 200 && res.body.ok === true && res.body.tool === 'set_environment', 'POST /call round trip', JSON.stringify(res.body));
+    ok(res.body.client && res.body.client.id === 'call-tab' && res.body.client.href === '/cockpit',
+      'POST /call reports the tab that ran the call');
+    ok(res.body.result && res.body.result.applied.weather === 'storm', 'POST /call returns the browser payload');
+
+    const ghost = await postJson(base + '/call', { tool: 'set_environment', client: 'ghost', args: {} });
+    ok(ghost.status === 404 && ghost.body.error.code === 'UNKNOWN_CLIENT', 'POST /call unknown client -> 404 UNKNOWN_CLIENT');
+    const malformed = await postJson(base + '/call', { args: {} });
+    ok(malformed.status === 400 && malformed.body.error.code === 'INVALID_CALL', 'POST /call without tool -> 400');
+    const nope = await postJson(base + '/call', { tool: 'nope' });
+    ok(nope.status === 400 && nope.body.error.code === 'UNKNOWN_TOOL', 'POST /call unknown tool -> 400 UNKNOWN_TOOL');
+    const badArgs = await postJson(base + '/call', { tool: 'set_environment', args: [1] });
+    ok(badArgs.status === 400 && badArgs.body.error.code === 'INVALID_ARGUMENT', 'POST /call array args -> 400');
+    const list = await postJson(base + '/call', { tool: 'list_tabs' });
+    ok(list.status === 200 && list.body.result.active === 'call-tab' && list.body.client === null,
+      'POST /call list_tabs answers without a tab');
+    const foreign = await postJson(base + '/call', { tool: 'set_environment', args: {} }, {
+      'Content-Type': 'application/json', Origin: 'http://evil.example',
+    });
+    ok(foreign.status === 403, 'POST /call rejects a non-loopback Origin');
+  } finally {
+    await C.stop();
+    await bridge.close();
+  }
+}
+
+{
+  // ------------------------------------------------ capture_screenshot writes a PNG
+  const root = path.join(ROOT, '.temp', 'tasks', 'mcp_test_root');
+  fs.rmSync(root, { recursive: true, force: true });
+  const bridge = await startBridge({ root });
+  const base = 'http://127.0.0.1:' + bridge.port;
+  const S = new FakeTab(base, 'shot-tab', { visible: '1' });
+  S.answer = () => ({ ok: true, png: PNG_BASE64, width: 1, height: 1 });
+  S.start();
+  try {
+    await waitFor(() => bridge.activeClient() !== null, 3000, 'shot tab live');
+    const r1 = await postJson(base + '/call', { tool: 'capture_screenshot', args: {} });
+    ok(r1.status === 200, 'capture_screenshot via /call succeeds', JSON.stringify(r1.body));
+    const shot = r1.body.result || {};
+    const dir = path.join(root, '.temp', 'agent', 'shots');
+    ok(typeof shot.path === 'string' && path.dirname(shot.path) === dir
+      && /^\d{8}-\d{6}-\d{3}\.png$/.test(path.basename(shot.path)),
+      'screenshot lands in <root>/.temp/agent/shots with a stamped name', JSON.stringify(shot));
+    ok(shot.width === 1 && shot.height === 1 && shot.png === undefined, 'screenshot result is path/width/height without base64');
+    const bytes = fs.readFileSync(shot.path);
+    ok(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47, 'screenshot file is a PNG');
+    const r2 = await postJson(base + '/call', { tool: 'capture_screenshot', args: {}, inline: true });
+    ok(r2.body.result.png === PNG_BASE64 && r2.body.result.path !== shot.path, 'inline:true adds base64 and a new file');
+  } finally {
+    await S.stop();
+    await bridge.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+{
+  // ------------------------------------------------ legacy tabs (no visible param)
+  const bridge = await startBridge();
+  const base = 'http://127.0.0.1:' + bridge.port;
+  const L = new FakeTab(base, 'legacy-tab', {}).start();
+  try {
+    await waitFor(() => bridge.activeClient() !== null, 3000, 'legacy tab live');
+    const r = await executeTool(bridge, 'set_environment', { weather: 'few' });
+    ok(r.who === 'legacy-tab', 'legacy tabs without visible params still receive commands', JSON.stringify(r));
+  } finally {
+    await L.stop();
+    await bridge.close();
+  }
+}
+
+{
+  // ------------------------------------------------ tool schemas for the new tools
+  const byName = Object.fromEntries(TOOLS.map((t) => [t.name, t]));
+  ok(byName.get_position && byName.get_position.inputSchema.type === 'object', 'get_position schema present');
+  const probe = byName.probe_screen.inputSchema.properties.points;
+  ok(probe.minItems === 1 && probe.maxItems === 32, 'probe_screen accepts 1..32 points');
+  const measure = byName.measure.inputSchema;
+  ok(deepEqual(measure.required, ['from', 'to']), 'measure requires from and to');
+  ok(deepEqual(measure.properties.from.anyOf[0].enum, ['jet', 'camera', 'look']), 'measure from accepts jet/camera/look');
+  ok(measure.properties.to.anyOf[1].type === 'object', 'measure refs accept objects');
+  ok(!('client' in measure.properties) && !('client' in byName.probe_screen.inputSchema.properties),
+    'MCP tool schemas carry no client property');
+}
+
+{
+  // ------------------------------------------------ proxy mode: server defers to the owner
+  const bridge = await startBridge();
+  const base = 'http://127.0.0.1:' + bridge.port;
+  const P = new FakeTab(base, 'proxy-tab', { visible: '1' });
+  P.answer = (cmd) => ({ ok: true, via: 'proxy', tool: cmd.tool, args: cmd.args });
+  P.start();
+  const child = spawn(process.execPath, [SERVER, '--port', String(bridge.port)], {
+    cwd: ROOT,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  let childStderr = '';
+  child.stderr.on('data', (d) => {
+    childStderr += d;
+  });
+  const replies = [];
+  let childBuf = '';
+  child.stdout.on('data', (chunk) => {
+    childBuf += chunk;
+    let nl;
+    while ((nl = childBuf.indexOf('\n')) !== -1) {
+      const line = childBuf.slice(0, nl).trim();
+      childBuf = childBuf.slice(nl + 1);
+      if (line) replies.push(JSON.parse(line));
+    }
+  });
+  const call = (id, method, params) => {
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    return waitFor(() => replies.find((m) => m.id === id), 8000, method);
+  };
+  try {
+    await waitFor(() => /proxy mode -> http:\/\/127\.0\.0\.1:\d+/.test(childStderr), 8000, 'proxy mode log');
+    ok(!/browser bridge listening/.test(childStderr), 'proxy mode does not open a second bridge');
+    const list = await call(1, 'tools/list', {});
+    ok(list.result && list.result.tools.length === 14, 'proxy mode serves tools/list locally');
+    const reply = await call(2, 'tools/call', { name: 'set_environment', arguments: { weather: 'clear' } });
+    ok(reply.result && reply.result.isError === false && reply.result.structuredContent.via === 'proxy',
+      'proxy mode forwards tools/call to the owning bridge', JSON.stringify(reply.result));
+    const tabs = await call(3, 'tools/call', { name: 'list_tabs', arguments: {} });
+    ok(tabs.result && tabs.result.structuredContent.active === 'proxy-tab', 'proxy mode forwards list_tabs');
+    const bad = await call(4, 'tools/call', { name: 'send_radio', arguments: { text: '' } });
+    ok(bad.result && bad.result.isError === false, 'proxy mode relays a tool that succeeds in the browser');
+  } finally {
+    child.stdin.end();
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        resolve();
+      }, 3000);
+      child.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    await P.stop();
+    await bridge.close();
+  }
+}
+
+{
+  // ------------------------------------------------ Vite-hosted bridge plugin
+  const infos = [];
+  const warns = [];
+  const logger = { info: (m) => infos.push(m), warn: (m) => warns.push(m) };
+  const plugin = falconDevBridgePlugin({ port: 0 });
+  ok(plugin.name === 'falcon-dev-bridge' && plugin.apply === 'serve' && typeof plugin.configureServer === 'function',
+    'vite plugin has the expected shape');
+
+  const hub = new EventEmitter();
+  const fakeServer = { config: { root: ROOT, logger }, httpServer: hub };
+  await plugin.configureServer(fakeServer);
+  const first = globalThis.__falconDevBridge;
+  ok(first instanceof GameBridge && first.port > 0, 'vite plugin starts one bridge on globalThis');
+  ok(infos.length === 1 && /^falcon agent bridge: http:\/\/127\.0\.0\.1:\d+ \(POST \/call, GET \/clients\)$/.test(infos[0]),
+    'vite plugin logs one info line', infos.join(' | '));
+  const health = await (await fetch('http://127.0.0.1:' + first.port + '/health')).json();
+  ok(health.hostKind === 'vite' && health.active === null, 'vite bridge reports hostKind vite on /health');
+
+  // Restarting the Vite config retires the previous instance.
+  await plugin.configureServer(fakeServer);
+  ok(first.server.listening === false && globalThis.__falconDevBridge !== first && globalThis.__falconDevBridge instanceof GameBridge,
+    'restart closes the previous bridge and starts a new one');
+
+  // Closing the Vite http server closes the bridge.
+  const second = globalThis.__falconDevBridge;
+  hub.emit('close');
+  await delayed(50);
+  ok(second.server.listening === false && globalThis.__falconDevBridge === null, 'vite server close shuts the bridge down');
+
+  // Port already owned by a standalone falcon MCP bridge: warn and skip, never throw.
+  const occupant = await startBridge();
+  const warns2 = [];
+  const busy = falconDevBridgePlugin({ port: occupant.port });
+  let threw = null;
+  try {
+    await busy.configureServer({ config: { root: ROOT, logger: { info() {}, warn: (m) => warns2.push(m) } }, httpServer: null });
+  } catch (err) {
+    threw = err;
+  }
+  ok(threw === null, 'configureServer never throws when the port is busy');
+  ok(warns2.length === 1 && warns2[0].includes('owns'), 'busy port owned by a falcon MCP server is reported, not fatal', warns2.join(' | '));
+  await occupant.close();
+  globalThis.__falconDevBridge = null;
+}
 
 console.log(`mcp checks: ${checks}, failures: ${failures.length}`);
 for (const failure of failures) console.log('  FAIL ' + failure);
