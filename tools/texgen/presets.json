@@ -60,6 +60,20 @@
     },
     "wet_meadow_reeds": {
       "positive": "wet meadow with reeds and sedges, damp dark green vegetation and small shallow puddles, covering 20 m x 20 m"
+    },
+    "scree_gravel_streaks": {
+      "positive": "aerial photo from 60 m altitude of a pale grey limestone scree field, finely speckled gravel with pitted karst rock patches, a few small dark shrubs and dry grass, fine erosion rills running vertically down the image",
+      "negative_extra": "close-up, macro photo, material texture, large boulders, big rocks, cobblestones, paving stones, cracked mud, dried clay, desert, sand, sand dunes, smooth soil, smooth surface, pavement, stone wall, snow, mountains, mountain range, hills, valleys, ridges, terrain relief, forest, large trees, dense vegetation, rows of trees, plantation, deep shadows, perspective, horizon, diagonal stripes",
+      "cfg": 5.5,
+      "seeds": [22, 55, 11, 33, 44, 66, 77, 88],
+      "note": "I-A53 Nanos SW flank, 1024 px tile ~40-60 m. Streaks/rills run diagonally (~45 deg, lower-left to upper-right) on the good seeds 22/55, not along V: rotate UVs 45 deg (still tiles) to align with down-slope. Seeds 11/33/44/66/77/88 mostly give cracked mud - use --seeds 2."
+    },
+    "karst_scree_fan": {
+      "positive": "aerial photo from 60 m altitude of a pale grey limestone scree field with dozens of small green shrubs and dry grass patches, gravel finely speckled, lighter gravel tongues flowing vertically down the image",
+      "negative_extra": "close-up, macro photo, material texture, large boulders, big rocks, stones, cobblestones, cracked mud, dried clay, desert, sand, sand dunes, smooth soil, pavement, stone wall, snow, mountains, mountain range, hills, valleys, ridges, terrain relief, gullies, forest, rows of trees, plantation, deep shadows, perspective, horizon, diagonal stripes",
+      "cfg": 5.5,
+      "seeds": [22, 55, 88, 44, 33, 11, 66, 77],
+      "note": "I-A53 Nanos SW flank, 1024 px tile ~40-60 m, V axis (top to bottom) = down-slope. Seed 22 speckled gravel + shrubs, 55 pitted karst + shrubs, 88/44 vegetation bands/files running down V. No true gravel-only streaks."
     }
   }
 }
