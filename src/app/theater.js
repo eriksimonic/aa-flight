@@ -198,6 +198,8 @@ export class AppTheaterMethods {
           }
         }
         this._vipavaArea = placesFile?.area || null;
+        // Night village fallback (I-A45): empty place nodes get synthetic lights.
+        this.world.buildings?.houseLights?.setPlaces(this._vipavaPlaces);
         this.inspectorMap.setTheaterData({
           places: this._vipavaPlaces,
           landmarks: this.world.landmarks?.landmarks || [],
