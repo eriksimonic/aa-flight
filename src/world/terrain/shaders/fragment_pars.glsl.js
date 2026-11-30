@@ -12,6 +12,7 @@ uniform vec4 uTerrShape;    // x albedo detail, y bump, z rock, w fields
 uniform vec2 uTerrStrata;   // x period (m), y contrast
 uniform float uTerrSheen;
 uniform vec3 uTerrSunDir;
+uniform float uTerrLightOn;   // sky.lightLevel: emissive city/street lights (0 day .. 1 night)
 uniform vec3 uTerrSunColor;
 uniform float uTerrTime;
 uniform vec3 uTerrSkyColor;

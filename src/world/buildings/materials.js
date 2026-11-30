@@ -68,6 +68,7 @@ export function makeBuildingMaterial() {
         uSunColor: { value: new THREE.Color(0xfff2d8) },
         uAmbient: { value: new THREE.Color(0x334455) },
         uNight: { value: 0 },
+        uLightOn: { value: 0 },
         uTime: { value: 0 },
         uCullDist: { value: 24000 },
         uSkyColor: { value: new THREE.Color(0x8fb4c8) },
@@ -121,6 +122,7 @@ export function makeBuildingMaterial() {
       uniform vec3 uSunDir, uSunColor, uAmbient;
       uniform vec3 uSkyColor;
       uniform float uNight, uCullDist, uTime;
+      uniform float uLightOn;   // emissive lights: sky.lightLevel (off by dawn)
       varying vec3 vWorld;
       varying vec3 vN;
       varying vec3 vLocalN;
@@ -279,6 +281,8 @@ export function makeBuildingMaterial() {
           // between lit rooms in a dense block, so it keeps ~60% of its strength
           // (was 28%, which left blocks black at 5-20 km). Near windows stay sharp.
           lit *= mix(1.0, 0.60, nyqLit);
+          // Fade with the shared sky.lightLevel (off by dawn); night is unchanged.
+          lit *= uLightOn;
           col += winColor * lit * uNight * 1.15 * brightness;
           // Softer transition out of every lit room: a dim halo bleeds just past
           // the crisp cutout (light does not stop dead at the frame) and a faint

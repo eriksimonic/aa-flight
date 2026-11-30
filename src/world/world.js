@@ -108,15 +108,17 @@ export class World {
   update(dt, camera, sky, weather) {
     this._updateDEMStreaming(dt, camera);
     this.terrain.update(dt, camera);
-    this.terrain.setAtmosphere(sky.sunDir, sky.sunColor, sky.skyColor);
+    this.terrain.setAtmosphere(sky.sunDir, sky.sunColor, sky.skyColor, sky.lightLevel);
     this.airports.update(dt, camera, weather, sky);
     this.buildings.update(dt, camera, sky);
     this.roads.update(camera, sky);
     this.vegetation.update(dt, camera, sky);
     this.inlandWater.update(dt, sky);
-    this.landmarks.update(dt, sky.night, sky);
+    // Emissive lights follow the shared lightLevel curve (off by dawn).
+    const lightLevel = sky.lightLevel ?? sky.night;
+    this.landmarks.update(dt, lightLevel, sky);
     // Feature 31: night lights on the H4/Vipava arteries, culled at 22 km.
-    this.roadTraffic.update(dt, camera.position, sky.night);
+    this.roadTraffic.update(dt, camera.position, lightLevel);
   }
 
   // Live AWS Terrarium tiles: rebind the tile-ready hook whenever a different

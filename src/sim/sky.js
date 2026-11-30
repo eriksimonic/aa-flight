@@ -55,6 +55,7 @@ const _result = {
   skyColor: _zen,
   horizonColor: _hor,
   night: 0,
+  lightLevel: 0,
   cityGlow: 0,
   haze: 0,
 };
@@ -76,6 +77,7 @@ export class SkySystem {
     this.skyColor = new THREE.Color(0x8fb8d8);
     this.horizonColor = new THREE.Color(0xbcd4e4);
     this.night = 0;
+    this.lightLevel = 0; // 0 day .. 1 night, emissive city/street lights (see update)
     this.cityGlow = 0;   // 0..1 town light-pollution energy (clouds may read it)
     this.haze = 0;       // 0 clear .. 1 storm, from fog density + rain
     this._town = [];
@@ -363,6 +365,12 @@ export class SkySystem {
     const dayT = smoothstep(-0.16, 0.22, _sun.y);
     const duskT = 1 - smoothstep(0.04, 0.38, Math.abs(_sun.y));
     this.night = 1 - dayT;
+    // Shared emissive-light curve (windows, street lamps, landmarks, traffic,
+    // town glow): fully on below about -4.5 deg sun, off by +5.7 deg. Unlike
+    // `night` (which keeps ambient/sun mixing), lights must be gone once the
+    // sky has brightened. Capped by `night` so twilight never gets brighter
+    // than before (the two curves cross near -4 deg sun) and night is unchanged.
+    this.lightLevel = Math.min(this.night, 1 - smoothstep(-0.08, 0.10, _sun.y));
 
     // sun colour: deep orange at horizon → warm white
     _sunCol.copy(SUN_WARM).lerp(SUN_NOON, smoothstep(0.02, 0.5, _sun.y));
@@ -501,6 +509,7 @@ export class SkySystem {
     }
 
     _result.night = this.night;
+    _result.lightLevel = this.lightLevel;
     _result.cityGlow = this.cityGlow;
     _result.haze = this.haze;
     return _result;

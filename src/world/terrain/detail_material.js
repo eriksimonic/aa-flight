@@ -43,6 +43,7 @@ export function createDetailUniforms(view) {
     uTerrStrata: { value: new THREE.Vector2(9.5, 0.9) },
     uTerrSheen: { value: 0.05 },
     uTerrSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
+    uTerrLightOn: { value: 0 },
     uTerrSunColor: { value: new THREE.Color(0xfff2d0) },
     uTerrTime: { value: 0 },
     uTerrSkyColor: { value: new THREE.Color(0x8fb4c8) },

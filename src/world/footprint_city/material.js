@@ -52,7 +52,7 @@ const VERT = /* glsl */`
 
 const FRAG = /* glsl */`
   uniform vec3 uSunDir, uSunColor, uAmbient, uSkyColor;
-  uniform float uNight, uTime;
+  uniform float uNight, uLightOn, uTime;
   // Far-LOD dissolve (FAR_FADE define only): distance band in metres.
   uniform vec2 uFarFade;
   float farBayer4(vec2 p) {
@@ -230,8 +230,8 @@ const FRAG = /* glsl */`
         vec3 winCol = mix(mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.62, 0.25), step(0.5, cs)), vec3(1.0, 0.70, 0.33), nyqLit);
         float bright = mix(0.38 + 0.60 * h21(cell * 3.17 + vec2(hH * 13.0, 7.1)), 0.68, nyqLit);
         lit *= mix(1.0, 0.28, nyqLit); // far average reads as tan walls (see box shader)
-        emis += winCol * lit * uNight * 1.10 * bright;
-        emis += vec3(1.0, 0.55, 0.18) * lit * uNight * 0.05 * bright;
+        emis += winCol * lit * uLightOn * 1.10 * bright;
+        emis += vec3(1.0, 0.55, 0.18) * lit * uLightOn * 0.05 * bright;
       }
     } else {
       // ---- roofs: tile courses along the slope, or flat gravel/bitumen
@@ -313,6 +313,7 @@ export function makeFootprintMaterial(opts = {}) {
         uAmbient: { value: new THREE.Color(0x334455) },
         uSkyColor: { value: new THREE.Color(0x8fb4c8) },
         uNight: { value: 0 },
+        uLightOn: { value: 0 },
         uTime: { value: 0 },
         uFarFade: { value: new THREE.Vector2(far ? far[0] : 0, far ? far[1] : 0) },
       },

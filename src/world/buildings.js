@@ -310,6 +310,7 @@ export class BuildingSystem {
       color: 0xffc46b, toneMapped: false, transparent: true, opacity: 0,
       depthWrite: false,
     });
+    this._bulbBaseColor = this.lightMaterial.color.clone();
     this.lightMesh = new THREE.InstancedMesh(bulbGeo, this.lightMaterial, 5000);
     // Lamp heads over the lit baked town streets (rebuild.js _placeStreetLamps).
     this.streetLampMesh = new THREE.InstancedMesh(bulbGeo, this.lightMaterial, 6000);
@@ -459,6 +460,9 @@ export class BuildingSystem {
       // so attenuate it ourselves — otherwise the underground sun lights every
       // wall, plinth and roof bright red in pitch darkness.
       const night = clamp(sky.night || 0, 0, 1);
+      // Emissive lights (windows, bulbs, street lamps) follow the shared
+      // lightLevel curve so they are gone by dawn; `night` still drives ambient.
+      const lightLevel = clamp(sky.lightLevel ?? night, 0, 1);
       const sunElev = Number.isFinite(sky.sunElevation) ? sky.sunElevation : (sky.sunDir?.y ?? 0.5);
       const tSun = clamp((sunElev + 0.02) / 0.22, 0, 1);
       const sunVis = tSun * tSun * (3 - 2 * tSun);
@@ -482,13 +486,23 @@ export class BuildingSystem {
           .addScalar(0.18)
           .lerp(_nightAmb, night);
         mat.uniforms.uNight.value = night;
+        if (mat.uniforms.uLightOn) mat.uniforms.uLightOn.value = lightLevel;
         if (mat.uniforms.uSkyColor && sky.skyColor) mat.uniforms.uSkyColor.value.copy(sky.skyColor);
       }
-      this.lightMaterial.opacity = clamp(sky.night * 1.08, 0, 0.80);
-      this.lightMesh.visible = sky.night > 0.12 && this.lightMesh.count > 0;
-      if (this._streetNight) this._streetNight.value = night;
+      // Night opacity curve unchanged; scaled down while lightLevel < night (dawn).
+      this.lightMaterial.opacity = clamp(sky.night * 1.08, 0, 0.80)
+        * Math.min(1, lightLevel / Math.max(night, 1e-3));
+      // Bulbs dim slightly as they fade out, so the last glow reads as a sunrise
+      // fade rather than a hard pop.
+      if (this._bulbBaseColor) {
+        this.lightMaterial.color.copy(this._bulbBaseColor).multiplyScalar(0.6 + 0.4 * lightLevel);
+      }
+      this.lightMesh.visible = lightLevel > 0.02 && this.lightMesh.count > 0;
+      // Road pool follows the same curve (beyond the explicit list: keeps the
+      // street glow consistent with the lamp heads).
+      if (this._streetNight) this._streetNight.value = lightLevel;
       if (this.streetLampMesh) {
-        this.streetLampMesh.visible = sky.night > 0.12 && this.streetLampMesh.count > 0
+        this.streetLampMesh.visible = lightLevel > 0.02 && this.streetLampMesh.count > 0
           && !!this.customRoadMesh?.visible;
       }
     }

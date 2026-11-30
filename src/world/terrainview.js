@@ -187,21 +187,26 @@ export class TerrainView {
     this.detailUniforms.uStreetMeshRange.value = r;
   }
 
-  setAtmosphere(sunDir, sunColor, skyColor) {
+  setAtmosphere(sunDir, sunColor, skyColor, lightLevel = null) {
     // Keep the terrain sheen in step with the sun used by sky + water.
     if (sunDir) this.detailUniforms.uTerrSunDir.value.copy(sunDir);
     if (sunColor) this.detailUniforms.uTerrSunColor.value.copy(sunColor);
     // Aerial perspective haze tint follows the live sky.
     if (skyColor) this.detailUniforms.uTerrSkyColor.value.copy(skyColor);
-    // Distant urban sprites only light up below the horizon (nightFactor 0 by
-    // day, 1 once the sun is ~3.4 deg down - the same ramp as the terrain
-    // emissive pass, so the 2D glow and the sprite layer switch together).
-    if (sunDir && this._nightLights) {
-      const night = smoothstep(0.06, -0.06, sunDir.y);
-      this._nightLights.material.uniforms.uNight.value = night;
-      this._nightLights.visible = night > 0.01;
+    // Distant urban sprites, town glow and the baked night lights share the
+    // sky's lightLevel curve (sky.js), so they switch off with the street
+    // lamps at dawn. Falls back to the same formula when no value is passed.
+    if (sunDir) {
+      const lit = Number.isFinite(lightLevel)
+        ? lightLevel
+        : 1 - smoothstep(-0.08, 0.10, sunDir.y);
+      this.detailUniforms.uTerrLightOn.value = lit;
+      if (this._nightLights) {
+        this._nightLights.material.uniforms.uNight.value = lit;
+        this._nightLights.visible = lit > 0.01;
+      }
+      if (this._glowVol) this._glowVol.setNight(lit);
     }
-    if (sunDir && this._glowVol) this._glowVol.setNight(smoothstep(0.06, -0.06, sunDir.y));
   }
 
   dispose() {

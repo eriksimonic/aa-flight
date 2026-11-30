@@ -69,10 +69,12 @@ export const DETAIL_SHEEN = /* glsl */`
   // (A, ~3.5%, ~100 m falloff), lit asphalt (A2/A3), two-way traffic (D), and a
   // separate low-frequency skyglow (E) that lives in the air, not on the ground. Countryside between towns stays pitch
   // dark: no haze without built-up fabric, and only car headlights ride the
-  // rural expressway. nightFactor inverts sun elevation (0 by day, 1 once the
-  // sun is ~3.4 deg below the horizon). Added to outgoingLight before
-  // fog/tonemapping/colorspace so it sits in the same linear HDR buffer.
-  float nightFactor = smoothstep( 0.06, -0.06, uTerrSunDir.y );
+  // rural expressway. nightFactor is uTerrLightOn = sky.lightLevel
+  // (src/sim/sky.js, via TerrainView.setAtmosphere): the same curve as the
+  // bulbs, so lamps, glow and traffic switch off with the sky at dawn.
+  // Added to outgoingLight before fog/tonemapping/colorspace so it sits in the
+  // same linear HDR buffer.
+  float nightFactor = uTerrLightOn;
   if ( nightFactor > 0.01 ) {
     vec3 nightEmis = vec3( 0.0 );
     float pxL = max( pxM, 0.02 );
