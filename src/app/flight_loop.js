@@ -610,6 +610,7 @@ export class AppLoopMethods {
     }
     const raw = (now - this.last) / 1000;
     this.last = now;
+    if (this._annotatorFreeze) return;
     const dt = Math.min(0.1, Math.max(0.0001, raw));
     this.fps = this.fps * 0.94 + (1 / dt) * 0.06;
 

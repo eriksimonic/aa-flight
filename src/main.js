@@ -7,6 +7,7 @@ import { SimAudio } from './core/audio.js';
 import { CombatAudio } from './core/combat_audio.js';
 import { BitchingBetty } from './core/betty.js';
 import { attachMcpBridge } from './core/mcp_bridge.js';
+import { attachAnnotator } from './ui/annotator.js';
 import { World } from './world/world.js';
 import { TerrainEdits } from './world/terrain_edits.js';
 import { CarrierGroup } from './world/carrier.js';
@@ -574,4 +575,5 @@ window.addEventListener('DOMContentLoaded', () => {
   const app = new App();
   window.__falcon = app;
   attachMcpBridge(app);
+  if (import.meta.env?.DEV || /[?&]annotate=1/.test(location.search)) attachAnnotator(app);
 });
