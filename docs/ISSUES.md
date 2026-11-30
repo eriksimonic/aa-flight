@@ -493,6 +493,14 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Evidence: annotated.png shows crisp points out to about 4 km, then the flat texture glow toward Gorizia.
 - Gaps: whole fix; overlap with the far texture (nd1) must not double the light.
 
+### I-A52 Night lights read as small squares
+- Source: chat 2026-11-30 | "on little thing this is not a request but the lights that are rendered look like a squere, is this due geometry or what" -> then "if it does not conflict with the worker."
+- Where: night, any view; most visible on distant bulbs and the far baked dots (crops `.temp/sq/near.png`, `.temp/sq/far.png` from annotation tun raw).
+- Expected: lights read as round, soft points at every distance.
+- Cause: not geometry. Bulbs are round camera-facing Gaussians, but the min core radius is 1.5 px, so the visible blob is about 3x3 px, and the core is about 3x over-exposed, so the centre clips to flat white. Far baked dots are single texels.
+- Status: IN PROGRESS. Bulbs: nh1b addendum 2 (wider min footprint, lower peak, dim instead of shrink). Far dots: nd1 addendum 5. Each worker stays in its own files, so they do not conflict.
+- Gaps: whole fix.
+
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
 - Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
 - Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
@@ -584,6 +592,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A49 | Valley 7.6 km night: small villages are filled glow patches, want sparse points (yz9) | IN PROGRESS (nd1) |
 | I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | IN PROGRESS (nh1b) |
+| I-A52 | Night lights read as small squares (bulb min size, far texels) | IN PROGRESS (nh1b + nd1) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
