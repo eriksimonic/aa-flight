@@ -7,6 +7,7 @@ import { SimAudio } from './core/audio.js';
 import { CombatAudio } from './core/combat_audio.js';
 import { BitchingBetty } from './core/betty.js';
 import { attachMcpBridge } from './core/mcp_bridge.js';
+import { isAgentShotPage } from './core/agentshot.js';
 import { attachAnnotator } from './ui/annotator.js';
 import { World } from './world/world.js';
 import { TerrainEdits } from './world/terrain_edits.js';
@@ -581,12 +582,19 @@ class App {
       this.aircraft.setMode('cockpit');
       this.mode = 'menu';
       this.ready = true;
-      this.ui.showMenu();
       this.last = performance.now();
-      // Feature 41: if the last session ended inside Free Cam, drop straight
-      // back onto that pose. No pointer lock here — it needs a user gesture,
-      // and clicking the canvas already grabs it while Free Cam is active.
-      await this._restoreLastView();
+      if (isAgentShotPage()) {
+        // Live-capture tab (shot.mjs --live): skip the menu so the visible window
+        // shows the world being captured; set_camera then moves this Free Cam.
+        this.toggleFreeCam();
+        this.ui.showFreeCamBar(false);
+      } else {
+        this.ui.showMenu();
+        // Feature 41: if the last session ended inside Free Cam, drop straight
+        // back onto that pose. No pointer lock here — it needs a user gesture,
+        // and clicking the canvas already grabs it while Free Cam is active.
+        await this._restoreLastView();
+      }
       requestAnimationFrame(this.loop);
     } catch (err) {
       console.error(err);

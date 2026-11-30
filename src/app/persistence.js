@@ -5,6 +5,7 @@ import { QUALITY, WEATHER, WIND, THEATERS } from '../config.js';
 import { MISSIONS } from '../combat/missions.js';
 import { clamp } from '../world/noise.js';
 import { parseDateString } from '../sim/time.js';
+import { isAgentShotPage } from '../core/agentshot.js';
 
 // Feature 41: localStorage slot holding the last Free Cam pose + environment.
 const LAST_VIEW_KEY = 'falcon.lastView.v1';
@@ -29,6 +30,8 @@ export class AppPersistenceMethods {
     // app is ready: a reload during boot would otherwise overwrite the record
     // _restoreLastView() has not read yet with a blank 'none' snapshot.
     if (this._restoringLastView || !this.ready || this.mode === 'boot') return;
+    // A live-capture tab must not overwrite the user's saved view.
+    if (isAgentShotPage()) return;
     try {
       const fc = this.freeCam;
       if (!fc) return;
@@ -79,6 +82,7 @@ export class AppPersistenceMethods {
 
   /** Feature 41: read back the saved view, or null when absent / corrupt. */
   _loadLastView() {
+    if (isAgentShotPage()) return null;
     try {
       const raw = localStorage.getItem(LAST_VIEW_KEY);
       if (!raw) return null;
@@ -95,6 +99,8 @@ export class AppPersistenceMethods {
    * an unknown quality / theater / mission into the boot path.
    */
   _loadSettings() {
+    // A live-capture tab boots on defaults (like headless shots), not the user's picks.
+    if (isAgentShotPage()) return {};
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (!raw) return {};
@@ -118,6 +124,7 @@ export class AppPersistenceMethods {
 
   /** Feature 41: persist the sticky menu choices after every menu pick. */
   _saveSettings() {
+    if (isAgentShotPage()) return;
     try {
       const settings = {
         quality: this.preset?.name || this.ui?.quality || 'medium',

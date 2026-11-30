@@ -28,7 +28,7 @@ const USAGE = `Usage:
                         [--agl N] [--heading DEG=0] [--pitch DEG=-20] [--fov N]
                         [--hour N] [--date YYYY-MM-DD] [--weather W] [--quality low|medium|high] [--url URL] [--keep-open]
   add --live to either form to render in the user's running Chrome (own window, serialised by a lock):
-                        [--lock-wait SECONDS=600]   (see scripts/shots/README.md "Live mode")
+                        [--lock-wait SECONDS=600] [--keep-window]   (see scripts/shots/README.md "Live mode")
 `;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -59,7 +59,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (!a.startsWith('--')) throw new Error(`unexpected argument: ${a}`);
     const key = a.slice(2);
-    if (key === 'keep-open' || key === 'help' || key === 'live') {
+    if (key === 'keep-open' || key === 'help' || key === 'live' || key === 'keep-window') {
       out[key] = true;
       continue;
     }
@@ -130,15 +130,25 @@ function loadViews(path) {
 }
 
 // Resources released on exit. --keep-open leaves them running.
-// Live mode adds: lock (lock record), liveClient/liveToken (the agent tab).
-const res = { vite: null, viteOutput: '', chrome: null, tmpDir: null, keepOpen: false, cleaned: false, lock: null, liveClient: null, liveToken: null };
+// Live mode adds: lock (lock record), liveClient/liveToken (the agent tab), keepWindow.
+const res = { vite: null, viteOutput: '', chrome: null, tmpDir: null, keepOpen: false, cleaned: false, lock: null, liveClient: null, liveToken: null, keepWindow: false };
 
 async function cleanup() {
   if (res.cleaned) return;
   res.cleaned = true;
+  // Agent window: closed on exit (still under the lock, before any self-started vite is
+  // killed). --keep-window keeps it for reuse unless its server is about to die with us.
+  if (!res.liveClient && res.liveToken) {
+    // Registration timed out: close the window if it showed up meanwhile.
+    const late = (await liveAgentClients().catch(() => [])).find((c) => agentTokenOf(c.href) === res.liveToken);
+    if (late) res.liveClient = late.id;
+  }
   if (res.liveClient) {
-    // Close only the agent's own tab; the user's tabs are never touched.
-    try { await bridgeJson('/call', { tool: 'close_tab', args: {}, client: res.liveClient }, 5000); } catch {}
+    if (res.keepWindow && !res.vite) {
+      log(`agent window ${res.liveClient} kept open for reuse (--keep-window)`);
+    } else if (await closeAgentClient(res.liveClient, res.liveToken)) {
+      log(`agent window ${res.liveClient} closed`);
+    }
     res.liveClient = null;
   }
   releaseLiveLock(res.lock);
@@ -591,9 +601,85 @@ export function releaseLiveLock(lock) {
   } catch {}
 }
 
-// Opens the agent's own window on the game URL with a unique ?agentshot= token,
-// then waits until the bridge lists that tab as a live client. Returns its id.
-async function openLiveTab(url, token) {
+// Agent windows. Each is opened with ?agentshot=p<port>-<hex>; the port tag lets a run
+// tell which dev server a live agent tab was loaded from (the bridge reports only
+// pathname+search). close_tab -> window.close() works (Chrome allows it: the window was
+// opened by URL, history.length 1). Policy, applied under the live lock so it is race-free:
+// at most ONE agent window exists; a run reuses a live one on its own port, closes every
+// other live agentshot client, and closes its window on exit (--keep-window keeps it).
+// Only bridge clients whose href carries ?agentshot= are ever touched.
+function agentToken(url) {
+  const u = new URL(url);
+  const port = u.port || (u.protocol === 'https:' ? '443' : '80');
+  return `p${port}-${randomBytes(6).toString('hex')}`;
+}
+function agentTokenOf(href) {
+  const m = /[?&]agentshot=([^&#]*)/.exec(typeof href === 'string' ? href : '');
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+async function liveAgentClients() {
+  const list = await bridgeJson('/clients', undefined, 5000).catch(() => null);
+  return (list?.clients ?? []).filter((c) => c.live && agentTokenOf(c.href) !== null);
+}
+
+// A busy agent tab (cold vite transforms, heavy first streaming) can miss the bridge's 6 s
+// liveness window; a Vite reload re-registers it under a new id. Both answer UNKNOWN_CLIENT.
+// Waits up to LIVE_STALL_MS for a live client with the same agentshot token; returns its id or null.
+const LIVE_STALL_MS = 30000;
+async function awaitAgentClient(id, token) {
+  const deadline = Date.now() + LIVE_STALL_MS;
+  while (Date.now() < deadline) {
+    const hit = (await liveAgentClients()).find((c) => c.id === id || (token && agentTokenOf(c.href) === token));
+    if (hit) return hit.id;
+    await sleep(500);
+  }
+  return null;
+}
+
+// close_tab on one agent client, then wait (<= 10 s; LIVE_MS is 6 s) until the bridge
+// stops seeing it. Returns true when it went away.
+async function closeAgentClient(id, token = null) {
+  try {
+    let r = await bridgeJson('/call', { tool: 'close_tab', args: {}, client: id }, 5000);
+    if (!r.ok && r.error?.code === 'UNKNOWN_CLIENT') {
+      // Stalled or reloaded tab: wait for it to poll again, else it is gone (or on a dead origin).
+      const back = await awaitAgentClient(id, token);
+      if (!back) {
+        log(`warning: agent window ${id} stopped polling the bridge; if it is still open, close it by hand`);
+        return false;
+      }
+      id = back;
+      r = await bridgeJson('/call', { tool: 'close_tab', args: {}, client: id }, 5000);
+    }
+    if (!r.ok) throw new Error(r.error?.message || 'bridge refused close_tab');
+  } catch (e) {
+    log(`warning: close_tab on agent window ${id} failed: ${e.message}`);
+    return false;
+  }
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    await sleep(500);
+    if (!(await liveAgentClients()).some((c) => c.id === id)) return true;
+  }
+  log(`warning: agent window ${id} still polling 10 s after close_tab; close it by hand`);
+  return false;
+}
+
+// Reuses one live agent window loaded from this run's port, closes every other live agent
+// window, else opens a new one and waits for it to register. Returns {id, reused}.
+async function openLiveTab(url) {
+  const port = /^p(\d+)-/.exec(agentToken(url))[1];
+  const live = await liveAgentClients();
+  const keep = live.find((c) => /^p(\d+)-/.exec(agentTokenOf(c.href))?.[1] === port) ?? null;
+  for (const c of live) {
+    if (c === keep) continue;
+    log(`closing extra agent window ${c.id} (${c.href})`);
+    await closeAgentClient(c.id, agentTokenOf(c.href));
+  }
+  if (keep) return { id: keep.id, token: agentTokenOf(keep.href), reused: true };
+  const token = agentToken(url);
+  res.liveToken = token; // cleanup closes it even if it registers after we gave up
   const tabUrl = new URL(url);
   tabUrl.searchParams.set('agentshot', token);
   const bin = process.env.CHROME_BIN || 'google-chrome';
@@ -602,20 +688,32 @@ async function openLiveTab(url, token) {
   child.unref();
   const deadline = Date.now() + LIVE_CLIENT_WAIT_MS;
   while (Date.now() < deadline) {
-    const list = await bridgeJson('/clients', undefined, 5000).catch(() => null);
-    const hit = list?.clients?.find((c) => typeof c.href === 'string' && c.href.includes(`agentshot=${token}`) && c.live);
-    if (hit) return hit.id;
+    const hit = (await liveAgentClients()).find((c) => agentTokenOf(c.href) === token);
+    if (hit) return { id: hit.id, token, reused: false };
     await sleep(500);
   }
-  throw new Error(`live: agent tab did not register with the bridge within ${LIVE_CLIENT_WAIT_MS / 1000} s`);
+  throw new Error(`live: agent tab (agentshot=${token}) did not register with the bridge within ${LIVE_CLIENT_WAIT_MS / 1000} s; `
+    + 'the next --live run closes it if it registers later');
 }
 
 // Bridge-routed call into the agent tab; mirrors makeCall's timeout and error shape.
-function makeLiveCall(clientId) {
+// Targets res.liveClient; on UNKNOWN_CLIENT waits for the tab (same token) to poll again
+// and retries once, following a reload to its new client id.
+function makeLiveCall() {
   return async function call(tool, args = {}) {
-    const body = { tool, args, client: clientId };
+    const body = { tool, args, client: res.liveClient };
     if (tool === 'capture_screenshot') body.inline = true;
-    const r = await bridgeJson('/call', body, CALL_TIMEOUT_MS);
+    let r = await bridgeJson('/call', body, CALL_TIMEOUT_MS);
+    if (!r.ok && r.error?.code === 'UNKNOWN_CLIENT') {
+      log(`agent tab ${res.liveClient} not polling (busy or reloading); waiting up to ${LIVE_STALL_MS / 1000} s`);
+      const back = await awaitAgentClient(res.liveClient, res.liveToken);
+      if (back) {
+        if (back !== res.liveClient) log(`agent tab re-registered as ${back}`);
+        res.liveClient = back;
+        body.client = back;
+        r = await bridgeJson('/call', body, CALL_TIMEOUT_MS);
+      }
+    }
     if (!r.ok) throw new Error(`${tool}: ${r.error?.message || 'bridge call failed'}`);
     if (r.result && typeof r.result === 'object' && r.result.error) throw new Error(`${tool}: ${r.result.error}`);
     return r.result;
@@ -654,6 +752,7 @@ async function main() {
   const height = numArg('height', args.height) ?? 900;
   const url = args.url ?? DEFAULT_URL;
   res.keepOpen = !!args['keep-open'];
+  res.keepWindow = !!args['keep-window'];
   const globalQuality = args.quality ?? null;
   checkQuality(globalQuality, '--quality');
 
@@ -712,20 +811,21 @@ async function main() {
 
 async function runLive({ args, views, outDir, width, height, url, globalQuality }) {
   const lockWait = numArg('lock-wait', args['lock-wait']) ?? 600;
-  if (args['keep-open']) log('--keep-open ignored in live mode: the agent tab is always closed');
+  if (args['keep-open']) log('--keep-open ignored in live mode (use --keep-window to keep the agent window)');
   for (const flag of ['pre-eval', 'eval']) {
     if (args[flag]) log(`warning: --${flag} needs page JS, skipped in live mode`);
   }
   const health = await bridgePreflight();
   log(`bridge ok (${health.clients ?? 0} client(s), active ${health.active ?? 'none'})`);
-  await ensureServer(url);
+  // Lock first: a vite started by the previous holder dies with it, so check the server after.
   res.lock = await acquireLiveLock(lockWait);
   log('live lock acquired');
-  res.liveToken = randomBytes(8).toString('hex');
-  const clientId = await openLiveTab(url, res.liveToken);
-  res.liveClient = clientId;
-  log(`agent tab ${clientId} registered`);
-  const call = makeLiveCall(clientId);
+  await ensureServer(url);
+  const opened = await openLiveTab(url);
+  res.liveClient = opened.id;
+  res.liveToken = opened.token;
+  log(`agent tab ${opened.id} ${opened.reused ? 'reused' : 'registered'}`);
+  const call = makeLiveCall();
   await readyLiveTab(call, width, height);
   log(`render pinned to ${width}x${height}`);
   const failures = await runViews(

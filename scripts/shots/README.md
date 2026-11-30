@@ -42,14 +42,29 @@ Requirements: `npm run dev` must be running (the bridge lives in the Vite server
 with a clear error if the bridge is not reachable. No headless Chrome or CDP is started.
 
 What it does:
-- Opens one agent window with `?agentshot=<token>` (own window, not the user's tabs). The bridge never
-  routes user commands to `agentshot=` tabs, so the user's active tab is untouched.
-- Sizes that tab's canvas to `--width`/`--height` (1600x900) via `set_render_size`, then renders each view.
 - Serialises captures with a lock file, `live-shot.lock`, in the **main checkout's** `.temp/agent/`
   (found through `git rev-parse --git-common-dir`, so worktrees share one lock). A second run waits up to
   `--lock-wait` seconds (default 600) and then gives up. A lock is stale and taken over if its pid is dead,
   it is older than 30 minutes, or it is unreadable.
-- Closes the agent tab on exit, including on Ctrl-C, and releases the lock.
+- **At most one agent window.** Under the lock, the run lists live bridge clients whose href carries
+  `?agentshot=`. It reuses one loaded from its own `--url` port (the token is `p<port>-<hex>`) and sends
+  `close_tab` to every other one. Only if none fit does it open a new window
+  (`google-chrome --new-window <url>?agentshot=p<port>-<hex>`). The bridge never routes user commands to
+  `agentshot=` tabs, and the run never touches a client without that parameter, so the user's tabs are untouched.
+- The agent tab boots straight into Free Cam: no menu, HUD hidden, Free Cam bar hidden. The window shows
+  what is being captured. It does not read or write the shared localStorage (saved view and sticky
+  settings), so it starts on defaults like headless and cannot change the user's tab.
+- Sizes that tab's canvas to `--width`/`--height` (1600x900) via `set_render_size`, then renders each view.
+- **Closes the agent window on exit** (including errors and Ctrl-C), before it releases the lock. `close_tab`
+  calls `window.close()`, which Chrome allows because the window was opened by URL (history length 1).
+  The run then waits up to 10 s for the client to stop polling and warns if it is still live. `--keep-window`
+  keeps the window for the next run, unless the run started its own vite (that origin is about to die).
+  If a new window has not registered within 90 s, the run fails. It still closes that window at exit if it
+  registered late, and any later run closes it as an extra.
+- A busy agent tab can skip a bridge poll for more than 6 s (cold vite transforms, heavy first streaming).
+  A Vite reload also re-registers the tab under a new client id. The bridge then answers `UNKNOWN_CLIENT`.
+  Calls and `close_tab` wait up to 30 s for a live client with the same `agentshot` token and retry,
+  so a stall does not end the run and leave its window open on a dead self-started vite.
 
 Differences from headless (each run prints a warning for the skipped step):
 - `eval`, `pre-eval`/`--eval` and the texlab `panel` step are skipped (no page JS access).
@@ -58,8 +73,8 @@ Differences from headless (each run prints a warning for the skipped step):
 - Theater is always set to `vipava` via `set_environment`, because it cannot be read back from the page.
 - Flight camera mode is set through `set_environment {camera}` instead of the page's `setMode`
   (a `chase` default when unset), so it may not match headless exactly.
-- `set_environment` changes (quality, hour, weather) happen on the agent tab. Quality may persist in
-  localStorage and reach the user's tab on its next reload.
+- `set_environment` changes (quality, hour, weather) happen on the agent tab only. Agent tabs never
+  persist settings, so they do not reach the user's tab.
 
 The manifest records `mode` (`headless` or `live`). Live output is a different render path from headless,
 so compare live against live, or treat cross-mode diffs as approximate.
