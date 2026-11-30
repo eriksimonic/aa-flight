@@ -444,6 +444,14 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Evidence: annotated.png shows lit clusters at 1-3. At 4-7 the houses are visible but there are no lights; Pobegi/Čežarji are probably outside the OSM `customSettlement` that HouseLights (49248ea) anchors to. At 8-12 there are only faint sparse dots.
 - Gaps: whole fix; cause of 4-7 not yet diagnosed.
 
+### I-A46 Trieste/Domio at dusk: dark spots in the city lights (minor)
+- Source: annotation 20261130-220229-kuj (2026-11-30 22:02) | "dark sports, but they do not look to bed."
+- Where: dusk, free cam -6528,1155,37037 hdg 354 pitch -12 fov 60. Mark 1: Trieste centre (-8153,27,26853), 10.4 km. Mark 2: Domio/Aquilinia (-5336,4,30508), 6.7 km.
+- Expected: the user notes dark spots in the lit city area but says they are acceptable. Low priority; review together with I-A45 (c) distant depth.
+- Status: OPEN (minor; waiting for user go-ahead, same batch as I-A45).
+- Evidence: annotated.png shows a lit Trieste spread with a bluish building cast, patchy darker gaps, and a road light line toward Domio.
+- Gaps: not diagnosed.
+
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
 - Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
 - Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
@@ -529,6 +537,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
 | I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | CLOSED (49248ea, verified nl1_main_night/day) |
 | I-A45 | Koper night lights: 1-3 good (smaller dot + diffusion), 4-7 unlit villages, distant needs depth (04z) | OPEN (waiting for user go-ahead) |
+| I-A46 | Trieste/Domio dusk: dark spots in city lights, "do not look too bad" (kuj) | OPEN (minor, with I-A45) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
