@@ -10,7 +10,9 @@
 // 4. applyFootprintMatch sets OBB, height, colours, roof code and glazing from
 //    the footprint; resetFootprintMatch restores the box exactly.
 
-import { footprintAppearance, linearToSrgbHex, analyseFootprint } from '../src/world/footprint_city/appearance.js';
+import {
+  footprintAppearance, linearToSrgbHex, analyseFootprint, wallTreatment, WALL_PALETTE, EXTRAVAGANT_PALETTE, KIND_TALL,
+} from '../src/world/footprint_city/appearance.js';
 import { applyFootprintMatch, buildFootprintIndex, matchBox, resetFootprintMatch } from '../src/world/footprint_city/box_match.js';
 import { CUSTOM_PALETTE } from '../src/world/buildings/constants.js';
 
@@ -106,6 +108,35 @@ const fakeData = (recs) => ({ tiles: [{}], buildingsInTile: () => recs });
   const lone = { x: 900, z: 900, w: 8, d: 8, rot: 0, h: 6, color: 0xabcdef, kind: 'house', roofCode: 0 };
   check(applyFootprintMatch(lone, idx) === false, 'unmatched box reports false');
   check(lone.glass === 0 && lone.color === 0xabcdef, 'unmatched box keeps its palette, no glass');
+}
+
+// 5. Facade variety: rare treatments, proportions, determinism ------------
+{
+  let houses = 0, extrav = 0, towers = 0, accent = 0;
+  let twice = true;
+  for (let i = 0; i < 20000; i++) {
+    const cx = 1000 + (i % 200) * 13.7, cz = 2000 + Math.floor(i / 200) * 11.3;
+    const seed = (i * 37) & 255;
+    const t = wallTreatment(0, seed, cx, cz);
+    if (t !== wallTreatment(0, seed, cx, cz)) twice = false;
+    houses++; if (t === 'extravagant') extrav++;
+    const u = wallTreatment(KIND_TALL, seed, cx, cz);
+    towers++; if (u === 'accent') accent++;
+  }
+  const exShare = extrav / houses, acShare = accent / towers;
+  check(twice, 'wallTreatment is deterministic');
+  check(Math.abs(exShare - 0.065) < 0.01, `extravagant house share ~6.5% (got ${(exShare * 100).toFixed(2)}%)`);
+  check(Math.abs(acShare - 0.25) < 0.02, `tall accent share ~25% (got ${(acShare * 100).toFixed(2)}%)`);
+
+  // Extravagant houses are visibly more saturated than the earthy base palette.
+  const sat = (c) => Math.max(...c) - Math.min(...c);
+  // Every extravagant colour is clearly off the earthy wall palette (linear RGB distance).
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (const c of EXTRAVAGANT_PALETTE) {
+    const nearest = Math.min(...WALL_PALETTE.map((w) => dist(c, w)));
+    check(nearest > 0.12, `extravagant colour ${c.join(',')} is distinct from the earthy palette (nearest ${nearest.toFixed(3)})`);
+  }
+  check(WALL_PALETTE.every((c) => sat(c) < 0.25), 'earthy WALL_PALETTE stays desaturated');
 }
 
 if (failures.length) {

@@ -161,8 +161,16 @@ export function makeBuildingMaterial() {
         // vertical on rotated buildings instead of smearing diagonally.
         float xFace = step(0.5, abs(ln.x));
         float wallSpan = mix(vLocal.x * vScale.x, vLocal.z * vScale.z, xFace);
-        float u = wallSpan / 3.8;              // ~3.8 m wide window bays
-        float v = (vLocal.y * vScale.y) / 3.4; // ~3.4 m floor pitch
+        // Per-building identity, hoisted above the window grid so the bay and
+        // pitch jitter can use it (same hash as before, no new state).
+        vec2 instCell = floor(vInstXZ * 0.25);
+        float buildingSeed = h21(instCell + floor(vCol.xy * 97.0) + 3.7);
+        // Window size jitter: bays +-8% wide, floor pitch +-6%, so neighbouring
+        // blocks no longer share one window grid.
+        float bayJ = 0.92 + 0.16 * h21(instCell + 33.3);
+        float pitchJ = 0.94 + 0.12 * h21(instCell + 44.4);
+        float u = wallSpan / (3.8 * bayJ);                     // ~3.8 m wide window bays
+        float v = (vLocal.y * vScale.y) / (3.4 * pitchJ);      // ~3.4 m floor pitch
         vec2 g = fract(vec2(u, v));
         // Screen-space derivative anti-aliasing. fwidth() gives the facade cell
         // size in pixels: it widens the cutouts into analytic smoothstep edges
@@ -221,13 +229,11 @@ export function makeBuildingMaterial() {
         // Rooms also switch on and off slowly over uTime, with a sliver of rooms
         // lit by flickering television blue.
         col *= 1.0 - glass * 0.55 * uNight;
-        // PERF-13: the per-building identity is declared before the night
-        // branch because the roof shading below hashes buildingSeed too.
+        // PERF-13: the per-building identity (instCell, buildingSeed) is declared
+        // above the window grid because the grid jitter and roof shading hash it.
         // Everything that only feeds the lit-window emission sits inside the
         // branch and costs nothing by day (uNight == 0), where the previous
         // code still ran 9 h21 calls and 2 sin per facade pixel.
-        vec2 instCell = floor(vInstXZ * 0.25);
-        float buildingSeed = h21(instCell + floor(vCol.xy * 97.0) + 3.7);
         if (uNight > 0.001) {
           float isBig = clamp(smoothstep(10.0, 14.5, vScale.y) +
                               smoothstep(16.0, 24.0, max(vScale.x, vScale.z)), 0.0, 1.0);
@@ -305,6 +311,25 @@ export function makeBuildingMaterial() {
         // source of hard building-vs-ground contrast after dusk.
         float contactAO = mix(0.56, 0.74, uNight);
         col *= mix(contactAO, 1.0, smoothstep(0.0, 0.24, vLocal.y));
+
+        // Weathering on the wall (walls only): a ground grime band to ~1.5 m with
+        // per-building patchiness, and thin rain streaks running down from the
+        // roof line. Both fade to their mean once sub-pixel (distance fade via
+        // fwidth), so they never sparkle. Cost: 4 h21 calls + ~25 ALU per pixel.
+        float hM = vLocal.y * vScale.y;                       // metres above base
+        float wDetail = 1.0 - smoothstep(0.35, 1.2, length(fwidth(vec2(wallSpan, hM))));
+        float grimeBand = 1.0 - smoothstep(0.6, 1.6, hM);
+        float grimePatch = mix(0.55, 1.0, h21(floor(vec2(wallSpan * 0.35, hM * 0.5)) + buildingSeed * 61.0));
+        float grime = grimeBand * grimePatch * wDetail * wall;
+        float sCell = floor(wallSpan * 1.6);
+        float sOn = step(0.45, h21(vec2(sCell, buildingSeed * 113.0 + 0.7)));
+        float sx = fract(wallSpan * 1.6);
+        float sNyq = smoothstep(0.30, 0.85, fwidth(wallSpan) * 1.6);
+        float sLine = smoothstep(0.30, 0.45, sx) * (1.0 - smoothstep(0.55, 0.70, sx));
+        float fromTop = clamp(1.0 - hM / max(vScale.y, 1.0), 0.0, 1.0);
+        float streak = sOn * sLine * (1.0 - sNyq) * (1.0 - smoothstep(0.0, 0.8, fromTop)) * wDetail * wall;
+        col *= 1.0 - grime * 0.13 - streak * 0.09;
+
         vec3 wallCol = col;
         // Softer eave line: the last sliver of wall under the roof gives up a
         // little brightness so the wall-to-roof step is not a razor cut.

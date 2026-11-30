@@ -33,7 +33,30 @@ export const CONCRETE_PALETTE = [
   [0.44, 0.41, 0.34],
   [0.34, 0.34, 0.33],
   [0.46, 0.44, 0.40],
+  [0.42, 0.37, 0.29], // sand-coloured render
+  [0.37, 0.32, 0.26], // weathered ochre concrete
 ];
+// Rare "extravagant" houses (about 6.5% of houses): saturated render colours
+// seen in Goriška villages, picked by hash so most of a street stays earthy.
+export const EXTRAVAGANT_PALETTE = [
+  [0.62, 0.30, 0.16], // terracotta-orange render
+  [0.56, 0.20, 0.13], // brick red
+  [0.20, 0.42, 0.40], // teal
+  [0.60, 0.48, 0.13], // mustard
+  [0.24, 0.30, 0.52], // muted blue
+  [0.56, 0.22, 0.34], // raspberry pink
+];
+// Colourful accent tints for about 25% of tall blocks (blended 55% into the wall).
+export const TALL_ACCENT_PALETTE = [
+  [0.22, 0.40, 0.46], // teal glass tint
+  [0.30, 0.42, 0.56], // steel blue
+  [0.50, 0.36, 0.18], // bronze
+  [0.52, 0.26, 0.16], // brick accent
+];
+/** Share of houses that take an EXTRAVAGANT_PALETTE colour. */
+export const EXTRAVAGANT_SHARE = 0.065;
+/** Share of tall (kind 3) blocks that take a TALL_ACCENT_PALETTE tint. */
+export const TALL_ACCENT_SHARE = 0.25;
 // Aged clay tile (brighter brick to dark brown), then grey concrete tile and
 // dark slate (2 of 10, about 20%).
 export const TILE_PALETTE = [
@@ -92,6 +115,20 @@ export function jitterCol(c, seed, cx, cz) {
 }
 
 /**
+ * Which rare wall treatment a building takes, from a stable hash of its seed
+ * and centroid. 'extravagant' for ~6.5% of kind-0 houses, 'accent' for ~25% of
+ * kind-3 towers, null otherwise. Pure function of the record, so a rebuild
+ * (or the box LOD and footprint LOD) always agrees.
+ * @returns {'extravagant'|'accent'|null}
+ */
+export function wallTreatment(kind, seedCol, cx, cz) {
+  const ci = Math.round(cx), cj = Math.round(cz);
+  if (kind === 0 && hash01(seedCol, ci + 101, cj + 7) < EXTRAVAGANT_SHARE) return 'extravagant';
+  if (kind === KIND_TALL && hash01(seedCol, ci + 202, cj + 13) < TALL_ACCENT_SHARE) return 'accent';
+  return null;
+}
+
+/**
  * The shared appearance of one footprint building.
  * @param {{kind:number, roof:number, colorSeed:number, cx:number, cz:number, h:number, pts:ArrayLike<number>}} rec
  * @param {{area:number, rect:object, rectangularity:number}} [an] analyseFootprint(rec.pts)
@@ -107,7 +144,17 @@ export function footprintAppearance(rec, an = analyseFootprint(rec.pts)) {
   const isIndustrialLarge = kind === 2 && an.area >= 400;
   const isBlock = kind === 1 || kind === 3;
   const wallPal = isBlock ? CONCRETE_PALETTE : WALL_PALETTE;
-  const wallLinear = jitterCol(wallPal[seedCol % wallPal.length], seedCol, cx, cz);
+  const treatment = wallTreatment(kind, seedCol, cx, cz);
+  let wallBase = wallPal[seedCol % wallPal.length];
+  if (treatment === 'extravagant') {
+    const pick = Math.floor(hash01(seedCol, Math.round(cx) + 303, Math.round(cz) + 5) * EXTRAVAGANT_PALETTE.length);
+    wallBase = EXTRAVAGANT_PALETTE[pick];
+  } else if (treatment === 'accent') {
+    const pick = Math.floor(hash01(seedCol, Math.round(cx) + 404, Math.round(cz) + 9) * TALL_ACCENT_PALETTE.length);
+    const acc = TALL_ACCENT_PALETTE[pick];
+    wallBase = wallBase.map((v, i) => 0.45 * v + 0.55 * acc[i]);
+  }
+  const wallLinear = jitterCol(wallBase, seedCol, cx, cz);
   let roofLinear;
   if (isFlat) {
     const pal = isIndustrialLarge ? INDUSTRIAL_PALETTE : FLAT_PALETTE;
