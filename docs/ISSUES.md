@@ -620,6 +620,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A51 | Extend 3D house lights to horizon with density falloff (tun) | CLOSED (hz1 d615da8, user saved range 25 km) |
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
 | I-A53 | Nanos flank does not look like rock formation; test generative textures | PARKED (AI gen off; gi1 unlanded) |
+| I-A54 | Round grey discs around isolated buildings | IN PROGRESS (bc1) |
 | I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
 | I-C38 | Sharper near ortho from cached native z15 | IN PROGRESS (nt1, Ajdovščina) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
@@ -962,6 +963,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Status: PARKED (user called off AI gen; gi1 unlanded in its worktree).
 - Gaps: integration of the chosen tile into the terrain shader (after the user picks candidates).
 
+### I-A54 Round grey discs around isolated buildings
+- Source: annotation 20261201-001902-s11 (2026-12-01 00:19): "another worker can look at this problem round circles around buildings."
+- Where: farmland south of Ajdovščina. Camera 1146,697,1826, hdg 6, pitch -71. Mark 2 circles a single house at (1154, 88, 1597); mark 1 points at the disc edge (1248, 89, 1589). A similar disc with no house sits by the road junction at the top of the frame, and there is a halo around the farm cluster.
+- Expected: isolated buildings sit on the satellite imagery with at most a tight yard, and no round 60-80 m grey-green discs.
+- Status: IN PROGRESS (bc1 Haiku: diagnose + fix, knobs as tunables).
+
 ### I-C37 Texture generator as a persistent service shared by all workers
 - Source: chat 2026-11-30 | "model should be downlowded only one and reused for allworkers, if we need more gen it can stay loaded in memory (docker) adn we just call it over http"
 - Where: tools/texgen, scripts/texgen.sh, scripts/agents/haiku_task.sh.
@@ -984,5 +991,6 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Chat 2026-12-01 (ground truth for the dark-green strips in 3to): "the ansaware this kind of fields are weed corn or similar fam land." They are crop fields (wheat/corn), so they MUST count as field in the fp3 mask. Acceptance check when reviewing fp3.
 - fp3 result (worktree `.temp/wt/fp3`, unlanded; overlays in its `.temp/tasks/fp3/`): a speckle detector (|L − median3|, threshold 6) plus the OSM urban/rock veto, at about 0.06 s/km². Forest, villages, the quarry, the motorway and tree lines are non-field; smooth strips are field. Wrong: vineyards and orchards (row speckle) are non-field, small canopy blobs in forest are field, and some 3to dark crop strips are split. The worker's gate was refused by the harness; the primary runs it.
 - fp3b (same worktree): reformulate as 1 − tree cover (speckle AND dark), so vineyards count as field and the 3to crop strips are field; adds a vineyard window.
-- Status: IN PROGRESS (nt1 runtime+bake, fp3b field mask; both Haiku).
+- Landed: 50ad300 `scripts/bake_field_mask.py` (fp3+fp3b): field = 1 − tree cover. Final overlays: 3to 88.5% field, and its dark crop strips are field; vineyard rows are field; forest and tree lines are not. Villages and roads also count as field (sharp imagery there is fine).
+- Status: IN PROGRESS (nt1 runtime+bake; field mask landed, to be wired into the near bake).
 - Gaps: the tiles are tracked in git (63 MB today); a 4x tile count is a repo-size decision for the user.
