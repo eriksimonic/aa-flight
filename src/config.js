@@ -114,7 +114,7 @@ export const QUALITY = {
     cloudLayers: 4,
     buildingRadius: 11000,
     buildingLimit: 26000,
-    treeRadius: 5200, // tallest tree is < 4 px (fully faded) beyond ~5.1 km
+    treeRadius: 6800,
     treeLimit: 18000,
     airportRadius: 60000,
     roadDetail: true,
