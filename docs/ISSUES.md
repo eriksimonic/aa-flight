@@ -426,7 +426,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Source: annotation 20261130-211302-2b1 (2026-11-30 20:13) | "did we do any fixes for this 1,2,3 his do not. 4. looks quite good"; chat 2026-11-30 | "i reorted this before. some light needs to be added to the houses but not at such radius."
 - Where: night, free cam -2811,378,2296 hdg 96 pitch -7 fov 60. Marks 1-3 (bad): Velike Žablje/Vrtovče/Tevče, world (-1894,86,2612), (-1855,136,2875), (-1181,219,3263), 1.0-1.9 km. Mark 4 (good, keep): Ajdovščina lights at (-675,148,1426), 2.3 km.
 - Expected: village houses get small, warm lights at the houses themselves (tight pools of metres to tens of metres, not ~150-300 m elliptical carpets); Ajdovščina keeps its current look.
-- Status: OPEN — nl1 (Haiku, worktree nl1) running: f1 phase 1 (delete flat urban-mask fills, energy-conserving discs) + small per-house lights.
+- Status: OPEN — nl1 (Haiku) removed the carpets but left villages dark. nl1b (Opus) added `src/world/buildings/house_lights.js`: porch bulbs + small ground pools anchored to OSM houses, with sheen A1/E removed. Shots `.temp/shots/nl1b_after2/` look right (village_close: distinct house points with small pools, no carpet). nl1b ran out of turns (90) before the gate and report → nl1c (Opus, 120 turns) is finishing review/day-diff/gate/report.
 - Evidence: annotated.png shows uniform tan ellipses with hard edges over the thresholded 48.9 m urban mask. f1 design (`.temp/tasks/f1_citylights_design.md`) names the cause: area-fill terms A/A1/C2/E in `sheen.glsl.js`/`citylights.glsl.js`. l1 (earlier task) never landed: it found the ef3 blobs were clouds and stopped.
 - Gaps: whole fix.
 
@@ -456,6 +456,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
   - No DOM/page capture in live mode (texlab panel shots stay headless).
   - UPDATE: user restarted dev; the bridge now accepts set_render_size (refuses it on the user tab, as designed). BUT `close_tab` returns ok and the window stays open, so live runs may leak windows → ls1b (Haiku, worktree ls1b) running: close fix + live A/B + lock test.
   - ls1's failed runs left two stray `?agentshot=2787ef14fa787d31` windows (falcon-823bljkq and falcon-vpmslz5j) in the user's Chrome; the user must close them by hand.
+  - 2026-11-30 21:40: ls1b (Haiku, 70) ran out of turns with no report. Its unverified diff adds agent-window reuse. Its runs leaked ~8 `?agentshot=` windows. User: "the 'browser' tab is in the menu all the time": the agent window shows the DOM main menu over the canvas, though bridge canvas shots of it render the world. → ls1c (Opus, 180 turns, worktree ls1b): hide the menu in agentshot tabs, at most one agent window, A/B + lock test, report.
   - ~~Every new page tool needs a dev-server restart~~ FIXED by bp1 66f07ff: the page advertises its TOOL_NAMES on poll/presence, and the server routes names it does not know if the target tab advertises them (mcp_test +6 checks). This one restart is the last one needed for new page tools.
 
 ---
@@ -506,10 +507,10 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | CLOSED (7b483ba + 836a43e, verified on main; residual: Isonzo channel teal) |
 | I-A41 | Near roads flat black strips, joint wedges | CLOSED — d20ce68, wedges gone + grey asphalt in the hh9 view (gaps: slightly dark, 3-way junction ends) |
 | I-A42 | Fields blurry/moiré — local image-gen textures (Docker) | OPEN (moiré e3754ff landed-unverified; texgen generating) |
-| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | LANDED-UNVERIFIED (148710c + bp1 66f07ff page-advertised tools; needs ONE dev restart → ls1b) |
+| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | LANDED-UNVERIFIED (148710c + bp1 66f07ff); live run shows menu + leaks windows → ls1c (Opus) |
 | I-C30 | Texture Lab: assess texgen tiles before bakes | CLOSED — 692cacf, masks/replace/panel verified on main (gaps: forest speckle, blocky masks) |
 | I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
-| I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | OPEN (nl1 running) |
+| I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | OPEN (nl1b house_lights.js looks right; nl1c Opus finishing gate) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
