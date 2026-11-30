@@ -869,6 +869,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C33 | Review page for worker results | IN PROGRESS (rev1) |
 | I-C34 | Live tuning sessions (click → knob → tune) | OPEN |
 | I-C35 | Exposure darkens the whole picture; want a knob that darkens only the lights, linked to the item being tuned | CLOSED (b1e15ae, user verified after reload) |
+| I-C36 | Review page: annotation tool to mark problems directly on the images | IN PROGRESS (ra1) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
@@ -927,3 +928,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Verified: after a page reload the tab loads the saved values (master 1.08, windows 2.2, bake glow 1.2, exposure 0.77) and the user said "lighs look ok just refreshed the page". The user kept exposure 0.77. Swapping to exposure 1.18 with master ≈ 0.70 is still possible if daytime looks too dark.
 - Clarified by the user: "no when I adjisted the exposure I thought tat I am setng exposeure for light in global setting not for the whole scrreen". The plain "Exposure" label misled them, so the global knob is now labelled "Exposure (WHOLE picture, day + night)". A lights-only master is the whole ask.
 
+### I-C36 Review page: mark problems directly on the review images
+- Source: chat 2026-11-30, while looking at the review page.
+- Quote: "i am looking at the review a anotation tool is missing so I cna directly mark where the problems are onthe map"
+- Where: `/__review/<batch>` (mcp/review/review.js, plugin.mjs, mcp/annotations.mjs).
+- Expected: F8-style marks (pin, arrow, box, pen, each with a numbered text label) drawn on the current item's image. They are kept with the verdict and sent with the review. The inbox annotation includes each marked item's annotated PNG and the mark coordinates and text, so the agent sees exactly where.
+- Status: IN PROGRESS. Worker ra1.
+- Gaps: marks are in image coordinates only. World positions would need the camera pose of each capture.
