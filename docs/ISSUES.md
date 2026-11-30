@@ -32,7 +32,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Where: Trtnik/Podbrdo; Oleis/Orsaria (Natisone, IT); Čepovan
 - Expected: Rivers drawn at real widths and present where they exist, including the Natisone.
 - User guidance (chat 2026-11-30): "r3 si not only for soča, this is genral gudance for all rivers.." — the water/gravel/stream shading fix must hold for EVERY river and stream (Soča, Vipava, Hubelj, Idrijca, Natisone, Isonzo lower course, Trtnik/Čepovan streams), not just Tolmin. Verification must cover all of them.
-- Status: OPEN — b0fb0da re-baked all rivers/named+long streams/riverbanks (data verified); shading still shows pale sand + white stream strokes → worker r3 (shader) IN-PROGRESS
+- Status: OPEN — b0fb0da re-baked all rivers/named+long streams/riverbanks (data verified); 00e39a4 (r3c) narrower foam gate, gravel mix 0.5→0.15, bank band 1.2–4.5 m for ALL rivers — Soča/Tolmin + Vipava shots show a subtle improvement, no regression. Natisone pale band still open → follow-up worker (river mask coverage). | r4 (70a3567, partial): Natisone lies outside the HD river box (x>-25000); the regional tier (91 m texels) cannot resolve its ~25 m channel, so it reads as a pale gravel band. Landed: regional texel divisor 1023→1535 and gravel bank only on resolvable channels — NOT visible (diff ≈ noise). Real fix needs a bake (extend HD box west or min-width in regional rasteriser) → pending r4b (Opus) once main's uncommitted re-bakes are settled.
 - Evidence: 01ed683 "real river widths stored without texel inflation, thin streams drawn as energy-conserving lines" is the main fix for widths. `.temp/tasks/ledger.md` shows r1 (xkh) as OPEN, "was dropped". No r1 report exists in `.temp/tasks/`, so the Natisone case was never checked.
 - Gaps: Natisone (xkh) not rendered: unchecked. Trtnik/Čepovan widths: unchecked against the new widths. Needs a shot of the xkh and 9we views.
 
@@ -351,7 +351,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "some more randomnes to city facades can be introduced so they are not so much a copy paste, we can add wetahering some citis have some more colerfull skycrapers sometimes we have extravagant colored ouses less often.. but more of groudn colors."
 - Where: Blejska Dobrava / Jesenice area (world 16120,598,-58109; camera 17026,987,-57862 hdg 274 pitch -26); applies to all towns
 - Expected: Per-building facade variation (tint, window pattern, weathering/grime), palette dominated by earthy ground colours, occasional colourful high-rises, rare extravagant-coloured houses, deterministic per building.
-- Status: OPEN — worker fv1 IN-PROGRESS
+- Status: LANDED-UNVERIFIED — 1177927 (fv1b): extravagant house palette 6.5%, tall-tower accents 25%, window bay/pitch jitter, grime band + rain streaks (box LOD only). Gaps: weathering does NOT reach footprint-LOD walls (most town walls; needs footprint_city/material.js); worker judged the change subtle; no Ljubljana/Trieste view.
 - Evidence: —
 - Gaps: needs a before/after shot of the hac camera plus one city (Ljubljana / Trieste); must keep the living_vipava_test window-lighting substrings.
 
@@ -369,7 +369,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "the roads I dont know if you did a rebake but well nto looking corect as they disaper so we did not bake them to the lowwer resolution tiles."
 - Where: A2 motorway Radovljica → Mošnje (marks at 1.29 / 1.71 / 1.93 / 2.78 km from camera 21801,1088,-50733 hdg 104 pitch -16); all roads
 - Expected: Roads stay visible continuously with distance, at least as a baked road line in the regional/lower-resolution terrain tiers, with no hard cut where the road mesh ends.
-- Status: OPEN — worker rd2 IN-PROGRESS. rd1 changed the SDF half-width floor, but the img_diff was at the noise floor (no effect), so it was rejected (`.temp/tasks/rd1_rejected.diff`). rd2 is checking the mesh draw range and hand-off plus the far-tier road pass.
+- Status: LANDED-UNVERIFIED — 0fb79e7 (rd3): the cause was the ortho photo-blend (phW) washing far roads into the photo colour; the blend now fades out at 1.5–2.6 km, so procedural asphalt keeps the road visible. Worker shot `rd3_after/annot_cam` shows the motorway continuous up the valley (rd1 SDF-floor attempt rejected; rd2 found no draw-range cause). Needs the user's confirmation in-game.
 - Evidence: the shot shows the motorway sharp up to mark 4 at 1.29 km, faint at 1.7–1.9 km and gone by 2.8 km while the land-use remains.
 - Gaps: needs before/after shots of ydo plus a far motorway view (Vipava valley H4/A1).
 
@@ -387,7 +387,8 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "grad see see colors can be infered from satalite imaginaray so the wont look like a malidavas as grado are is very green. tihs is overal texture feal fix."
 - Where: Grado / Marano lagoon and the Gulf of Trieste (camera -29741,4415,24516 hdg 309 pitch -44); slab at pins 1 and 5 (world -32110,1,21615 and -33254,1,23015)
 - Expected: Water tint is derived from the satellite (ortho) colour, so it is murky green/olive-teal where the real water is, with no Maldives turquoise. The blocky dark-green slab with sawtooth edges on the sea is gone.
-- Status: OPEN — worker sea1 IN-PROGRESS
+- Status: OPEN — sea1 attempt (ortho-ratio multiply) amplified cyan → reverted; found the "slab" is a real low spit (ortho olive), jagged edge = far-LOD sea-pinned vertices. sea2 (Haiku) STILL RUNNING (ortho-chroma target in water.glsl.js; spit edge). sea3 spec (`.temp/tasks/sea3_spec.md`, covers defects 1-4 below) runs next in worktree sea1 — on Opus if sea2 fails (rule: failed Haiku implementation → Opus). | UPDATE: sea2 FAILED (Grado still teal-grey — Beer-Lambert absorption pushes back to cyan; land colour leaked into shallow water at coast_trieste; sawtooth unchanged; disabling sea-pin did not change it) → escalated: sea3 on OPUS running (worktree sea1) covering defects 1-4.
+- Follow-up (chat 2026-11-30 ~20:05): "the grado are is stll no ok". The user's view on main (camera -39568.6,2344.2,24906.7 hdg 331 pitch -39; `.temp/tasks/sea3_user_view_main.png`) shows: (1) turquoise sea/lagoon; (2) square dark-green islets with rounded white foam rims offshore; (3) blocky staircase light-blue water rectangles over the marsh north of Grado; (4) plus the spit sawtooth from ra1.
 - Evidence: the annotated shot shows saturated turquoise water and a staircase-edged green slab offshore.
 - Gaps: needs shots of ra1, Grado from 1 km, Piran/Koper and open Adriatic.
 
@@ -396,9 +397,18 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "the road look like they are geometry, do they need to be?"
 - Where: Karst road near Krajna vas (world -7050,263,13227, 72 m from camera -7060,297,13289 hdg 5 pitch -27); all road ribbons
 - Expected: Roads read as asphalt laid into the terrain (grey, grain, lit, soft shoulder), with no light wedge cracks at segment joints.
-- Status: OPEN — worker rg1 IN-PROGRESS (it will also recommend geometry vs terrain-SDF painting)
+- Status: OPEN — rg1 (Haiku) answered the question: ground roads are already SDF-painted into the terrain (world.js:29 bridgesOnly); only bridges and approach stubs are geometry, and the black strip is one of those. Its ribbon fix failed: the wedges are still visible and roadnet_test broke. Escalated to **rg1b (Opus)** for the joint fix and the asphalt look.
+- Moiré/tile seam in the same view → I-A42 (tm1) and I-A39.
 - Evidence: the annotated shot shows a uniform near-black ribbon with light triangular gaps at joints. The same view also shows a hard terrain tile seam and coarse striped field texture (moiré) — not yet assigned.
 - Gaps: the terrain tile seam and field stripes in the hh9 view need their own worker (after cs1, which may cover the seam).
+
+### I-A42 Fields blurry/blocky with moiré stripes — use local image-gen textures
+- Source: chat 2026-11-30 ("can we use image gen local llm to genrate textures for fields and similar areas to use them to be baked in?" / "can you set up it use docker contaire for it." / "and add docuemtnaion how to use it then") + annotation 20261130-200013-cyd (2026-11-30 19:00) "apply the texture gen here."
+- Where: Karst plateau near Pliskovica / Krajna vas (pin world -7316,258,13178; camera -7020,1076,13196 hdg 258 pitch -70); also the field stripes in hh9 (I-A41 gap)
+- Expected: crisp, natural field/meadow/vineyard/karst-grass detail baked from locally generated seamless textures; no moiré stripes.
+- Status: OPEN — tg1 (Docker SDXL generator in tools/texgen + docs/features/43) IN-PROGRESS, then tg1b (img2img "enhance the real ortho" + free-prompt modes, per user: "we can use the real texture and instruct the gen to enahance it .. or describe what it should look like"). tg2 done (code-reading; `.temp/tasks/tg2.report.md`): moiré = row-pattern Nyquist fade too permissive (open_land.glsl.js:120-147, fragment_pars.glsl.js:247-249) → tm1 IN-PROGRESS. Integration plan T1 (bake tiles → 512² DataArrayTexture) + T2 (shader luminance overlay) waits for tg1 output. | tm1 landed e3754ff: hh9 diagonal/horizontal field stripes largely gone in worker shots; cyd not verified, close-range rows not verified. Docker image falcon-texgen built; first generation (wheat_field_ripe) running.
+- Evidence: —
+- Gaps: integration into the terrain shader + bake step is pending tg2's plan.
 
 ---
 
@@ -407,7 +417,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | id | title | status |
 |---|---|---|
 | I-A01 | Mountain cast shadows | LANDED-UNVERIFIED (c3445df, 26623c2) |
-| I-A02 | Rivers too wide or not rendered | OPEN |
+| I-A02 | Rivers too wide or not rendered | OPEN (r4 70a3567 partial; Natisone needs bake → r4b) |
 | I-A03 | River colour and black patches | OPEN |
 | I-A04 | Vegetation texture in riverbeds | OPEN |
 | I-A05 | Roads blended with satellite data | LANDED-UNVERIFIED (a03bedf) |
@@ -441,12 +451,13 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A33 | Bled island has no ground | OPEN (b1) |
 | I-A34 | Lake Bled road over water / coarse shoreline | OPEN (ls1 queued) |
 | I-A35 | Bridges dip to ground mid-span / broken | LANDED-UNVERIFIED (14b8545); loop-crest gap |
-| I-A36 | Facade variety / weathering / palette | OPEN (fv1) |
+| I-A36 | Facade variety / weathering / palette | LANDED-UNVERIFIED (1177927; footprint walls unweathered) |
 | I-A37 | Alpine summit grass patch / no rock relief | LANDED-UNVERIFIED (2c2f79c) |
-| I-A38 | Roads vanish beyond ~2 km (not in low-res tiers) | OPEN (rd2) |
-| I-A39 | Low/high-res tier colour seam (Kranj) | OPEN (cs1) |
-| I-A40 | Sea turquoise not satellite-derived; green slab offshore | OPEN (sea1) |
-| I-A41 | Near roads flat black strips, joint wedges | OPEN (rg1) |
+| I-A38 | Roads vanish beyond ~2 km (not in low-res tiers) | LANDED-UNVERIFIED (0fb79e7) |
+| I-A39 | Low/high-res tier colour seam (Kranj) | OPEN (cs1 inconclusive: noise floor 0.83) |
+| I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | OPEN (sea2 failed → sea3 Opus running) |
+| I-A41 | Near roads flat black strips, joint wedges | OPEN (rg1 failed → rg1b Opus) |
+| I-A42 | Fields blurry/moiré — local image-gen textures (Docker) | OPEN (moiré e3754ff landed-unverified; texgen generating) |
 </content>
 
 # Part C — chat requests
@@ -681,7 +692,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C05 | Bridge routes to the active tab | LANDED-UNVERIFIED (53505ec) |
 | I-C06 | Real mountain shadows | LANDED-UNVERIFIED (c3445df, 26623c2) |
 | I-C07 | Max 2 visible toasts | LANDED-UNVERIFIED (2fcbe28) |
-| I-C08 | Free Cam precise time slider (24-hour) | IN-PROGRESS (t2) |
+| I-C08 | Free Cam precise time slider (24-hour) | LANDED-UNVERIFIED (ebfb599) |
 | I-C09 | Rivers all baked; Soča near Tolmin | OPEN |
 | I-C10 | Dropped-reports list, validate and close | IN-PROGRESS |
 | I-C11 | "What are the open tasks" | WONTFIX (answered in chat) |
@@ -702,7 +713,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
 - Where: Free Cam bar (src/ui freecam panel)
 - Expected: 24 h slider above the Free Cam bar for scrubbing shadows/lighting; time advances in Free Cam at sim rate (with rate control), not frozen.
-- Status: IN-PROGRESS (worker t2, top priority)
+- Status: LANDED-UNVERIFIED — ebfb599 (t2c): one time row (slider, HH:MM clock, date, ◀ ▶, play, rate ×1…×3600, NOW). Worker measured ×1 = 58 sim-s/real-s, drag holds the clock, WASD works after slider. User check pending.
 - Evidence: d50cff2 T overlay confirmed working by user, but slider requested.
 - Gaps: —
 
@@ -718,7 +729,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: chat 2026-11-30 | "thsi can be condensed and fps shown"
 - Where: Free Cam bar
 - Expected: compact bar, FPS readout visible.
-- Status: IN-PROGRESS (worker t2, addendum 2)
+- Status: LANDED-UNVERIFIED — ebfb599 condensed row with FPS (updates every 500 ms). Gap: FREE CAM bar still shows a duplicate FPS (freecam.js ~282) → being removed by fl1.
 - Evidence: —
 - Gaps: —
 
@@ -736,4 +747,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: discrete lamps close up, integrating smoothly into glow at distance, same brightness at every distance; detail-tile budget met (ties to I-C27, I-A18, I-A25, I-A28, I-A29, I-C21).
 - Status: IN-PROGRESS — design consult with Claude Fable 5.2 (worker f1) → .temp/tasks/f1_citylights_design.md, then phased Haiku implementation
 - Evidence: —
+- Gaps: —
+
+### I-C29 Free Cam layer list (toggle clouds, bloom, shadows, …) for diagnosis and comparable screenshots
+- Source: chat 2026-11-30 | "inthe free camera we can have a layer list that we can enable disable" / "like couds bloom ashadows and so on .." / "this will help diagnose and make screens that can be compered."
+- Where: Free Cam UI; dev bridge; scripts/shot.mjs
+- Expected: compact LAYERS panel with a checkbox per render layer (clouds, bloom/post, shadows, fog, water, buildings, trees, roads, ortho blend, night lights, HUD/jet) + "freeze time/animation" so identical frames diff at the noise floor; same toggles via bridge tools and a per-view "layers" field in shot.mjs.
+- Status: IN-PROGRESS — worker fl1 (Haiku, worktree fl1, port 5249); also removes the duplicate FPS (I-C26)
+- Evidence: cs1 measured 0.83 mean diff between identical runs (animated clouds); r4/tm1 regressions show clouds_scattered 1.4–4.7.
 - Gaps: —

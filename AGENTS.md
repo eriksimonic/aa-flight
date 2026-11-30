@@ -41,6 +41,18 @@ A worker launched this way IS the worker — it edits files itself and must not
 try to delegate further. Keep each task small enough for 100k context (one
 module or one split at a time).
 
+**Escalation to Opus (user decision, 2026-11-30):** if a Haiku worker fails an
+*implementation* task (fix reverted/does not work, gate fails, runs out of turns, or
+produces a wrong/regressing result), re-delegate that implementation to an **Opus**
+worker — same script, same worktree/spec plus a short "previous attempt failed because …"
+note — instead of retrying with Haiku or doing it in the primary context:
+
+```bash
+WORKER_MODEL=claude-opus-5-5 scripts/agents/haiku_task.sh --worktree <name> .temp/tasks/<task>.md .temp/tasks/<task>.out 70 &
+```
+
+Diagnosis-only tasks and first implementation attempts stay on Haiku.
+
 **Parallel workers** — give each one its own git worktree so half-finished edits never leak
 into another worker's tests:
 
