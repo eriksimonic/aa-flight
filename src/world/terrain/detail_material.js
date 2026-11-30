@@ -5,6 +5,7 @@ import { createOrthoTileUniforms } from './ortho_tiles.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, neutralLakeTexture, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { DETAIL_VERTEX_PARS, DETAIL_VERTEX_MAIN, DETAIL_FRAGMENT_PARS, DETAIL_NORMAL, DETAIL_SHEEN } from './shaders/index.js';
 import { DETAIL_CITYLIGHTS } from './shaders/citylights.glsl.js';
+import { createNightUniforms } from './night_tunables.js';
 import { DETAIL_ALBEDO_PRE, DETAIL_ALBEDO_POST } from './shaders/albedo/index.js';
 import { TEXLAB_PARS, TEXLAB_ALBEDO } from './shaders/albedo/texlab_preview.glsl.js';
 
@@ -78,6 +79,8 @@ export function createDetailUniforms(view) {
     uTerrSheen: { value: 0.05 },
     uTerrSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
     uTerrLightOn: { value: 0 },
+    // Night-light tunables (night_tunables.js, live tuning panel).
+    ...createNightUniforms(),
     uTerrSunColor: { value: new THREE.Color(0xfff2d0) },
     uTerrTime: { value: 0 },
     uTerrSkyColor: { value: new THREE.Color(0x8fb4c8) },

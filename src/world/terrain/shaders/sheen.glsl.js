@@ -78,8 +78,9 @@ export const DETAIL_SHEEN = /* glsl */`
   if ( nightFactor > 0.01 ) {
     vec3 nightEmis = vec3( 0.0 );
     float pxL = max( pxM, 0.02 );
-    float nightUrban = clamp( cityUrban, 0.0, 1.0 );   // baked built-up fabric
-    float nightGlow  = clamp( cityGlow, 0.0, 1.0 );    // baked light energy
+    // Baked built-up fabric / light energy, shaped by the night.bake.* knobs.
+    float nightUrban = pow( clamp( cityUrban * uNlBake.z, 0.0, 1.0 ), uNlBake.w );
+    float nightGlow  = pow( clamp( cityGlow * uNlBake.x, 0.0, 1.0 ), uNlBake.y );
 
     // A) Ground spill, not haze. Light the lamps and lit asphalt throw onto the
     // nearby ground: a faint sodium field (3.5%) that pools within ~100 m of the
@@ -87,13 +88,13 @@ export const DETAIL_SHEEN = /* glsl */`
     // mask so parks, yards and unlit blocks stay black. Far towns keep a weak
     // floor so they still read as a soft glow. The sharp light is in C and C2.
     float streetPool = uHasRoadMap > 0.5 ? exp( -abs( roadEdgeM ) / 100.0 ) : 0.0;
-    float areaFloor = mix( 0.25, 0.95, smoothstep( 4000.0, 18000.0, terrDist ) );
+    float areaFloor = mix( 0.25, uNlFar2.w, smoothstep( 4000.0, 18000.0, terrDist ) );
     float areaGate = mix( areaFloor, 1.0, streetPool );
 
     if ( uHasCityNight > 0.5 && nightUrban > 0.02 && nightGlow > 0.01 ) {
       // Faint and flat: ground spill only. Sub-pixel light is carried by the
       // pixel-average fallbacks in citylights.glsl.js, not by this field.
-      float hazeAmp = 0.035;
+      float hazeAmp = uNlGain.w;
       // Dark-pocket contrast fades with distance: at 3-8 km an 80 m noise cell
       // is sub-pixel, so full contrast only aliased into brown blotches with
       // black holes. Far towns average out to a soft even field instead.
@@ -131,7 +132,7 @@ export const DETAIL_SHEEN = /* glsl */`
       float litCore = nightUrban * nightGlow;
       float litGate = smoothstep( 0.05, 0.22, litCore ) * ( 1.0 - terrWaterW );
       float litSpill = exp( -max( roadEdgeM, 0.0 ) / 5.0 );
-      float litAmp = 2.2 * ( 0.035 + 0.17 * smoothstep( 0.15, 0.6, litCore ) );
+      float litAmp = uNlGain.z * ( 0.035 + 0.17 * smoothstep( 0.15, 0.6, litCore ) );
       nightEmis += vec3( 1.0, 0.56, 0.20 ) * ( litSpill * litGate * litAmp );
     }
 
@@ -147,7 +148,7 @@ export const DETAIL_SHEEN = /* glsl */`
       if ( far3 > 0.001 ) {
         float litCoreA3 = nightUrban * nightGlow;
         float litGateA3 = smoothstep( 0.05, 0.22, litCoreA3 ) * ( 1.0 - terrWaterW );
-        float litAmpA3 = 2.2 * ( 0.035 + 0.17 * smoothstep( 0.15, 0.6, litCoreA3 ) );
+        float litAmpA3 = uNlGain.z * ( 0.035 + 0.17 * smoothstep( 0.15, 0.6, litCoreA3 ) );
         float coverA3 = clamp( roadWidthM / pxL, 0.0, 1.0 );
         float nearRoadA3 = 1.0 - smoothstep( 0.5 * pxL, 1.5 * pxL, abs( roadEdgeM ) );
         nightEmis += vec3( 1.0, 0.56, 0.20 )
@@ -162,22 +163,22 @@ export const DETAIL_SHEEN = /* glsl */`
     if ( uHasRoadMap > 0.5 && roadWidthM > 1.5 && roadEdgeM < 2.2
          && nightUrban > 0.06 ) {
       nightEmis += clStreetLamps( vTerrWorld.xz, roadDirXZ, roadEdgeM, roadWidthM,
-                                  nightUrban, pxL ) * 0.85;
+                                  nightUrban, pxL ) * uNlGain.x;
     }
     // C2) Window and yard lights over built-up fabric: the same point model on a
     // 30 m grid, lit with a chance that follows density and baked light energy.
     if ( uHasCityNight > 0.5 && nightUrban > 0.06 && nightGlow > 0.03 ) {
-      nightEmis += clWindowLights( vTerrWorld.xz, nightUrban, nightGlow, pxL );
+      nightEmis += clWindowLights( vTerrWorld.xz, nightUrban, nightGlow, pxL ) * uNlGain.y;
     }
     // C3) Distance depth (nd1): beyond ~4 km the 30 m window grid averages out, so
     // add a soft dim haze over built-up towns plus sparse brighter dots on a 120 m
     // grid. The ramp (3.5-6 km) overlaps the near HouseLights handover (~4.5 km),
     // so there is no ring. Towns get more and brighter dots than villages.
     if ( uHasCityNight > 0.5 && nightUrban > 0.06 && nightGlow > 0.03 ) {
-      float farDepth = smoothstep( 3500.0, 6000.0, terrDist );
+      float farDepth = smoothstep( uNlFar.x, max( uNlFar.y, uNlFar.x + 1.0 ), terrDist ) * uNlFar2.z;
       if ( farDepth > 0.001 ) {
         float townHaze = smoothstep( 0.10, 0.50, nightUrban ) * nightGlow;
-        nightEmis += vec3( 1.0, 0.50, 0.18 ) * ( 0.012 * townHaze * farDepth * ( 1.0 - terrWaterW ) );
+        nightEmis += vec3( 1.0, 0.50, 0.18 ) * ( uNlFar.z * townHaze * farDepth * ( 1.0 - terrWaterW ) );
         nightEmis += clDistantDots( vTerrWorld.xz, nightUrban, nightGlow, pxL ) * farDepth;
       }
     }

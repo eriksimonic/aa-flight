@@ -105,6 +105,12 @@ uniform vec4 uCityPx;         // reg pxX, reg pxZ, hd pxX, hd pxZ (metres/texel)
 uniform float uHasRoadMap;
 uniform float uHasCityNight;
 uniform float uHasCityHd;
+uniform vec4 uNlFar;   // night C3: ramp start m, ramp end m, town haze, dot density
+uniform vec4 uNlFar2;  // dot amp, dot cell m, far layer gain, far ground-spill floor
+uniform vec4 uNlDisc;  // lamp min radius m, radius per px, hard-core fraction, halo strength
+uniform vec4 uNlHalo;  // halo radius (x lamp radius), -, -, -
+uniform vec4 uNlGain;  // street lamps, windows, lit asphalt, ground spill haze
+uniform vec4 uNlBake;  // baked glow gain, glow gamma, urban gain, urban gamma
 uniform float uRoadSdfRangeM; // metres encoded across the R channel (60)
 uniform float uRoadMaxWidthM; // A-channel denominator, metres of asphalt (32)
 uniform float uStreetMeshRange; // m: paved SDF paint fades out 0.8..1.0 x this from the camera, where 3D ribbons draw it (0 = off)

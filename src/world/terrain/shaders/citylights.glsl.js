@@ -19,9 +19,20 @@ vec3 clLampColor( float h ) { return mix( clSodium(), clLed(), step( 0.72, h ) )
 // Disc profile: d in metres from the lamp centre, px = metres per pixel.
 // Peak 1.0 at any distance; the radius grows with the pixel footprint only to
 // keep the lamp at least ~1.2 px across.
+// Radius, hard-core fraction and optional halo are live tunables (uNlDisc/uNlHalo,
+// night_tunables.js); defaults 1 m, 0.6 px, 0.25, no halo.
+float clRadius( float px ) { return max( uNlDisc.x, uNlDisc.y * px ); }
 float clDisc( float d, float px ) {
-  float R = max( 1.0, 0.6 * px );
-  return 1.0 - smoothstep( 0.25 * R, R, d );
+  float R = clRadius( px );
+  float core = 1.0 - smoothstep( uNlDisc.z * R, R, d );
+  float halo = uNlDisc.w > 0.0 ? uNlDisc.w * exp( -d / ( uNlHalo.x * R ) ) : 0.0;
+  return core + halo;
+}
+// Mean disc area (m^2) incl. halo, for the sub-pixel expected-value fallbacks.
+float clDiscArea( float px ) {
+  float R = clRadius( px );
+  float H = uNlHalo.x * R;
+  return 3.14159 * R * R + uNlDisc.w * 6.28318 * H * H;
 }
 
 // Street lamps: one lamp per 30 m of road on each asphalt edge (|edgeM| ~ 0.6 m
@@ -51,8 +62,7 @@ vec3 clStreetLamps( vec2 p, vec2 dirXZ, float edgeM, float widthM, float urban, 
     // Sub-pixel fallback: a pixel straddling the kerb receives the lamps' mean
     // output (one lamp per 30 m, disc area / cell length, fraction of the pixel
     // that lies within the lamp strip).
-    float R = max( 1.0, 0.6 * px );
-    float lampFrac = min( 1.0, 3.14159 * R * R / ( CL_CELL * CL_CELL ) );
+    float lampFrac = min( 1.0, clDiscArea( px ) / ( CL_CELL * CL_CELL ) );
     float nearS = 1.0 - smoothstep( 0.5 * px, 1.5 * px, lat );
     acc += clSodium() * ( 0.45 * lampFrac * 0.9 * urbanOn * mix( 0.75, 1.0, mainW ) * nearS * ( 1.0 - wPoint ) );
   }
@@ -84,8 +94,7 @@ vec3 clWindowLights( vec2 p, float urban, float glow, float px ) {
   }
   if ( wAvg > 0.001 ) {
     // Expected value over the pixel: lit fraction x disc area / cell area.
-    float R = max( 1.0, 0.6 * px );
-    float areaFrac = min( 1.0, 3.14159 * R * R / ( CL_CELL * CL_CELL ) );
+    float areaFrac = min( 1.0, clDiscArea( px ) / ( CL_CELL * CL_CELL ) );
     vec3 avgCol = mix( clSodium(), clLed(), 0.28 );
     acc += avgCol * ( pLit * amp * areaFrac * wAvg );
   }
@@ -97,12 +106,12 @@ vec3 clWindowLights( vec2 p, float urban, float glow, float px ) {
 // brighter dots than villages (density and amplitude follow baked urban mask and
 // light energy). Sub-pixel: the pixel average replaces the points, which is the
 // soft haze the eye reads as depth. Caller applies the distance ramp.
-const float CL_FAR_CELL = 120.0;
+#define CL_FAR_CELL uNlFar2.y   // m, tunable night.far.dotCell (default 120)
 vec3 clDistantDots( vec2 p, float urban, float glow, float px ) {
   float towns = smoothstep( 0.10, 0.50, urban ) * ( 0.35 + 0.65 * glow );
-  float pDot = towns * 0.50;
+  float pDot = towns * uNlFar.w;
   if ( pDot < 0.002 ) return vec3( 0.0 );
-  float amp = 1.10 * ( 0.40 + 0.60 * glow );
+  float amp = uNlFar2.x * ( 0.40 + 0.60 * glow );
   float wPoint = 1.0 - smoothstep( 14.0, 30.0, px );
   vec3 acc = vec3( 0.0 );
   if ( wPoint > 0.001 ) {
@@ -120,8 +129,7 @@ vec3 clDistantDots( vec2 p, float urban, float glow, float px ) {
     acc *= wPoint;
   }
   if ( wPoint < 0.999 ) {
-    float R = max( 1.0, 0.6 * px );
-    float areaFrac = min( 1.0, 3.14159 * R * R / ( CL_FAR_CELL * CL_FAR_CELL ) );
+    float areaFrac = min( 1.0, clDiscArea( px ) / ( CL_FAR_CELL * CL_FAR_CELL ) );
     acc += mix( clSodium(), clLed(), 0.28 ) * ( pDot * amp * areaFrac * ( 1.0 - wPoint ) );
   }
   return acc;
