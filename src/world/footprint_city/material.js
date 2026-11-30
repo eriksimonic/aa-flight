@@ -53,6 +53,17 @@ const VERT = /* glsl */`
 const FRAG = /* glsl */`
   uniform vec3 uSunDir, uSunColor, uAmbient, uSkyColor;
   uniform float uNight, uTime;
+  // Far-LOD dissolve (FAR_FADE define only): distance band in metres.
+  uniform vec2 uFarFade;
+  float farBayer4(vec2 p) {
+    vec2 f = floor(mod(p, 4.0));
+    float m0 = mod(f.x, 2.0);
+    float m1 = mod(f.y, 2.0);
+    float m2 = floor(f.x * 0.5);
+    float m3 = floor(f.y * 0.5);
+    float v = mod(m0 + m1, 2.0) * 8.0 + m1 * 4.0 + mod(m2 + m3, 2.0) * 2.0 + m3;
+    return (v + 0.5) / 16.0;
+  }
   varying vec3 vWorld;
   varying vec3 vN;
   varying vec2 vUv;
@@ -270,6 +281,11 @@ const FRAG = /* glsl */`
 
     ${AERIAL_HAZE_GLSL}
 
+    #ifdef FAR_FADE
+    float farFade = smoothstep(uFarFade.x, uFarFade.y, length(vWorld.xz - cameraPosition.xz));
+    if (farFade > 0.001 && farFade >= farBayer4(gl_FragCoord.xy)) discard;
+    #endif
+
     gl_FragColor = vec4(col, 1.0);
     #include <fog_fragment>
     #include <tonemapping_fragment>
@@ -277,11 +293,17 @@ const FRAG = /* glsl */`
   }
 `;
 
-/** Shared material for every footprint tile. */
-export function makeFootprintMaterial() {
+/**
+ * Shared material for every footprint tile.
+ * @param {{farFade?: [number, number]}} [opts] far-LOD variant: dithers out
+ *   between the given camera distances (metres, start < end).
+ */
+export function makeFootprintMaterial(opts = {}) {
+  const far = opts.farFade || null;
   return new THREE.ShaderMaterial({
     fog: true,
     lights: true,
+    defines: far ? { FAR_FADE: '' } : {},
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
       THREE.UniformsLib.lights,
@@ -292,6 +314,7 @@ export function makeFootprintMaterial() {
         uSkyColor: { value: new THREE.Color(0x8fb4c8) },
         uNight: { value: 0 },
         uTime: { value: 0 },
+        uFarFade: { value: new THREE.Vector2(far ? far[0] : 0, far ? far[1] : 0) },
       },
     ]),
     vertexShader: VERT,

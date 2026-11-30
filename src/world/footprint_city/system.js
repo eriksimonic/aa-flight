@@ -1,5 +1,8 @@
 // FootprintCity: streams the real OSM building footprints (FPRT v1) as one
 // merged mesh per 500 m tile within FP_NEAR of the camera, with hysteresis.
+// Beyond the near ring, a far layer keeps only landmark-sized footprints
+// (tank farms, tall stacks, large halls) as one merged mesh per tile out to
+// FP_FAR, dithered out over the last FP_FAR_FADE_M metres.
 // Tiles are built time-sliced (BUILD_PER_FRAME per update) so the stream never
 // hitches; a tile swaps its mesh only when the replacement is ready.
 //
@@ -15,6 +18,34 @@ export const FP_HYST = 250;
 export const BUILD_PER_FRAME = 2;
 export const BUILD_BUDGET_MS = 3;
 const SUPPRESS_MARGIN_M = 0.5;
+
+// Far landmark layer. Tank-sized rounds (~77 m, 16-20 m high) and big halls
+// qualify; ordinary houses never reach the far layer, so their radius is
+// unchanged. Fade band: full until FP_FAR - FP_FAR_FADE_M, gone at FP_FAR.
+export const FP_FAR = 14000;
+export const FP_FAR_FADE_M = 1500;
+export const FP_LANDMARK_MIN_H = 12;
+export const FP_LANDMARK_MIN_AREA = 300;
+export const FP_TALL_MIN_H = 25;
+export const FP_TALL_MIN_AREA = 60;
+export const FAR_BUILD_PER_FRAME = 1;
+
+function polyArea(pts) {
+  const n = pts.length / 2;
+  let a = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    a += (pts[2 * j] * pts[2 * i + 1]) - (pts[2 * i] * pts[2 * j + 1]);
+  }
+  return Math.abs(a) * 0.5;
+}
+
+/** True for footprints big enough to stay visible in the far layer. */
+export function isLandmarkRecord(rec) {
+  if (!(rec.h > 0) || rec.pts.length < 6) return false;
+  const a = polyArea(rec.pts);
+  return (rec.h >= FP_LANDMARK_MIN_H && a >= FP_LANDMARK_MIN_AREA)
+    || (rec.h >= FP_TALL_MIN_H && a >= FP_TALL_MIN_AREA);
+}
 
 function rectDist(px, pz, x0, z0, x1, z1) {
   const dx = Math.max(x0 - px, 0, px - x1);
@@ -37,17 +68,26 @@ export class FootprintCity {
     this._suppressKeys = new Set();
     this.material = this.scene ? makeFootprintMaterial() : null;
     this.root = null;
+    this.farTiles = new Map(); // "tx,tz" -> far landmark entry (outside the near ring)
+    this.farMaterial = this.scene
+      ? makeFootprintMaterial({ farFade: [FP_FAR - FP_FAR_FADE_M, FP_FAR] }) : null;
+    this.farRoot = null;
     if (this.scene) {
       this.root = new THREE.Group();
       this.root.name = 'footprint-city';
       this.scene.add(this.root);
+      this.farRoot = new THREE.Group();
+      this.farRoot.name = 'footprint-city-far';
+      this.scene.add(this.farRoot);
     }
-    this.stats = { tiles: 0, buildings: 0, verts: 0, built: 0, lastBuildMs: 0, maxBuildMs: 0 };
+    this.stats = { tiles: 0, buildings: 0, verts: 0, built: 0, lastBuildMs: 0, maxBuildMs: 0,
+      farTiles: 0, farBuildings: 0 };
   }
 
   /** Install a parsed FPRT payload (or null to clear). */
   setData(parsed) {
     this._disposeTiles();
+    this._disposeFar();
     this.suppressors.clear();
     this._suppressKeys.clear();
     this.data = parsed || null;
@@ -121,8 +161,118 @@ export class FootprintCity {
         if (this._buildTile(pending[i])) changed = true;
       }
     }
+    this._updateFar(cx, cz);
     if (changed) this._refreshStats();
     return changed;
+  }
+
+  /**
+   * Far landmark layer: tiles outside the near ring (and not held by it) get
+   * one merged mesh of their landmark footprints, built one per frame.
+   * Returns nothing: far meshes never hide boxes, so no box rebuild is needed.
+   */
+  _updateFar(cx, cz) {
+    const T = this.data.tileSize;
+    const ox = this.data.origin.x;
+    const oz = this.data.origin.z;
+    const RF = FP_FAR + FP_HYST;
+    const tx0 = Math.floor((cx - RF - ox) / T), tx1 = Math.floor((cx + RF - ox) / T);
+    const tz0 = Math.floor((cz - RF - oz) / T), tz1 = Math.floor((cz + RF - oz) / T);
+    for (let tz = tz0; tz <= tz1; tz++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const key = `${tx},${tz}`;
+        if (!this.index.has(key) || this.farTiles.has(key) || this.tiles.has(key)) continue;
+        const x0 = ox + tx * T, z0 = oz + tz * T;
+        const d = rectDist(cx, cz, x0, z0, x0 + T, z0 + T);
+        if (d > FP_NEAR && d <= FP_FAR) {
+          this.farTiles.set(key, { key, idx: this.index.get(key), x0, z0, x1: x0 + T, z1: z0 + T,
+            d, built: false, dirty: false, mesh: null, count: 0, vertCount: 0 });
+        }
+      }
+    }
+    for (const [key, e] of this.farTiles) {
+      e.d = rectDist(cx, cz, e.x0, e.z0, e.x1, e.z1);
+      // Near tiles take over their area; far tiles past the outer ring go too.
+      if (e.d > FP_FAR + FP_HYST || e.d <= FP_NEAR || this.tiles.has(key)) {
+        this._dropFar(e);
+        this.farTiles.delete(key);
+      }
+    }
+    const pending = [];
+    for (const e of this.farTiles.values()) if (!e.built || e.dirty) pending.push(e);
+    if (pending.length > 0) {
+      pending.sort((a, b) => a.d - b.d);
+      for (let i = 0; i < Math.min(FAR_BUILD_PER_FRAME, pending.length); i++) this._buildFar(pending[i]);
+    }
+    this._refreshFarStats();
+  }
+
+  _buildFar(e) {
+    const t0 = performance.now();
+    const records = this.data.buildingsInTile(e.idx).filter(isLandmarkRecord);
+    const { buf, buildings } = buildTile(records, {
+      ground: this.ground,
+      isSuppressed: this._suppressedFn(e.key),
+    });
+    if (e.mesh) this._freeFar(e.mesh);
+    e.mesh = null;
+    e.built = true;
+    e.dirty = false;
+    e.count = buildings;
+    e.vertCount = 0;
+    if (buf.count > 0) {
+      const geo = new THREE.BufferGeometry();
+      const ib = new THREE.InterleavedBuffer(buf.data.subarray(0, buf.count * FLOATS_PER_VERT), FLOATS_PER_VERT);
+      geo.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0));
+      geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3));
+      geo.setAttribute('aUv', new THREE.InterleavedBufferAttribute(ib, 2, 6));
+      geo.setAttribute('aBld', new THREE.InterleavedBufferAttribute(ib, 4, 8));
+      geo.setAttribute('aCol', new THREE.InterleavedBufferAttribute(ib, 3, 12));
+      geo.setAttribute('aAux', new THREE.InterleavedBufferAttribute(ib, 2, 15));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, this.farMaterial);
+      mesh.name = `footprints-far-${e.key}`;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = true;
+      this.farRoot.add(mesh);
+      e.mesh = mesh;
+      e.vertCount = buf.count;
+    }
+    const ms = performance.now() - t0;
+    this.stats.lastBuildMs = ms;
+    if (ms > this.stats.maxBuildMs) this.stats.maxBuildMs = ms;
+    this.stats.built++;
+  }
+
+  _freeFar(mesh) {
+    this.farRoot?.remove(mesh);
+    mesh.geometry?.dispose();
+  }
+
+  _dropFar(e) {
+    if (e.mesh) this._freeFar(e.mesh);
+    e.mesh = null;
+    e.built = false;
+    e.count = 0;
+    e.vertCount = 0;
+  }
+
+  _disposeFar() {
+    for (const e of this.farTiles.values()) this._dropFar(e);
+    this.farTiles.clear();
+    this._refreshFarStats();
+  }
+
+  _refreshFarStats() {
+    let tiles = 0, buildings = 0;
+    for (const e of this.farTiles.values()) {
+      if (!e.mesh) continue;
+      tiles++;
+      buildings += e.count;
+    }
+    this.stats.farTiles = tiles;
+    this.stats.farBuildings = buildings;
   }
 
   /** True when the tile holding (x,z) has a visible footprint mesh. */
@@ -157,16 +307,22 @@ export class FootprintCity {
     this._suppressKeys.clear();
     this.suppressors.clear();
     for (const e of this.tiles.values()) if (e.mesh) e.dirty = true;
+    for (const e of this.farTiles.values()) if (e.mesh) e.dirty = true;
   }
 
   dispose() {
     this._disposeTiles();
+    this._disposeFar();
     this.suppressors.clear();
     this._suppressKeys.clear();
     this.material?.dispose();
     this.material = null;
+    this.farMaterial?.dispose();
+    this.farMaterial = null;
     this.root?.removeFromParent();
     this.root = null;
+    this.farRoot?.removeFromParent();
+    this.farRoot = null;
     this.scene = null;
   }
 
@@ -253,8 +409,11 @@ export class FootprintCity {
     const [tx, tz] = tkey.split(',').map(Number);
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const e = this.tiles.get(`${tx + dx},${tz + dz}`);
+        const k = `${tx + dx},${tz + dz}`;
+        const e = this.tiles.get(k);
         if (e && e.built) e.dirty = true;
+        const f = this.farTiles.get(k);
+        if (f && f.built) f.dirty = true;
       }
     }
   }

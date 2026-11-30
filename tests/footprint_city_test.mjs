@@ -18,7 +18,7 @@ import {
   analyseFootprint, buildTile, eaveLift, emitBuilding, GeomBuf, FLOATS_PER_VERT, OVERHANG_M,
 } from '../src/world/footprint_city/geometry.js';
 import { planRoof, FLAT_PARAPET_M } from '../src/world/footprint_city/roof_rules.js';
-import { FootprintCity, FP_NEAR } from '../src/world/footprint_city/system.js';
+import { FootprintCity, FP_NEAR, FP_FAR, FP_FAR_FADE_M, isLandmarkRecord } from '../src/world/footprint_city/system.js';
 import { pointInPolygon, distanceToBoundary } from '../src/world/footprint_city/poly.js';
 
 const failures = [];
@@ -371,6 +371,57 @@ function encodeFprt(tiles) {
   // Null payload: no meshes, no coverage, no throw.
   fc.setData(null);
   check(fc.update(camA) === false && !fc.isCovered(camA.position.x, camA.position.z), 'null data still covered');
+  fc.dispose();
+}
+
+// Far landmark layer: tank-sized rounds and tall stacks stay visible out to
+// FP_FAR as one merged mesh per tile; houses never enter it; nothing beyond FP_FAR;
+// the far mesh is dropped when the tile is taken over by the near ring.
+{
+  const ORIGIN = { x: -40000, z: -35000 };
+  const TILE = 500;
+  const at = (tx, tz) => ({ x: ORIGIN.x + tx * TILE, z: ORIGIN.z + tz * TILE });
+  const circle = (cx, cz, r, n = 24) => {
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      out.push(cx + r * Math.cos(a), cz + r * Math.sin(a));
+    }
+    return out;
+  };
+  const squareAt = (cx, cz, w, d) => [cx - w / 2, cz - d / 2, cx + w / 2, cz - d / 2, cx + w / 2, cz + d / 2, cx - w / 2, cz + d / 2];
+  const centre = (tx, tz) => ({ x: at(tx, tz).x + 250, z: at(tx, tz).z + 250 });
+
+  // Camera tile (40,40); tank tile (56,40) is ~7.7 km away; far tile (80,40) is ~19.7 km away.
+  const own = centre(40, 40), tc = centre(56, 40), fc2 = centre(80, 40);
+  const ownHouse = { cx: own.x + 150, cz: own.z, h: 6, pts: squareAt(own.x + 150, own.z, 8, 6) };
+  const tank = { cx: tc.x, cz: tc.z, h: 18, pts: circle(tc.x, tc.z, 38) };
+  const house = { cx: tc.x + 150, cz: tc.z, h: 6, pts: squareAt(tc.x + 150, tc.z, 8, 6) };
+  const tankFar = { cx: fc2.x, cz: fc2.z, h: 18, pts: circle(fc2.x, fc2.z, 38) };
+  const parsed = parseFootprintsBinary(encodeFprt([
+    { tx: 40, tz: 40, buildings: [ownHouse] },
+    { tx: 56, tz: 40, buildings: [tank, house] },
+    { tx: 80, tz: 40, buildings: [tankFar] },
+  ]));
+  check(parsed && parsed.count === 4, 'far-layer FPRT payload did not parse');
+  check(FP_FAR - FP_FAR_FADE_M >= 12000, 'far fade starts before 12 km (high preset needs 12 km)');
+  check(isLandmarkRecord(tank) && !isLandmarkRecord(house), 'landmark predicate mis-classifies tank / house');
+
+  const scene = new THREE.Scene();
+  const fc = new FootprintCity(scene, { ground: FLAT_GROUND });
+  fc.setData(parsed);
+  const camAt = (p) => ({ position: new THREE.Vector3(p.x, 200, p.z) });
+  for (let i = 0; i < 20; i++) fc.update(camAt(own));
+  check(fc.farTiles.has('56,40'), 'tank tile ~7.7 km out has no far entry');
+  check(scene.getObjectByName('footprints-far-56,40') !== undefined, 'far tank mesh missing from the scene');
+  check(!scene.getObjectByName('footprints-56,40'), 'far tile ~7.7 km out also built as near tile');
+  check(fc.stats.farBuildings === 1, `expected 1 far building (tank only), got ${fc.stats.farBuildings}`);
+  check(!fc.farTiles.has('80,40'), 'far tile beyond FP_FAR was streamed');
+
+  // Camera moves onto the tank tile: it is now inside the near ring, so the far mesh goes.
+  for (let i = 0; i < 20; i++) fc.update(camAt(tc));
+  check(!fc.farTiles.has('56,40'), 'far entry kept after tile moved into the near ring');
+  check(!scene.getObjectByName('footprints-far-56,40'), 'far mesh not removed on near handoff');
   fc.dispose();
 }
 
