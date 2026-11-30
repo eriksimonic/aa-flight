@@ -92,7 +92,7 @@ export const DETAIL_SHEEN = /* glsl */`
     // a very weak floor, so distant towns still stack into a faint glow and
     // yards/fields between streets stay dark instead of blotchy.
     float streetPool = uHasRoadMap > 0.5 ? exp( -abs( roadEdgeM ) / 16.0 ) : 0.0;
-    float areaFloor = mix( 0.25, 0.80, smoothstep( 4000.0, 18000.0, terrDist ) );
+    float areaFloor = mix( 0.25, 0.95, smoothstep( 4000.0, 18000.0, terrDist ) );
     float areaGate = mix( areaFloor, 1.0, streetPool );
 
     if ( uHasCityNight > 0.5 && nightUrban > 0.02 && nightGlow > 0.01 ) {
@@ -106,7 +106,7 @@ export const DETAIL_SHEEN = /* glsl */`
       // black holes. Far towns average out to a soft even field instead.
       float darkPocketRaw = smoothstep( 0.30, 0.72,
                                         thNoise( vTerrWorld.xz * 0.012, 193.0 ).x );
-      float darkPocket = mix( darkPocketRaw, 0.75,
+      float darkPocket = mix( darkPocketRaw, 0.90,
                               smoothstep( 2500.0, 8000.0, terrDist ) );
       float coreGlow = clamp( nightUrban * nightGlow, 0.0, 1.0 );
       // Smooth onset so mid-density suburbs light up, not just dense cores.
