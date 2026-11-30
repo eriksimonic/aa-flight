@@ -51,7 +51,7 @@ fi
 cd "$WORKDIR"
 set +e
 { printf '%s\n\n' "$PREAMBLE"; cat "$TASK"; } | claude -p \
-  --model claude-haiku-5-5 \
+  --model "${WORKER_MODEL:-claude-haiku-5-5}" \
   --max-turns "$TURNS" \
   --autocompact 100000 \
   --permission-mode acceptEdits \

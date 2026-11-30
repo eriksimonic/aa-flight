@@ -606,7 +606,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: chat 2026-11-30 | "a switch to togle the camera from the V behid the plane withowt the plane or withowt the effect is the only way so I can asses the progress"
 - Where: chase camera (V)
 - Expected: key cycles NORMAL → hide FX → hide plane+FX, with on-screen indicator; listed in help.
-- Status: IN-PROGRESS (worker v1, top priority)
+- Status: LANDED-UNVERIFIED — 76b1ea2: key I cycles NORMAL → FX hidden → plane+FX hidden (B is brakes); headless shots by worker show jet gone in chase/orbit; user check pending
 - Evidence: —
 - Gaps: —
 
@@ -625,3 +625,11 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Status: OPEN — decision needed: after a1c (landuse+citynight at 16 m, faint cut 2/255) total is 75.6 MB, 15.6 MB over the budget. Options: roads or rivers to 16 m, lossy citynight, higher faint threshold, or accept 75.6 MB.
 - Evidence: .temp/tasks/a1c.report.md (worktree a1, not landed)
 - Gaps: user decision
+
+### I-C28 City lights should look like real light from every distance, within budget
+- Source: chat 2026-11-30 | "regarding city light I am shure that we can sumulate them to look like real light form all distances, as far list are not so detaied as close one.. ask fable how to solve this so we are in bdget and still have a amazing view"
+- Where: night lighting everywhere (citynight detail tiles, sodium fallback, windows, cloud glow)
+- Expected: discrete lamps close up, integrating smoothly into glow at distance, same brightness at every distance; detail-tile budget met (ties to I-C27, I-A18, I-A25, I-A28, I-A29, I-C21).
+- Status: IN-PROGRESS — design consult with Claude Fable 5.2 (worker f1) → .temp/tasks/f1_citylights_design.md, then phased Haiku implementation
+- Evidence: —
+- Gaps: —
