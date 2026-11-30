@@ -512,7 +512,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Source: same chat as I-C32.
 - Where: dev page `/__review/`.
 - Expected: per batch, before/after per view with wipe/flick/diff/4x zoom; keep/reject/comment sent back through the annotation inbox; golden views (user-praised 5af, j1a) flagged on drift.
-- Status: IN PROGRESS. Worker rev1.
+- Status: IN PROGRESS. Worker rev1. Follow-up from the user: "review page can open autoamticly when needed and add a title what we are reviewing" (rev1 addendum 1: required title, summary, per-view hints, auto-notify banner in the game tab + `--open-browser`).
 - Gaps: whole feature.
 
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
