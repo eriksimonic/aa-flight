@@ -786,7 +786,10 @@ export const COMPOSITE_FRAG = /* glsl */`
         od += cellDensity(q, q.y, true, hl) * cs;
       }
     }
-    return exp(-uSigma * od * 0.6);
+    // Coarse density (cheap=true above) and a soft exponent: the ground loses
+    // direct sun only, and the cloud edge stays diffuse rather than following
+    // fine erosion detail.
+    return exp(-uSigma * od * 0.35);
   }
 
   // 0..1: how far this view ray travels before it can reach cloud, i.e. how
@@ -847,6 +850,8 @@ export const COMPOSITE_FRAG = /* glsl */`
       vec3 haze = (atmosCol * H + veil) * (1.0 - f) + uFogColor * f;
       vec3 surf = max(scene.rgb - haze, vec3(0.0));
       float dark = mix(1.0 - uShadowStrength, 1.0, sh);
+      // Distant shadows wash out toward unshadowed (the blur of the far ground).
+      dark = mix(dark, 1.0, 0.5 * smoothstep(8000.0, 30000.0, t));
       scene.rgb = haze + surf * dark;
     }
 

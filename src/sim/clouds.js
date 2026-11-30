@@ -654,6 +654,6 @@ export class CloudSystem {
     u.uSunColor.value.copy(sky.sunColor);
     u.uSkyZenith.value.copy(zen);
     const ov = clamp((L.boost - 0.85) / 0.35, 0, 1);
-    u.uShadowStrength.value = 0.62 * smoothstep(0.02, 0.2, sunY) * (1 - 0.6 * ov);
+    u.uShadowStrength.value = 0.38 * smoothstep(0.02, 0.2, sunY) * (1 - 0.6 * ov);
   }
 }

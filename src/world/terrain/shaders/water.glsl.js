@@ -271,6 +271,9 @@ export const DETAIL_WATER = /* glsl */`
 
   vec3 swRiverN = vec3( 0.0, 1.0, 0.0 );
   vec3 swRiverCol = terrAlb;
+  // Photo-tinted land colour under the river, captured before the river override
+  // so each channel can take its real tint (Vipava dark green-grey, Soča jade).
+  vec3 swPhotoCol = terrAlb;
 
   if ( swBank > 0.001 ) {
     // Damp limestone shingle / river cobbles, blending into the terrain.
@@ -395,6 +398,16 @@ export const DETAIL_WATER = /* glsl */`
       float swRiffle = smoothstep( 0.60, 0.86, swRiffleN * 0.65 + swRipB.x * 0.55 )
                      * ( 1.0 - smoothstep( 5.0, 18.0, swRiverWidth ) );
       swRiverBody = mix( swRiverBody, vec3( 0.11, 0.30, 0.27 ) * 1.35, swRiffle * 0.55 );
+      // Reduce the teal saturation by ~35% and cool the blue, so the default reads
+      // green-grey rather than bright cyan.
+      float swRBodyL = dot( swRiverBody, vec3( 0.2126, 0.7152, 0.0722 ) );
+      swRiverBody = mix( swRiverBody, vec3( swRBodyL ), 0.35 );
+      swRiverBody.b *= 0.85;
+      // Blend 50% toward the photo colour under the river, luminance-clamped to
+      // 0.03..0.12 linear so a bright field or dark forest never sets the water tone.
+      float swPhotoL = dot( swPhotoCol, vec3( 0.2126, 0.7152, 0.0722 ) );
+      vec3 swPhotoRiv = swPhotoCol * ( clamp( swPhotoL, 0.03, 0.12 ) / max( swPhotoL, 1e-4 ) );
+      swRiverBody = mix( swRiverBody, swPhotoRiv, 0.5 );
       swRiverBody *= swDayLum;
 
       // Fresnel sky reflection, muted like the inland water system.

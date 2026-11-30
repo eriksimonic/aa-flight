@@ -131,15 +131,20 @@ export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Karst rock faces. Rock is p
     float dyHorz = length( vTerrWorld.xz - cameraPosition.xz );
     float dyRing = 1.0 - smoothstep( 1404.0, 1890.0, dyHorz );
     float dyFar = 1.0 - dyRing;
-    float dyUrb = dyDry * ( 1.0 - roadMask ) * ( 1.0 - forestMask ) * urbW;
+    // Real built-up ground only: a coarse urban weight must be strongly on, and
+    // cultivated ground (OSM land-use, pass 3i-bis) is excluded so ploughed red
+    // fields next to houses are never repainted as yards.
+    float dyUrb = dyDry * ( 1.0 - roadMask ) * ( 1.0 - forestMask )
+                * smoothstep( 0.55, 0.85, urbW ) * ( 1.0 - twLandW );
     float dyLum = dot( terrAlb, vec3( 0.2126, 0.7152, 0.0722 ) );
     float dyRMax = max( terrAlb.r, 0.001 );
     float dyRed = ( terrAlb.r - terrAlb.g ) / dyRMax;     // terracotta ~0.45
     float dyPink = ( terrAlb.r - terrAlb.b ) / dyRMax;    // terracotta ~0.55, pink mush ~0.2
-    // Roof hue: red must clear both green and blue. Greens, greys and white
-    // limestone fail it; shadow (< 0.08) and bright walls (> 0.6) are excluded.
-    float dyRoof = smoothstep( 0.16, 0.30, min( dyRed, dyPink ) )
-                 * smoothstep( 0.05, 0.09, dyLum )
+    // Roof hue: roofs are more saturated AND brighter than ploughed soil, so the
+    // test needs a strong red-over-green/blue margin and a lightness floor.
+    // Greens, greys and white limestone fail it; shadow and bright walls are excluded.
+    float dyRoof = smoothstep( 0.22, 0.34, min( dyRed, dyPink ) )
+                 * smoothstep( 0.075, 0.09, dyLum )
                  * ( 1.0 - smoothstep( 0.42, 0.60, dyLum ) );
     if ( uOrthoFlags.w > 0.5 && dyUrb > 0.002 && dyRoof > 0.002 ) {
       // Yard ground: 11 m patches (lawn / shrub / paving) plus a 4.5 m octave
@@ -154,6 +159,11 @@ export const ALBEDO_KARST_CITY = /* glsl */`  // 3j) Karst rock faces. Rock is p
                          smoothstep( 0.55, 0.85, dyN1 ) * 0.70 );
       dyYard = mix( dyYard, vec3( 0.12, 0.12, 0.11 ),
                     smoothstep( 0.64, 0.80, dyN1 ) * 0.50 );
+      // Less blue-green: pull the lawn toward the neutral olive average.
+      dyYard = mix( dyYard, vec3( 0.085, 0.10, 0.055 ), 0.5 );
+      // Never darker than 0.6 x the photo luminance it replaces (no dark blobs).
+      float dyYardL = dot( dyYard, vec3( 0.2126, 0.7152, 0.0722 ) );
+      dyYard *= max( 1.0, 0.6 * dyLum / max( dyYardL, 1e-4 ) );
       terrAlb = mix( terrAlb, dyYard, dyRoof * dyUrb * dyRing );
       // Beyond the ring: the photo's roofs stay, but the terracotta is pulled
       // toward weathered brown-grey, at most 35%.
