@@ -478,6 +478,13 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Evidence: annotated.png shows village areas as solid orange blobs or strings across the valley, unlike the point-like look at 4.5 km.
 - Gaps: whole fix.
 
+### I-A50 Target look for distant lights: fine sparse dots near Vrtovče (reference)
+- Source: annotation 20261130-220827-j1a (2026-11-30 22:08) | "basicly this is the texture that i expet from the distance and it looks grat"
+- Where: night, free cam 326,3646,6820 hdg 317 pitch -38 fov 60. Box 1 is around Vrtovče/Šmarje (-1791,310,3918), 4.9 km.
+- Expected: this is the target. Inside the box, settlements are fine, sparse, discrete bright points with no fill. Further out (top of the frame, outside the box), the same villages turn into smeared orange strings or patches (I-A49). The far texture should keep this boxed look at every distance.
+- Status: REFERENCE / target for nd1 (I-A49). View `ann_j1a_target` added.
+- Evidence: annotated.png.
+
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
 - Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
 - Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
@@ -567,6 +574,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A47 | Sežana night: baked far dots too dim vs real house lights (e6i) | IN PROGRESS (nd1) |
 | I-A48 | Vipava valley high night view "looks good" (5af) | REFERENCE (no-regress view for nh1/nd1) |
 | I-A49 | Valley 7.6 km night: small villages are filled glow patches, want sparse points (yz9) | IN PROGRESS (nd1) |
+| I-A50 | Target far-light look: fine sparse dots near Vrtovče (j1a) | REFERENCE (target for nd1/I-A49) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
