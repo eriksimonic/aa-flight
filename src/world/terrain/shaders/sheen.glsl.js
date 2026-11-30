@@ -112,6 +112,20 @@ export const DETAIL_SHEEN = /* glsl */`
       // glowing discs on lawns. Lights now come only from streets and windows.
     }
 
+    // A1) Low-level fallback where the baked city light map is empty. Some built-up
+    // ground (outskirts, quays, rural hamlets) has land-use urban cover but no
+    // baked light energy, so it stayed black. Here a faint sodium field follows
+    // the land-use built-up fraction and the road edge (streetPool), and only
+    // where the baked glow is ~0. Water (sea, rivers) stays dark: the (1 - terrWaterW)
+    // factor removes it, and open sea has no urban cover so it never lights.
+    if ( uHasLanduse > 0.5 && nightGlow < 0.03 ) {
+      float fbGlowGate = 1.0 - smoothstep( 0.01, 0.06, nightGlow );
+      float fbUrban = smoothstep( 0.05, 0.35, urbW );
+      float fbLand = fbGlowGate * fbUrban * ( 1.0 - terrWaterW );
+      float fbStreet = mix( 0.45, 1.0, streetPool );
+      nightEmis += vec3( 1.0, 0.50, 0.16 ) * ( 0.035 * fbLand * fbStreet );
+    }
+
     // A2) Lit street surfaces. From the air a town's light is mostly lit asphalt,
     // pavements and lower facades under the lamps (street luminance is 20-100x
     // moonlit fields), not the bulbs themselves. Inside built-up fabric every
