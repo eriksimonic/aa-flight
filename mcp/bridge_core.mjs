@@ -373,6 +373,72 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true },
   },
+  // Browser-side tools routed through POST /call (shot.mjs and the annotator use them).
+  {
+    name: 'layers',
+    title: 'Get render layers',
+    description: 'Render-layer state: { layers, frozen, list } (Free Cam LAYERS panel).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'set_layers',
+    title: 'Set render layers',
+    description:
+      'Toggle render layers, freeze animated clocks at a fixed time, or reset. Returns the applied layer state.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        layers: { type: 'object', additionalProperties: { type: 'boolean' }, description: 'Layer id -> visible.' },
+        frozen: { type: 'boolean' },
+        reset: { type: 'boolean' },
+        hour: { type: 'number', minimum: 0, maximum: 24 },
+        fixedTime: { type: 'number' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'texlab_preview',
+    title: 'Texture lab preview',
+    description: 'Apply a texture-lab preview to the scene: { on?, file?: "run/name", url?, cls?, scale?, strength?, mode?, antiTile?, fade? }.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        on: { type: 'boolean' },
+        file: { type: 'string', description: 'Texlab output as "run/name".' },
+        url: { type: 'string' },
+        cls: { type: 'string' },
+        scale: { type: 'number' },
+        strength: { type: 'number' },
+        mode: { type: 'string' },
+        antiTile: { type: 'boolean' },
+        fade: { type: 'number' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'set_render_size',
+    title: 'Pin render size (live capture tabs only)',
+    description:
+      'Pin the render and HUD size to width x height CSS pixels at dpr 1 so captures are reproducible. ' +
+      'Only honoured in a ?agentshot= tab; otherwise returns ok:false. Pass null to release.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        width: { type: 'integer', minimum: 320, maximum: 3840 },
+        height: { type: 'integer', minimum: 240, maximum: 2160 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'close_tab',
+    title: 'Close live capture tab (live capture tabs only)',
+    description: 'Close the tab. Only honoured in a ?agentshot= tab; the response is sent before the close.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
 ];
 
 export const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
@@ -677,6 +743,8 @@ export class GameBridge {
     let legacy = null;
     for (const rec of this.clients.values()) {
       if (!this._isLive(rec, now)) continue;
+      // Live-capture tabs (?agentshot=...) belong to shot.mjs --live and never take the user's commands.
+      if (typeof rec.href === 'string' && rec.href.includes('agentshot=')) continue;
       if (rec.visible === true) {
         const score = Math.max(rec.focusAt || 0, rec.inputAt || 0);
         if (!best || score > bestScore || (score === bestScore && rec.lastAt > best.lastAt)) {

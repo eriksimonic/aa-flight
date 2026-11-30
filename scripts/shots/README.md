@@ -28,6 +28,42 @@ UI shots: `"eval": "<js>"` runs in the page after the camera is placed (e.g. `co
 GPU flags used: `--headless=new --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist --enable-gpu`.
 Each run uses a fresh profile in a temp dir, which is removed on exit.
 
+## Live mode (`--live`)
+
+Headless Chrome GPU captures fail intermittently. `--live` renders the same views in the user's
+running Chrome instead, through the dev bridge on `127.0.0.1:5179`:
+
+```bash
+node scripts/shot.mjs --live --url http://127.0.0.1:5173/ --views scripts/shots/views_baseline.json --out .temp/shots/<run>
+node scripts/shot.mjs --live --out .temp/shots/one --name foo --place ajdovscina --lock-wait 120
+```
+
+Requirements: `npm run dev` must be running (the bridge lives in the Vite server); the run fails fast
+with a clear error if the bridge is not reachable. No headless Chrome or CDP is started.
+
+What it does:
+- Opens one agent window with `?agentshot=<token>` (own window, not the user's tabs). The bridge never
+  routes user commands to `agentshot=` tabs, so the user's active tab is untouched.
+- Sizes that tab's canvas to `--width`/`--height` (1600x900) via `set_render_size`, then renders each view.
+- Serialises captures with a lock file, `live-shot.lock`, in the **main checkout's** `.temp/agent/`
+  (found through `git rev-parse --git-common-dir`, so worktrees share one lock). A second run waits up to
+  `--lock-wait` seconds (default 600) and then gives up. A lock is stale and taken over if its pid is dead,
+  it is older than 30 minutes, or it is unreadable.
+- Closes the agent tab on exit, including on Ctrl-C, and releases the lock.
+
+Differences from headless (each run prints a warning for the skipped step):
+- `eval`, `pre-eval`/`--eval` and the texlab `panel` step are skipped (no page JS access).
+  `probe` is skipped too. `page: true` falls back to the canvas-only bridge capture.
+- `--keep-open` is ignored.
+- Theater is always set to `vipava` via `set_environment`, because it cannot be read back from the page.
+- Flight camera mode is set through `set_environment {camera}` instead of the page's `setMode`
+  (a `chase` default when unset), so it may not match headless exactly.
+- `set_environment` changes (quality, hour, weather) happen on the agent tab. Quality may persist in
+  localStorage and reach the user's tab on its next reload.
+
+The manifest records `mode` (`headless` or `live`). Live output is a different render path from headless,
+so compare live against live, or treat cross-mode diffs as approximate.
+
 ## Diff
 
 ```bash

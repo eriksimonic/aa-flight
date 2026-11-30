@@ -66,10 +66,12 @@ export class HUD {
   resize() {
     const win = typeof window !== 'undefined' ? window : null;
     const cap = Number.isFinite(this.maxDpr) && this.maxDpr > 0 ? this.maxDpr : DEFAULT_MAX_DPR;
-    const dpr = Math.min((win && win.devicePixelRatio) || 1, cap);
+    // A pinned size (live capture tabs, see setSizeOverride) is drawn at dpr 1.
+    const pinned = this._sizeOverride || null;
+    const dpr = pinned ? 1 : Math.min((win && win.devicePixelRatio) || 1, cap);
     this.dpr = dpr;
-    this.w = (win && win.innerWidth) || 0;
-    this.h = (win && win.innerHeight) || 0;
+    this.w = pinned ? pinned.w : (win && win.innerWidth) || 0;
+    this.h = pinned ? pinned.h : (win && win.innerHeight) || 0;
     this.canvas.width = Math.floor(this.w * dpr);
     this.canvas.height = Math.floor(this.h * dpr);
     if (this.canvas.style) {
@@ -83,6 +85,12 @@ export class HUD {
     // rebuilt here instead of on every animation frame.
     this._buildFonts();
     this._lastFont = null;
+  }
+
+  // Pins the HUD to a fixed CSS size (null = follow the window). Driven by App.setRenderSize.
+  setSizeOverride(size) {
+    this._sizeOverride = size && size.w > 0 && size.h > 0 ? { w: size.w, h: size.h } : null;
+    this.resize();
   }
 
   // Overrides the backing-store DPR cap (defaults to DEFAULT_MAX_DPR).

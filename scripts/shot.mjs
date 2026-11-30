@@ -5,17 +5,21 @@
 //   node scripts/shot.mjs --out DIR --name foo --place ajdovscina --agl 400 --heading 90 --pitch -25
 //   add --quality low|medium|high to either form (a view's own "quality" overrides it)
 
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_URL = 'http://127.0.0.1:5173/';
+const BRIDGE_HTTP = 'http://127.0.0.1:5179';
 const CAMERA_KEYS = ['place', 'x', 'z', 'y', 'agl', 'heading', 'pitch', 'fov'];
 const NAME_RE = /^[\w.-]+$/;
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
+const LIVE_CLIENT_WAIT_MS = 90000;
+const LIVE_LOCK_STALE_MS = 30 * 60 * 1000;
 
 const USAGE = `Usage:
   node scripts/shot.mjs --views FILE --out DIR [--only a,b] [--url URL]
@@ -23,6 +27,8 @@ const USAGE = `Usage:
   node scripts/shot.mjs --out DIR --name NAME [--place P] [--x N] [--z N] [--y N]
                         [--agl N] [--heading DEG=0] [--pitch DEG=-20] [--fov N]
                         [--hour N] [--date YYYY-MM-DD] [--weather W] [--quality low|medium|high] [--url URL] [--keep-open]
+  add --live to either form to render in the user's running Chrome (own window, serialised by a lock):
+                        [--lock-wait SECONDS=600]   (see scripts/shots/README.md "Live mode")
 `;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -53,7 +59,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (!a.startsWith('--')) throw new Error(`unexpected argument: ${a}`);
     const key = a.slice(2);
-    if (key === 'keep-open' || key === 'help') {
+    if (key === 'keep-open' || key === 'help' || key === 'live') {
       out[key] = true;
       continue;
     }
@@ -124,11 +130,19 @@ function loadViews(path) {
 }
 
 // Resources released on exit. --keep-open leaves them running.
-const res = { vite: null, viteOutput: '', chrome: null, tmpDir: null, keepOpen: false, cleaned: false };
+// Live mode adds: lock (lock record), liveClient/liveToken (the agent tab).
+const res = { vite: null, viteOutput: '', chrome: null, tmpDir: null, keepOpen: false, cleaned: false, lock: null, liveClient: null, liveToken: null };
 
 async function cleanup() {
   if (res.cleaned) return;
   res.cleaned = true;
+  if (res.liveClient) {
+    // Close only the agent's own tab; the user's tabs are never touched.
+    try { await bridgeJson('/call', { tool: 'close_tab', args: {}, client: res.liveClient }, 5000); } catch {}
+    res.liveClient = null;
+  }
+  releaseLiveLock(res.lock);
+  res.lock = null;
   if (res.keepOpen) {
     if (res.chrome) log(`--keep-open: chrome pid ${res.chrome.pid} left running, profile ${res.tmpDir}`);
     if (res.vite) log(`--keep-open: vite pid ${res.vite.pid} left running`);
@@ -154,6 +168,7 @@ async function cleanup() {
 
 // Last-resort synchronous cleanup if the process exits without going through cleanup().
 process.on('exit', () => {
+  releaseLiveLock(res.lock);
   if (res.keepOpen || res.cleaned) return;
   try { res.chrome?.kill('SIGKILL'); } catch {}
   try { if (res.vite) process.kill(-res.vite.pid, 'SIGKILL'); } catch {}
@@ -346,15 +361,35 @@ async function waitReady(cdp, timeoutMs = 120000) {
   }
 }
 
-async function runViews(cdp, views, outDir, width, height, url, globalQuality = null) {
-  const call = makeCall(cdp);
-  const manifest = { url, width, height, generatedAt: new Date().toISOString(), views: [] };
+// Driver = how views reach the game. Headless: CDP (Runtime.evaluate + Page capture).
+// Live: the dev bridge, one client tab. Live cannot run page-side JS, so steps that
+// need it are skipped with a warning (see `canEval`).
+function headlessDriver(cdp) {
+  return {
+    mode: 'headless',
+    canEval: true,
+    call: makeCall(cdp),
+    evaluate: (expr, awaitPromise = false) => evaluate(cdp, expr, awaitPromise),
+    capturePage: async () => (await cdp.send('Page.captureScreenshot', { format: 'png' })).data,
+  };
+}
+
+async function runViews(driver, views, outDir, width, height, url, globalQuality = null) {
+  const { call } = driver;
+  const warn = (msg) => log(`warning: ${msg}`);
+  const manifest = { mode: driver.mode, url, width, height, generatedAt: new Date().toISOString(), views: [] };
   let failures = 0;
   let frozen = false;
 
-  const active = await evaluate(cdp, 'window.__falcon._activeTheater');
-  if (active !== 'vipava') {
-    log('switching theater to vipava');
+  if (driver.canEval) {
+    const active = await driver.evaluate('window.__falcon._activeTheater');
+    if (active !== 'vipava') {
+      log('switching theater to vipava');
+      await call('set_environment', { theater: 'vipava' });
+      await call('wait_for_idle', { timeoutMs: 60000 });
+    }
+  } else {
+    // Live: the active theater cannot be read without page JS; set it (idempotent).
     await call('set_environment', { theater: 'vipava' });
     await call('wait_for_idle', { timeoutMs: 60000 });
   }
@@ -383,15 +418,25 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
         await call('set_flight_state', v.flight);
         await sleep(1500);
         camera = await call('set_flight_state', v.flight);
-        await evaluate(cdp, `window.__falcon.aircraft && window.__falcon.aircraft.setMode(${JSON.stringify(v.camMode || 'chase')})`);
+        if (driver.canEval) {
+          await driver.evaluate(`window.__falcon.aircraft && window.__falcon.aircraft.setMode(${JSON.stringify(v.camMode || 'chase')})`);
+        } else {
+          await call('set_environment', { camera: v.camMode || 'chase' });
+        }
         // Optional page-side tweak for diagnostic shots (e.g. hide a mesh).
-        if (v.eval) await evaluate(cdp, `(() => { ${v.eval} })()`);
+        if (v.eval) {
+          if (driver.canEval) await driver.evaluate(`(() => { ${v.eval} })()`);
+          else warn(`view ${v.name}: "eval" needs page JS, skipped in live mode`);
+        }
       } else {
         const cam = {};
         for (const k of CAMERA_KEYS) if (v[k] !== undefined && v[k] !== null) cam[k] = v[k];
         camera = await call('set_camera', cam);
         // Optional page-side tweak (e.g. open a UI panel for a `page` shot).
-        if (v.eval) await evaluate(cdp, `(() => { ${v.eval} })()`);
+        if (v.eval) {
+          if (driver.canEval) await driver.evaluate(`(() => { ${v.eval} })()`);
+          else warn(`view ${v.name}: "eval" needs page JS, skipped in live mode`);
+        }
       }
       // Optional render-layer state (Free Cam LAYERS panel): {layers: {id: bool}, freeze: bool}.
       // Layers apply after the camera is placed. Freeze is applied only after the first
@@ -413,12 +458,21 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
         await sleep(300);
       }
       // Optional probe evaluated right before capture; its value is logged.
-      if (typeof v.probe === 'string') log(`${v.name} probe: ${JSON.stringify(await evaluate(cdp, v.probe))}`);
+      if (typeof v.probe === 'string') {
+        if (driver.canEval) log(`${v.name} probe: ${JSON.stringify(await driver.evaluate(v.probe))}`);
+        else warn(`view ${v.name}: "probe" needs page JS, skipped in live mode`);
+      }
       // `page: true` grabs the whole page via CDP (DOM UI panels included);
-      // the default bridge capture is canvas + HUD only.
-      const shot = v.page || v.texlab?.panel === true
-        ? { png: (await cdp.send('Page.captureScreenshot', { format: 'png' })).data }
-        : await call('capture_screenshot', { hud: !!v.hud });
+      // the default bridge capture is canvas + HUD only. Live mode has no CDP:
+      // it falls back to the bridge capture (hud forced on).
+      const wantPage = v.page || v.texlab?.panel === true;
+      let shot;
+      if (wantPage && driver.capturePage) {
+        shot = { png: await driver.capturePage() };
+      } else {
+        if (wantPage) warn(`view ${v.name}: "page"/texlab panel capture needs CDP, live mode captures canvas + HUD`);
+        shot = await call('capture_screenshot', { hud: !!v.hud || (wantPage && !driver.capturePage) });
+      }
       if (!shot || typeof shot.png !== 'string') throw new Error('capture_screenshot returned no png');
       const file = `${v.name}.png`;
       writeFileSync(join(outDir, file), Buffer.from(shot.png, 'base64'));
@@ -434,6 +488,159 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
   }
   writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   return failures;
+}
+
+// ---- live mode -----------------------------------------------------------
+// Renders in the user's running Chrome through the dev bridge (127.0.0.1:5179).
+// The agent's tab is opened with ?agentshot=<token>; the bridge never routes user
+// commands to it, and it is closed at the end. A lock serialises live runs
+// across worktrees (lock file lives in the main checkout's .temp/agent/).
+
+async function bridgeJson(path, body, timeoutMs = 180000) {
+  const init = body === undefined
+    ? { signal: AbortSignal.timeout(timeoutMs) }
+    : {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      };
+  const r = await fetch(BRIDGE_HTTP + path, init);
+  const text = await r.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = { ok: false, error: { message: `non-JSON reply (${r.status})` } }; }
+  return data;
+}
+
+async function bridgePreflight() {
+  let health;
+  try {
+    health = await bridgeJson('/health', undefined, 3000);
+  } catch (e) {
+    throw new Error(`live: no dev bridge on ${BRIDGE_HTTP} (${e.message}). Start \`npm run dev\`, or use headless mode (drop --live).`);
+  }
+  if (!health || health.ok !== true) throw new Error(`live: bridge on ${BRIDGE_HTTP} did not report healthy`);
+  return health;
+}
+
+// The main checkout's .temp/agent, shared by every worktree (they all talk to one bridge).
+function liveLockDir() {
+  let common = null;
+  try {
+    common = execFileSync('git', ['-C', REPO, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {}
+  const root = common ? dirname(resolve(common)) : REPO;
+  return join(root, '.temp', 'agent');
+}
+
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+// Returns the lock record when held by someone else and still valid, else null.
+function staleOrHeld(path) {
+  let rec;
+  try { rec = JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } // unreadable: treat as stale
+  const age = Date.now() - (Number(rec.startedAt) || 0);
+  if (!pidAlive(Number(rec.pid)) || age > LIVE_LOCK_STALE_MS) return null;
+  return rec;
+}
+
+// Acquires the live lock, polling up to waitSec. Returns {path, token}.
+export async function acquireLiveLock(waitSec = 600, dir = liveLockDir()) {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'live-shot.lock');
+  const token = randomBytes(8).toString('hex');
+  const start = Date.now();
+  const deadline = start + waitSec * 1000;
+  let lastLog = -10000;
+  for (;;) {
+    try {
+      writeFileSync(path, JSON.stringify({ pid: process.pid, token, startedAt: Date.now() }), { flag: 'wx' });
+      return { path, token };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    const holder = staleOrHeld(path);
+    if (!holder) {
+      // Stale (dead pid, too old, or unreadable): remove and retry at once.
+      try { unlinkSync(path); } catch {}
+      continue;
+    }
+    const waited = Date.now() - start;
+    if (Date.now() > deadline) {
+      throw new Error(`live: lock held by pid ${holder.pid} (since ${new Date(holder.startedAt).toISOString()}); gave up after ${waitSec} s (--lock-wait)`);
+    }
+    if (waited - lastLog >= 10000) {
+      log(`waiting for live lock held by pid ${holder.pid} (${Math.round(waited / 1000)} s)`);
+      lastLog = waited;
+    }
+    await sleep(1000);
+  }
+}
+
+// Removes the lock only if this run still owns it.
+export function releaseLiveLock(lock) {
+  if (!lock) return;
+  try {
+    const rec = JSON.parse(readFileSync(lock.path, 'utf8'));
+    if (rec.token === lock.token) unlinkSync(lock.path);
+  } catch {}
+}
+
+// Opens the agent's own window on the game URL with a unique ?agentshot= token,
+// then waits until the bridge lists that tab as a live client. Returns its id.
+async function openLiveTab(url, token) {
+  const tabUrl = new URL(url);
+  tabUrl.searchParams.set('agentshot', token);
+  const bin = process.env.CHROME_BIN || 'google-chrome';
+  const child = spawn(bin, ['--new-window', tabUrl.toString()], { detached: true, stdio: 'ignore' });
+  child.on('error', (e) => log(`failed to open ${bin}: ${e.message}`));
+  child.unref();
+  const deadline = Date.now() + LIVE_CLIENT_WAIT_MS;
+  while (Date.now() < deadline) {
+    const list = await bridgeJson('/clients', undefined, 5000).catch(() => null);
+    const hit = list?.clients?.find((c) => typeof c.href === 'string' && c.href.includes(`agentshot=${token}`) && c.live);
+    if (hit) return hit.id;
+    await sleep(500);
+  }
+  throw new Error(`live: agent tab did not register with the bridge within ${LIVE_CLIENT_WAIT_MS / 1000} s`);
+}
+
+// Bridge-routed call into the agent tab; mirrors makeCall's timeout and error shape.
+function makeLiveCall(clientId) {
+  return async function call(tool, args = {}) {
+    const body = { tool, args, client: clientId };
+    if (tool === 'capture_screenshot') body.inline = true;
+    const r = await bridgeJson('/call', body, CALL_TIMEOUT_MS);
+    if (!r.ok) throw new Error(`${tool}: ${r.error?.message || 'bridge call failed'}`);
+    if (r.result && typeof r.result === 'object' && r.result.error) throw new Error(`${tool}: ${r.result.error}`);
+    return r.result;
+  };
+}
+
+// Waits until the agent tab's app is ready (set_render_size succeeds), then pins 1600x900.
+async function readyLiveTab(call, width, height) {
+  const deadline = Date.now() + LIVE_CLIENT_WAIT_MS;
+  let last = null;
+  while (Date.now() < deadline) {
+    try {
+      await call('set_render_size', { width, height });
+      return;
+    } catch (e) {
+      last = e;
+      // A bridge host that predates set_render_size will never accept it: retrying is pointless.
+      if (/Unknown tool/.test(String(e?.message))) {
+        throw new Error('live: the dev bridge on 127.0.0.1:5179 does not know set_render_size; '
+          + 'its server loaded an older mcp/bridge_core.mjs. Restart `npm run dev` and re-run. (' + e.message + ')');
+      }
+      await sleep(500);
+    }
+  }
+  throw new Error(`live: agent tab not ready after ${LIVE_CLIENT_WAIT_MS / 1000} s: ${last?.message}`);
 }
 
 async function main() {
@@ -469,6 +676,8 @@ async function main() {
   const outDir = resolve(args.out);
   mkdirSync(outDir, { recursive: true });
 
+  if (args.live) return runLive({ args, views, outDir, width, height, url, globalQuality });
+
   await ensureServer(url);
   const port = await launchChrome(width, height);
   log(`chrome devtools port ${port}`);
@@ -489,7 +698,7 @@ async function main() {
       try { log(`[pre-eval] ${JSON.stringify(await evaluate(cdp, args['pre-eval'], true))}`); }
       catch (e) { log(`[pre-eval error] ${e.message}`); }
     }
-    const failures = await runViews(cdp, views, outDir, width, height, url, globalQuality);
+    const failures = await runViews(headlessDriver(cdp), views, outDir, width, height, url, globalQuality);
     // --eval EXPR: print a JSON-able expression evaluated in the page after the views.
     if (args.eval) {
       try { log(`[eval] ${JSON.stringify(await evaluate(cdp, args.eval, true))}`); }
@@ -501,21 +710,49 @@ async function main() {
   }
 }
 
+async function runLive({ args, views, outDir, width, height, url, globalQuality }) {
+  const lockWait = numArg('lock-wait', args['lock-wait']) ?? 600;
+  if (args['keep-open']) log('--keep-open ignored in live mode: the agent tab is always closed');
+  for (const flag of ['pre-eval', 'eval']) {
+    if (args[flag]) log(`warning: --${flag} needs page JS, skipped in live mode`);
+  }
+  const health = await bridgePreflight();
+  log(`bridge ok (${health.clients ?? 0} client(s), active ${health.active ?? 'none'})`);
+  await ensureServer(url);
+  res.lock = await acquireLiveLock(lockWait);
+  log('live lock acquired');
+  res.liveToken = randomBytes(8).toString('hex');
+  const clientId = await openLiveTab(url, res.liveToken);
+  res.liveClient = clientId;
+  log(`agent tab ${clientId} registered`);
+  const call = makeLiveCall(clientId);
+  await readyLiveTab(call, width, height);
+  log(`render pinned to ${width}x${height}`);
+  const failures = await runViews(
+    { mode: 'live', canEval: false, call, evaluate: null, capturePage: null },
+    views, outDir, width, height, url, globalQuality,
+  );
+  return failures > 0 ? 1 : 0;
+}
+
 const onSignal = (sig) => {
   log(`received ${sig}, cleaning up`);
   cleanup().finally(() => process.exit(130));
 };
-process.on('SIGINT', () => onSignal('SIGINT'));
-process.on('SIGTERM', () => onSignal('SIGTERM'));
 
-main().then(
-  async (code) => {
-    await cleanup();
-    process.exit(code);
-  },
-  async (err) => {
-    process.stderr.write(`[shot] ERROR: ${err.message}\n`);
-    await cleanup();
-    process.exit(1);
-  },
-);
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  process.on('SIGINT', () => onSignal('SIGINT'));
+  process.on('SIGTERM', () => onSignal('SIGTERM'));
+  main().then(
+    async (code) => {
+      await cleanup();
+      process.exit(code);
+    },
+    async (err) => {
+      process.stderr.write(`[shot] ERROR: ${err.message}\n`);
+      await cleanup();
+      process.exit(1);
+    },
+  );
+}

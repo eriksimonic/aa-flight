@@ -62,6 +62,8 @@ const TOOL_NAMES = [
  'layers',
  'set_layers',
  'texlab_preview',
+ 'set_render_size',
+ 'close_tab',
 ];
 
 const PRESENCE_INPUT_POST_MS = 2000;
@@ -902,6 +904,10 @@ export class McpBridge {
         return this.setLayers(args);
       case 'texlab_preview':
         return this.texLabPreview(args);
+      case 'set_render_size':
+        return this.setRenderSize(args);
+      case 'close_tab':
+        return this.closeTab();
       default:
         throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     }
@@ -1795,6 +1801,45 @@ export class McpBridge {
     const url = out.toDataURL('image/png');
     const png = url.replace(/^data:image\/png;base64,/, '');
     return { ok: true, png, width, height, bytes: png.length };
+  }
+
+  // ------------------------------------------------ live capture tab (shot.mjs --live)
+  /** True only in a tab opened by shot.mjs --live (URL carries ?agentshot=<token>). */
+  isAgentShotTab() {
+    return typeof window !== 'undefined' && !!window.location
+      && /[?&]agentshot=/.test(window.location.search || '');
+  }
+
+  /** set_render_size: pin render + HUD to width x height at dpr 1; null releases. Agentshot tabs only. */
+  setRenderSize(args = {}) {
+    if (!this.isAgentShotTab()) {
+      throw new BridgeError('UNAVAILABLE', 'set_render_size is only honoured in a ?agentshot= tab');
+    }
+    const app = this.app;
+    if (!app || typeof app.setRenderSize !== 'function') {
+      throw new BridgeError('NOT_READY', 'Render size control is not initialised');
+    }
+    if (args === null || args.width === undefined && args.height === undefined) {
+      app.setRenderSize(null);
+      return { ok: true, pinned: false };
+    }
+    const w = Math.round(numberOr(args.width, 0));
+    const h = Math.round(numberOr(args.height, 0));
+    if (w < 320 || h < 240 || w > 3840 || h > 2160) {
+      throw new BridgeError('INVALID_ARGUMENT', 'width/height out of range');
+    }
+    app.setRenderSize({ w, h });
+    return { ok: true, pinned: true, width: w, height: h };
+  }
+
+  /** close_tab: closes this tab after the response has been posted. Agentshot tabs only. */
+  closeTab() {
+    if (!this.isAgentShotTab()) {
+      throw new BridgeError('UNAVAILABLE', 'close_tab is only honoured in a ?agentshot= tab');
+    }
+    // The poll loop must deliver this result before the window goes away.
+    setTimeout(() => attempt(() => window.close()), 500);
+    return { ok: true, closing: true };
   }
 
   // ------------------------------------------------ per-frame tick

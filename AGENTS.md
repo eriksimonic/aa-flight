@@ -79,6 +79,13 @@ two runs; `node scripts/dump_shaders.mjs --check .temp/shader_hashes_baseline.tx
 assembled world shader is byte-identical (the primary gate for pure-move refactors). Measured noise floor between identical runs is ~0.04 mean; a refactor
 must stay pixel-equivalent (every view mean diff < 0.2, changed px < 0.2%).
 
+**Live mode:** headless GPU captures fail intermittently, so workers may capture in the user's running
+Chrome with `node scripts/shot.mjs --live --views <list> --out <run>` (needs `npm run dev` for the bridge).
+It opens its own `?agentshot=` window, which the bridge never routes user commands to, so the user's
+active tab is unaffected. Captures are serialised by a lock in the main checkout's `.temp/agent/`, so
+parallel workers queue rather than collide. Live runs skip page-JS steps (`eval`, `probe`, texlab panel);
+see `scripts/shots/README.md` "Live mode". The user accepts brief main-window incursion for captures.
+
 ### 1d. Live dev bridge & user annotations (`docs/features/42-dev-agent-bridge-and-annotator.md`)
 
 While the user runs `npm run dev`, the Vite server hosts the game bridge on `127.0.0.1:5179`

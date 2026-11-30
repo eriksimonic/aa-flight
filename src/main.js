@@ -600,15 +600,28 @@ class App {
 
   /** Effective device pixel ratio under the active quality preset. */
   _pixelRatio() {
+    // A pinned render size (live capture) always renders at 1x.
+    if (this._renderSizeOverride) return 1;
     // PERF-19: the dynamic scale multiplies the preset cap so heavy scenes can
     // shed fillrate on the GPU. `window` is guarded for headless Node imports.
     const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     return Math.min(dpr, this.preset.pixelRatio) * this._dynScale;
   }
 
+  // Pins the render + HUD size to w x h CSS px (dpr 1) for reproducible live
+  // captures; pass null to follow the window again. Used by set_render_size.
+  setRenderSize(size) {
+    this._renderSizeOverride = size && size.w > 0 && size.h > 0 ? { w: size.w, h: size.h } : null;
+    if (this.hud && typeof this.hud.setSizeOverride === 'function') {
+      this.hud.setSizeOverride(this._renderSizeOverride);
+    }
+    this.resize();
+  }
+
   resize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const pinned = this._renderSizeOverride || null;
+    const w = pinned ? pinned.w : window.innerWidth;
+    const h = pinned ? pinned.h : window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.renderer.setPixelRatio(this._pixelRatio());
     this.camera.aspect = w / h;
