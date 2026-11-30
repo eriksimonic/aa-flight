@@ -157,20 +157,20 @@
     "minWaterlineY": 2.0,
     "dem": {
       "regional": {
-        "flattened": 220,
+        "flattened": 21,
         "skippedBelowSeaLevel": 119,
         "skippedElongated": 208,
-        "skippedAlreadyFlat": 10,
-        "interiorPixels": 39015,
-        "shoreRingPixels": 11150
+        "skippedAlreadyFlat": 209,
+        "interiorPixels": 18589,
+        "shoreRingPixels": 2059
       },
       "hd": {
-        "flattened": 11,
+        "flattened": 2,
         "skippedBelowSeaLevel": 2,
         "skippedElongated": 208,
-        "skippedAlreadyFlat": 0,
-        "interiorPixels": 7340,
-        "shoreRingPixels": 3451
+        "skippedAlreadyFlat": 9,
+        "interiorPixels": 1028,
+        "shoreRingPixels": 613
       }
     }
   },

@@ -34,7 +34,7 @@ def ll_to_xz(lat, lon):
 
 osm = osm_local.query(
     BBOX,
-    ways=[[("waterway", {"river", "canal"})],
+    ways=[[("waterway", {"river", "canal", "stream"})],
           [("natural", {"water"})],
           [("waterway", {"riverbank"})]],
     relations=[[("natural", {"water"})], [("waterway", {"riverbank"})]],
@@ -67,6 +67,15 @@ for el in osm.get("elements", []):
 
 rivers = []
 lakes = []
+# Streams are noise unless they are named, width-tagged or long enough to read
+# on the regional map (a bare unnamed 4 m ditch every few hundred metres is not
+# a feature). Counts are printed so the threshold can be revisited.
+STREAM_MIN_LEN_M = 1500.0
+stream_stats = {"named": 0, "width": 0, "long": 0, "dropped": 0,
+                "named_km": 0.0, "width_km": 0.0, "long_km": 0.0, "dropped_km": 0.0}
+# Riverbank / water=river polygons are never capped or area-filtered: they are
+# the channel itself. Only ponds and lakes share the --max-lakes budget.
+lake_river = []
 
 def poly_area(pts):
     a = 0.0
@@ -85,9 +94,29 @@ for w in ways:
         continue
     ww = tags.get("waterway", "")
     nat = tags.get("natural", "")
-    if ww in ("river", "canal"):
-        name = tags.get("name", "")
-        width = 34 if ("Soča" in name or "Isonzo" in name) else 22 if ("Vipava" in name or "Idrijca" in name) else 15
+    if ww in ("river", "canal", "stream"):
+        # Width: OSM width tag (metres, "12" or "12 m"), else per-class default.
+        width = None
+        raw_w = str(tags.get("width", "")).strip().lower().replace("m", "").strip()
+        try:
+            width = min(80.0, max(1.0, float(raw_w)))
+        except ValueError:
+            width = None
+        if width is None:
+            width = {"river": 25.0, "canal": 15.0, "stream": 4.0}[ww]
+        length_m = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+                       for i in range(len(pts) - 1))
+        if ww == "stream":
+            named = bool(tags.get("name"))
+            widthed = bool(str(tags.get("width", "")).strip())
+            long_ = length_m >= STREAM_MIN_LEN_M
+            if not (named or widthed or long_):
+                stream_stats["dropped"] += 1
+                stream_stats["dropped_km"] += length_m / 1000.0
+                continue
+            key = "named" if named else ("width" if widthed else "long")
+            stream_stats[key] += 1
+            stream_stats[key + "_km"] += length_m / 1000.0
         simp = [pts[0]]
         for p in pts[1:-1]:
             if math.hypot(p[0] - simp[-1][0], p[1] - simp[-1][1]) >= 35:
@@ -101,23 +130,32 @@ for w in ways:
         if len(ring) < 3:
             continue
         area = poly_area(ring)
-        if area < 2500:  # skip tiny ponds < 50x50 m
+        is_channel = ww == "riverbank" or tags.get("water") == "river"
+        if not is_channel and area < 2500:  # skip tiny ponds < 50x50 m
             continue
         simp = [ring[0]]
         for p in ring[1:]:
             if math.hypot(p[0] - simp[-1][0], p[1] - simp[-1][1]) >= 25:
                 simp.append(p)
         if len(simp) >= 3:
-            lakes.append({"pts": simp, "area": round(area)})
+            (lake_river if is_channel else lakes).append({"pts": simp, "area": round(area)})
 
-# Keep largest 350 lakes/riverbanks so JSON stays compact and fast
+# Ponds and lakes: keep the largest --max-lakes by area so the JSON stays compact.
+# Riverbank / river polygons are always kept (lake_river is never capped).
+n_lakes_all = len(lakes)
 if len(lakes) > args.max_lakes:
     lakes.sort(key=lambda l: -l["area"])
     lakes = lakes[:args.max_lakes]
-lakes_out = [l["pts"] for l in lakes]
+lakes_out = [l["pts"] for l in lake_river + lakes]
 
 out = {"rivers": rivers, "lakes": lakes_out}
 with open(args.out, "w") as f:
     json.dump(out, f, separators=(",", ":"))
 
+print(f"[water] streams kept: named {stream_stats['named']} ({stream_stats['named_km']:.1f} km), "
+      f"width-tagged {stream_stats['width']} ({stream_stats['width_km']:.1f} km), "
+      f"long>={STREAM_MIN_LEN_M:.0f} m {stream_stats['long']} ({stream_stats['long_km']:.1f} km); "
+      f"dropped unnamed short {stream_stats['dropped']} ({stream_stats['dropped_km']:.1f} km)")
+print(f"[water] ponds/lakes: {n_lakes_all} candidates, cap {args.max_lakes}, kept {len(lakes)}; "
+      f"riverbank/river polygons kept {len(lake_river)}")
 print(f"Baked {args.out}: {len(rivers)} river ways, {len(lakes_out)} lakes/riverbanks!")
