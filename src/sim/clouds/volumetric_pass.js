@@ -120,6 +120,42 @@ export class VolumetricCloudPass extends Pass {
     this._historyFrames = 0;
   }
 
+  /**
+   * Restart the temporal sequence (Free Cam freeze / frozen capture): no
+   * history, ping target 0, and the next render uses blue-noise frame
+   * `frame`, so N renders from here always produce the same image.
+   */
+  restartSequence(frame = 0) {
+    this.resetHistory();
+    this._ping = 0;
+    this._seqFrame = frame | 0;
+    this.marchUniforms.uFrame.value = ((frame | 0) + 4095) % 4096;
+    if (this._holdKey) this._holdKey.length = 0;
+  }
+
+  /**
+   * Frozen capture: march exactly `frames` temporal frames from a restarted
+   * sequence, then hold the converged result (null = normal, unbounded
+   * accumulation). Any camera/viewport change restarts the sequence, so the
+   * held image depends only on the view, never on how many frames the
+   * caller happened to wait.
+   */
+  setHold(frames) {
+    this._hold = Number.isFinite(frames) && frames > 0 ? frames | 0 : null;
+    this.restartSequence(this._seqFrame || 0);
+  }
+
+  _holdMatches(cam, fw, fh) {
+    const key = this._holdKey || (this._holdKey = []);
+    const e = cam.matrixWorld.elements, p = cam.projectionMatrix.elements;
+    let same = key.length === 34;
+    const vals = [fw, fh];
+    for (let i = 0; i < 16; i++) vals.push(e[i], p[i]);
+    if (same) for (let i = 0; i < 34; i++) if (Math.abs(key[i] - vals[i]) > 1e-6) { same = false; break; }
+    if (!same) { key.length = 0; key.push(...vals); }
+    return same;
+  }
+
   setSteps(n) {
     if (n === this.steps) return;
     this.steps = n;
@@ -222,12 +258,37 @@ export class VolumetricCloudPass extends Pass {
     for (const t of this.targets) {
       if (t.width !== lw || t.height !== lh) { t.setSize(lw, lh); resized = true; }
     }
+    const mu = this.marchUniforms;
+    cam.updateMatrixWorld();
+    // Frozen capture (setHold): restart on any view change, then hold the
+    // result once the fixed number of temporal frames has been marched.
+    if (this._hold) {
+      if (resized || !this._holdMatches(cam, fw, fh)) {
+        this.resetHistory();
+        this._ping = 0;
+        mu.uFrame.value = ((this._seqFrame || 0) + 4095) % 4096;
+      }
+      if (this._historyFrames >= this._hold) {
+        const last = this.targets[1 - this._ping];
+        this.lowTarget = last;
+        const cu = this.compositeMat.uniforms;
+        cu.tDiffuse.value = readBuffer.texture;
+        cu.tCloud.value = last.texture;
+        const prevAuto = renderer.autoClear;
+        renderer.autoClear = false;
+        this.quad.material = this.compositeMat;
+        this.compositeMat.uniformsNeedUpdate = true;
+        renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+        this.quad.render(renderer);
+        this._renderOverlays(renderer, cam, depth, fw, fh);
+        renderer.autoClear = prevAuto;
+        return;
+      }
+    }
     const cur = this.targets[this._ping];
     const hist = this.targets[1 - this._ping];
     this.lowTarget = cur;
 
-    const mu = this.marchUniforms;
-    cam.updateMatrixWorld();
     // History is valid unless resized or the camera jumped (teleport/cut).
     const camPos = cam.getWorldPosition(this._tmpPos || (this._tmpPos = new THREE.Vector3()));
     const jumped = camPos.distanceTo(this._prevCamPos) > 600;

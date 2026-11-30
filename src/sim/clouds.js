@@ -468,6 +468,40 @@ export class CloudSystem {
   }
 
   /**
+   * Free Cam freeze: put every animated cloud clock on a fixed state derived
+   * from `t` (seconds) and the current preset, so a frozen frame is the same
+   * however long the session ran before. Climatology, wind smoothing, the cap
+   * and the storm cell snap to their targets; drift/shear restart at zero; the
+   * raymarcher's temporal history and blue-noise frame counter restart.
+   */
+  pinTime(t, camera, weather, sky) {
+    const T = Number.isFinite(t) ? t : 0;
+    this._time = T;
+    this.clim = null;
+    this._windLo = null;
+    this._windHi = null;
+    this._driftX = 0;
+    this._driftZ = 0;
+    this._shearX = 0;
+    this._shearZ = 0;
+    this._life = 0.35;
+    this._rise = 0;
+    this._riseDetail = 0;
+    this._cap = weather?.windPresetName === 'burja' ? 1 : 0;
+    this._capFlow = 0;
+    this._rainFall = 0;
+    if (this.windStreaks?.drift) this.windStreaks.drift.set(0, 0, 0);
+    this.storm.pin(weather);
+    if (camera?.position && weather) {
+      this.update(0, camera, weather, sky);
+      const st = weather.state;
+      const visible = st.coverage > 0.015 || this.uniforms.uCap.value > 0.001 || this.storm.active;
+      this.sunTransmittance = visible && sky?.sunDir ? this.transmittanceToward(camera.position, sky.sunDir) : 1;
+    }
+    this.pass?.restartSequence?.();
+  }
+
+  /**
    * Cloud motion from the real wind profile: the field drifts with the
    * steering wind in the lower third of the layer, the top slides with the
    * stronger, veered wind aloft (shear), the column leans downwind, turrets

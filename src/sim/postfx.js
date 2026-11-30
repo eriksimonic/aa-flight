@@ -1133,14 +1133,29 @@ export class PostFXSystem {
     if (u.uTime) u.uTime.value = this._opticsTime;
   }
 
+  /**
+   * Pin the optics/grain clock to `t` seconds (Free Cam freeze) or release it
+   * (null). While pinned, update() snaps every eased value to its target.
+   */
+  pinTime(t) {
+    this.timePinned = Number.isFinite(t) ? t : null;
+    return this;
+  }
+
   /** Decay the bloom pulse and ease day/night tuning + lens optics. */
   update(dt) {
-    const h = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 1) : 0;
+    // Free Cam freeze (pinTime): the grain clock stays on the pinned value and
+    // every eased value snaps to its target, so a frozen frame depends only on
+    // the view, never on how long the freeze has been held.
+    const pinned = Number.isFinite(this.timePinned);
+    const h = pinned ? 0 : (Number.isFinite(dt) && dt > 0 ? Math.min(dt, 1) : 0);
 
     const target = this.nightTarget;
     const step = NIGHT_BLEND_RATE * h;
-    if (this.nightBlend < target) this.nightBlend = Math.min(target, this.nightBlend + step);
+    if (pinned) this.nightBlend = target;
+    else if (this.nightBlend < target) this.nightBlend = Math.min(target, this.nightBlend + step);
     else if (this.nightBlend > target) this.nightBlend = Math.max(target, this.nightBlend - step);
+    if (pinned) this.bloomPulse = 0;
 
     this.threshold = lerp(DAY_THRESHOLD, NIGHT_THRESHOLD, this.nightBlend);
     this.strength = lerp(DAY_STRENGTH, NIGHT_STRENGTH, this.nightBlend);
@@ -1152,8 +1167,9 @@ export class PostFXSystem {
 
     // VIPER-OPTICS: advance the grain clock and glide the lens values. The
     // exponential ease is frame-rate independent and can never overshoot.
-    this._opticsTime += h;
-    const ease = 1 - Math.exp(-OPTICS_BLEND_RATE * h);
+    if (pinned) this._opticsTime = this.timePinned;
+    else this._opticsTime += h;
+    const ease = pinned ? 1 : 1 - Math.exp(-OPTICS_BLEND_RATE * h);
     const o = this.optics;
     o.distortion += (this._optDistortion - o.distortion) * ease;
     o.chroma += (this._optChroma - o.chroma) * ease;

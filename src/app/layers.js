@@ -107,12 +107,82 @@ export const LAYER_DEFS = [
     handles: (app) => (app.aircraft?.model ? [visibleHandle(app.aircraft.model)] : []),
   },
   {
+    // Terrain orthophoto blend: uOrthoFlags.w is the shader's enable bit
+    // (all ortho sampling is gated on w > 0.5), so 0 falls back to the
+    // procedural ground textures.
+    id: 'ortho', label: 'ORTHO PHOTO', group: 'WORLD',
+    handles: (app) => {
+      const u = app.world?.terrain?.detailUniforms?.uOrthoFlags;
+      if (!u?.value) return [];
+      return [{ get: () => u.value.w, set: (v) => { u.value.w = v; }, off: 0 }];
+    },
+  },
+  {
     // Inland water is baked into the terrain SDK in the Vipava theater and
     // builds no 3D water mesh, so there is nothing to hide here.
     id: 'water', label: 'WATER (3D)', group: 'WORLD',
     handles: (app) => (app.world?.inlandWater?.mesh ? [visibleHandle(app.world.inlandWater.mesh)] : []),
   },
 ];
+
+/** Shader/sim time (seconds) a freeze pins to when no fixedTime is given. */
+export const FREEZE_TIME_S = 600;
+
+/** Temporal cloud frames marched after a freeze before the result is held. */
+export const FREEZE_CLOUD_FRAMES = 16;
+
+function setU(u, t) {
+  if (u && typeof u === 'object' && 'value' in u && typeof u.value === 'number') u.value = t;
+}
+
+/**
+ * Put every animated time source on fixed state for a frozen frame:
+ * sim hour, weather wind/gust/flash clocks, cloud time + temporal sequence,
+ * storm cell, sky/stars/terrain/sea/river/building shader time and the
+ * post-FX optics clock. Everything here is a function of (hour, t) and the
+ * current camera, never of how long the session has been running.
+ */
+export function freezeAt(app, opts = {}) {
+  if (!app) return;
+  const t = Number.isFinite(opts.fixedTime) ? opts.fixedTime : FREEZE_TIME_S;
+  const { time, weather, sky, world, clouds, camera } = app;
+  // No hour given: snap the current one to the minute so the sub-minute
+  // drift of a running clock does not leak into the frozen frame.
+  const hour = Number.isFinite(opts.hour)
+    ? opts.hour
+    : (Number.isFinite(time?.hour) ? Math.round(time.hour * 60) / 60 : null);
+  if (hour !== null && typeof time?.setHour === 'function') time.setHour(hour);
+  weather?.pinTime?.(t);
+  // Stars read fixedTime inside sky.update, so pin it before the sky settles.
+  if (sky?.stars) sky.stars.fixedTime = t;
+  setU(sky?.uniforms?.uTime, t);
+  const flash = 0;
+  if (sky?.update && time && weather && camera) sky.update(0, time, weather, camera, flash);
+  if (world?.update && camera && sky && weather) world.update(0, camera, sky, weather);
+  clouds?.pinTime?.(t, camera, weather, sky);
+  // Sky sun/fog may depend on the cloud state just pinned; settle once more.
+  if (sky?.update && time && weather && camera) sky.update(0, time, weather, camera, flash);
+
+  setU(sky?.uniforms?.uTime, t);
+  const du = world?.terrain?.detailUniforms;
+  setU(du?.uTerrTime, t);
+  setU(du?.uTime, t);
+  const b = world?.buildings;
+  setU(b?.material?.uniforms?.uTime, t);
+  setU(b?.footprintCity?.material?.uniforms?.uTime, t);
+  setU(b?.footprintCity?.farMaterial?.uniforms?.uTime, t);
+  setU(world?.inlandWater?.material?.uniforms?.uTime, t);
+  app.postfx?.pinTime?.(t);
+  clouds?.pass?.setHold?.(FREEZE_CLOUD_FRAMES);
+}
+
+/** Undo the pins that would otherwise outlive the freeze. */
+export function releaseFreeze(app) {
+  if (!app) return;
+  if (app.sky?.stars) app.sky.stars.fixedTime = null;
+  app.postfx?.pinTime?.(null);
+  app.clouds?.pass?.setHold?.(null);
+}
 
 export class RenderLayers {
   /**
@@ -176,14 +246,31 @@ export class RenderLayers {
     return this.get();
   }
 
-  setFrozen(on) {
-    this.frozen = !!on;
+  /**
+   * Freeze / unfreeze. Freezing does not just stop the clocks where they
+   * happen to be: every animated time source is put on a FIXED value derived
+   * only from the options (hour, fixedTime), so two frozen captures of the
+   * same view are identical. opts: { hour?: number, fixedTime?: seconds }.
+   */
+  setFrozen(on, opts = {}) {
+    const next = !!on;
+    if (next) {
+      try {
+        freezeAt(this.app, opts);
+      } catch (err) {
+        if (typeof console !== 'undefined') console.warn('layers: freeze pin failed', err);
+      }
+    } else if (this.frozen) {
+      releaseFreeze(this.app);
+    }
+    this.frozen = next;
     return this.frozen;
   }
 
   /** Put every layer back on and unfreeze. */
   reset() {
     for (const id of this.on.keys()) this.on.set(id, true);
+    if (this.frozen) releaseFreeze(this.app);
     this.frozen = false;
     this.apply();
     return this.get();

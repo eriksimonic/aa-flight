@@ -287,7 +287,11 @@ export class StarField {
     u.uSunEl.value = sunElevationDeg;
     u.uOvercast.value = clamp01(cond.overcast ?? u.uOvercast.value);
     u.uMoonBright.value = clamp01(cond.moonBright ?? u.uMoonBright.value);
-    u.uTime.value = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    // Free Cam freeze pins twinkle time (fixedTime, seconds) so frozen
+    // captures are reproducible; null = wall clock.
+    u.uTime.value = Number.isFinite(this.fixedTime)
+      ? this.fixedTime
+      : (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
 
     this.object3D.visible = sunElevationDeg < SUN_NONE_DEG;
     if (!this.object3D.visible) return;

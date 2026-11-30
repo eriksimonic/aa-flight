@@ -77,6 +77,28 @@ export class WeatherSystem {
     this.state.gustiness = lerp(this.state.gustiness, targetGustiness, t);
   }
 
+  /**
+   * Free Cam freeze: snap to the current presets and put the wind/gust/flash
+   * clocks on a fixed state at time `t` (seconds), with no random draws, so a
+   * frozen frame depends only on the view.
+   */
+  pinTime(t) {
+    this.setPreset(this.presetName, true);
+    this.setWindPreset(this.windPresetName, true);
+    this.state.time = Number.isFinite(t) ? t : 0;
+    this.windAngle = this._lockedDir != null ? this._lockedDir : 0.7;
+    this._gustPhase = this.state.time;
+    this._gustPulse = 0;
+    this._gustTarget = 0;
+    this._nextGust = 1e9;
+    this.flash = 0;
+    this._nextFlash = 1e9;
+    this.update(0);
+    // Leave the normal schedule in place for when the freeze is released.
+    this._nextGust = 2.5;
+    this._nextFlash = 8;
+  }
+
   update(dt) {
     this.state.time += dt;
     // with time acceleration the sky changes faster but weather itself is slow

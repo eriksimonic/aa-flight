@@ -83,6 +83,29 @@ export class StormCell {
     };
   }
 
+  /**
+   * Deterministic state for a frozen capture: full strength (thunderstorm
+   * preset) or none, a mature mid-range cell at HOME, no flash or bolts in
+   * flight. A following update(0) derives the envelope from this.
+   */
+  pin(weather) {
+    const want = weather?.presetName === 'thunderstorm' ? 1 : 0;
+    this.strength = want;
+    this.phase = START_PHASE;
+    this.x = HOME.x;
+    this.z = HOME.z;
+    const name = this.forceType || 'storm';
+    const t = TYPES[name];
+    const mid = (a) => (a[0] + a[1]) / 2;
+    this.type = { name, R: mid(t.R), top: mid(t.top), anvil: t.anvil, rain: mid(t.rain), lightning: t.lightning };
+    this.flash = 0;
+    this.sceneFlash = 0;
+    this._pulses = [];
+    this._flashT = 0;
+    this._nextFlash = 1e9;
+    for (const b of this.bolts) b.mesh.visible = false;
+  }
+
   update(dt, weather, camera, wind) {
     const want = weather?.presetName === 'thunderstorm' ? 1 : 0;
     if (want && this.strength < 0.002) {

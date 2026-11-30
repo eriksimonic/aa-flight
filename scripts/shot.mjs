@@ -342,6 +342,7 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
   const call = makeCall(cdp);
   const manifest = { url, width, height, generatedAt: new Date().toISOString(), views: [] };
   let failures = 0;
+  let frozen = false;
 
   const active = await evaluate(cdp, 'window.__falcon._activeTheater');
   if (active !== 'vipava') {
@@ -354,6 +355,12 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
     const t0 = Date.now();
     const quality = v.quality ?? globalQuality ?? null;
     try {
+      // A frozen loop skips the sim, so set_camera/set_environment of this view
+      // would never apply: release the previous view's freeze first.
+      if (frozen) {
+        await call('set_layers', { frozen: false });
+        frozen = false;
+      }
       const env = { hour: v.hour ?? 13, weather: v.weather ?? 'clear' };
       if (quality !== null) env.quality = quality;
       if (v.wind) env.wind = v.wind;
@@ -375,6 +382,8 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
         const cam = {};
         for (const k of CAMERA_KEYS) if (v[k] !== undefined && v[k] !== null) cam[k] = v[k];
         camera = await call('set_camera', cam);
+        // Optional page-side tweak (e.g. open a UI panel for a `page` shot).
+        if (v.eval) await evaluate(cdp, `(() => { ${v.eval} })()`);
       }
       // Optional render-layer state (Free Cam LAYERS panel): {layers: {id: bool}, freeze: bool}.
       // Layers apply after the camera is placed. Freeze is applied only after the first
@@ -384,13 +393,20 @@ async function runViews(cdp, views, outDir, width, height, url, globalQuality = 
       let idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
       await sleep(v.settleMs ?? 1500);
       if (v.freeze !== undefined) {
-        await call('set_layers', { frozen: v.freeze });
+        // Pin every animated clock to a value derived from the view only
+        // (its hour + a fixed shader time), so two frozen runs match.
+        await call('set_layers', { frozen: v.freeze, hour: env.hour, fixedTime: v.fixedTime ?? 600 });
+        frozen = v.freeze;
         idle = await call('wait_for_idle', { timeoutMs: 30000, settleFrames: 30 });
         await sleep(300);
       }
       // Optional probe evaluated right before capture; its value is logged.
       if (typeof v.probe === 'string') log(`${v.name} probe: ${JSON.stringify(await evaluate(cdp, v.probe))}`);
-      const shot = await call('capture_screenshot', { hud: !!v.hud });
+      // `page: true` grabs the whole page via CDP (DOM UI panels included);
+      // the default bridge capture is canvas + HUD only.
+      const shot = v.page
+        ? { png: (await cdp.send('Page.captureScreenshot', { format: 'png' })).data }
+        : await call('capture_screenshot', { hud: !!v.hud });
       if (!shot || typeof shot.png !== 'string') throw new Error('capture_screenshot returned no png');
       const file = `${v.name}.png`;
       writeFileSync(join(outDir, file), Buffer.from(shot.png, 'base64'));

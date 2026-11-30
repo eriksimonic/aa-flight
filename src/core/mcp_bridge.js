@@ -803,8 +803,11 @@ export class McpBridge {
   }
 
   /**
-   * set_layers: { layers?: {id: bool}, frozen?: bool, reset?: bool }.
-   * Applies in order reset -> layers -> frozen, then returns layersState().
+   * set_layers: { layers?: {id: bool}, frozen?: bool, reset?: bool,
+   * hour?: number, fixedTime?: seconds }. Applies in order reset -> layers
+   * -> frozen, then returns layersState(). Freezing pins every animated
+   * clock to fixedTime (default 600 s) at `hour` (default: current hour,
+   * snapped to the minute), so repeated frozen captures are identical.
    */
   setLayers(args) {
     const L = this.app && this.app.layers;
@@ -818,7 +821,12 @@ export class McpBridge {
     try {
       if (args.reset === true) L.reset();
       if (args.layers) L.setMany(args.layers);
-      if (typeof args.frozen === 'boolean') L.setFrozen(args.frozen);
+      if (typeof args.frozen === 'boolean') {
+        const opts = {};
+        if (Number.isFinite(args.hour)) opts.hour = args.hour;
+        if (Number.isFinite(args.fixedTime)) opts.fixedTime = args.fixedTime;
+        L.setFrozen(args.frozen, opts);
+      }
     } catch (err) {
       throw new BridgeError('INVALID_ARGUMENT', err.message);
     }
