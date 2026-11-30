@@ -29,6 +29,26 @@ const UV_METRES = 24;     // one texture repeat per 24 m of road
 // Real-world OSM roads: only ribbons this close to the camera are built.
 const CUSTOM_ROAD_RANGE = 26000;
 
+// Motorway / trunk carriageways: one-carriageway width (2 lanes + hard shoulder
+// for motorway, 2 lanes + shoulders for trunk). OSM's `w` tags the full dual
+// road, so it is not used for these classes.
+const CARRIAGEWAY_WIDTH = { motorway: 11.0, trunk: 9.0 };
+const CARRIAGEWAY_CENTRE_GAP = 1.5; // central reserve between carriageways (m, per side)
+const DUAL_WIDTH_MIN = 18;          // OSM w at/above this on one way = dual carriageway
+
+const srgbToLinear = (c255) => {
+  const c = c255 / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+};
+// Albedo lift for motorway/trunk: the shared asphalt map is 0x4c4a48 sRGB, the
+// arterial target is 0x5a5a57 sRGB (~0.10 linear). Applied as a vertex colour,
+// so the merged road mesh keeps a single draw call.
+const ARTERIAL_TINT = [
+  srgbToLinear(0x5a) / srgbToLinear(0x4c),
+  srgbToLinear(0x5a) / srgbToLinear(0x4a),
+  srgbToLinear(0x57) / srgbToLinear(0x48),
+];
+
 // Deck texture built from bytes, not a 2D canvas: Chrome may drop the backing
 // store of a GPU-accelerated canvas (context loss under memory pressure, and
 // always in some headless setups), which uploaded an all-zero texture and drew
@@ -159,6 +179,7 @@ export function buildRoadRibbonData(polylines, heightAt) {
   const positions = [];
   const normals = [];
   const uvs = [];
+  const colors = [];
   const indices = [];
   const fasciaIndices = [];
   const piers = [];
@@ -172,6 +193,10 @@ export function buildRoadRibbonData(polylines, heightAt) {
     const width = Number.isFinite(line.width) ? Math.max(0.5, line.width) : 9;
     const halfW = width * 0.5;
     const isBridge = line.bridge === true;
+    // Per-ribbon albedo tint (linear RGB, multiplies the shared asphalt map).
+    const tr = Array.isArray(line.tint) ? line.tint[0] : 1;
+    const tg = Array.isArray(line.tint) ? line.tint[1] : 1;
+    const tb = Array.isArray(line.tint) ? line.tint[2] : 1;
     const src = sanitizePoints(line.points);
     if (src.length < 2) continue;
     const pts = resamplePolyline(src, SAMPLE_STEP);
@@ -327,6 +352,7 @@ export function buildRoadRibbonData(polylines, heightAt) {
       positions.push(xl, yl, zl, xr, yr, zr, xl, yl - SKIRT_DEPTH, zl, xr, yr - SKIRT_DEPTH, zr);
       normals.push(nx, ny, nz, nx, ny, nz, -rx, 0, -rz, rx, 0, rz);
       uvs.push(0, v, 1, v, 0, v, 1, v);
+      colors.push(tr, tg, tb, tr, tg, tb, tr, tg, tb, tr, tg, tb);
     }
 
     // Bridge fascia (the 1.6 m skirts under a deck) goes to its own list so it
@@ -355,6 +381,7 @@ export function buildRoadRibbonData(polylines, heightAt) {
     positions: Float32Array.from(positions),
     normals: Float32Array.from(normals),
     uvs: Float32Array.from(uvs),
+    colors: Float32Array.from(colors),
     indices: Uint32Array.from(indices),
     asphaltIndexCount: asphaltCount,
     segmentCount,
@@ -453,6 +480,49 @@ function splitAroundAirports(points, airports, margin) {
   return runs;
 }
 
+/**
+ * Shift a polyline sideways by `d` metres (positive = right of travel, the same
+ * convention as buildRoadRibbonData), using the local tangent at each vertex.
+ */
+function offsetPolyline(points, d) {
+  const n = points.length;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = points[Math.max(0, i - 1)];
+    const b = points[Math.min(n - 1, i + 1)];
+    let tx = b.x - a.x;
+    let tz = b.z - a.z;
+    const tl = Math.hypot(tx, tz);
+    if (tl < 1e-6) { tx = 1; tz = 0; } else { tx /= tl; tz /= tl; }
+    out.push({ x: points[i].x - tz * d, z: points[i].z + tx * d });
+  }
+  return out;
+}
+
+/**
+ * True when another motorway/trunk way runs alongside `road` (6-30 m from its
+ * middle vertex). Such a way is already the second carriageway, so `road` must
+ * not be doubled. Bounding boxes prune the search.
+ */
+function hasParallelPartner(road, all) {
+  const pts = road.points;
+  const m = pts[Math.floor(pts.length / 2)];
+  for (const other of all) {
+    if (other === road || !CARRIAGEWAY_WIDTH[other.hw]) continue;
+    const op = other.points;
+    let inBox = false;
+    for (const p of op) {
+      if (Math.abs(p.x - m.x) <= 30 && Math.abs(p.z - m.z) <= 30) { inBox = true; break; }
+    }
+    if (!inBox) continue;
+    for (const p of op) {
+      const d = Math.hypot(p.x - m.x, p.z - m.z);
+      if (d >= 6 && d <= 30) return true;
+    }
+  }
+  return false;
+}
+
 export class RoadNetwork {
   constructor(scene, preset, opts = {}) {
     this.scene = scene;
@@ -468,6 +538,8 @@ export class RoadNetwork {
     this.material = new THREE.MeshLambertMaterial({
       map,
       color: map ? 0xffffff : 0x2f3230,
+      // Per-vertex tint: motorway/trunk carriageways are lifted to 0x5a5a57.
+      vertexColors: true,
       polygonOffset: true,
       // Stronger than the inland-water offset (-1/-1): a viaduct deck crossing
       // a river sheet must always win the depth test.
@@ -607,14 +679,35 @@ export class RoadNetwork {
       }
       if (points.length < 2) continue;
       const bridge = r.b === 1 || r.bridge === true;
-      roads.push({ width, points, bridge });
+      const hw = typeof r.hw === 'string' ? r.hw : null;
+      roads.push({ width, points, bridge, hw, rawWidth: rawW });
+    }
+
+    // Motorway / trunk carriageway widths. A single arterial way that OSM tags
+    // at >= DUAL_WIDTH_MIN is a dual carriageway drawn as one line, so it becomes
+    // two one-carriageway ribbons, unless another arterial way already runs
+    // alongside (then that way is the second carriageway).
+    const finalRoads = [];
+    for (const road of roads) {
+      const cw = CARRIAGEWAY_WIDTH[road.hw];
+      if (!cw) {
+        finalRoads.push({ ...road, width: Math.min(road.width, 10.5), tint: null });
+        continue;
+      }
+      if (Number.isFinite(road.rawWidth) && road.rawWidth >= DUAL_WIDTH_MIN && !hasParallelPartner(road, roads)) {
+        const offset = cw * 0.5 + CARRIAGEWAY_CENTRE_GAP;
+        finalRoads.push({ ...road, points: offsetPolyline(road.points, offset), width: cw, tint: ARTERIAL_TINT });
+        finalRoads.push({ ...road, points: offsetPolyline(road.points, -offset), width: cw, tint: ARTERIAL_TINT });
+      } else {
+        finalRoads.push({ ...road, width: cw, tint: ARTERIAL_TINT });
+      }
     }
 
     // Bridges-only mode: keep just the bridge/viaduct polylines. An empty
     // bridge list must still suppress the procedural network (an empty array is
     // truthy, so `_rebuildCustom` runs and builds nothing) - otherwise the
     // fallback would paint ground ribbons straight over the baked SDF roads.
-    const active = this.bridgesOnly ? roads.filter((r) => r.bridge === true) : roads;
+    const active = this.bridgesOnly ? finalRoads.filter((r) => r.bridge === true) : finalRoads;
 
     this.customRoads = (active.length > 0 || this.bridgesOnly) ? active : null;
     this._lastX = Infinity;
@@ -725,6 +818,7 @@ export class RoadNetwork {
     geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+    if (data.colors) geo.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
     // Group 0: asphalt deck + ground skirts; group 1: bridge fascia (concrete).
     const total = data.indices.length;
@@ -747,6 +841,7 @@ export class RoadNetwork {
       positions: new Float32Array(0),
       normals: new Float32Array(0),
       uvs: new Float32Array(0),
+      colors: new Float32Array(0),
       indices: new Uint32Array(0),
       segmentCount: 0,
       bridgeCount: 0,
@@ -861,10 +956,10 @@ export class RoadNetwork {
     let segmentBudget = this.capacity;
     for (const { road } of near) {
       const pts = road.points;
-      // OSM tags both carriageways of a dual motorway (H4/A1) with the full
-      // carriageway width, so the two ribbons overlap and Z-fight. Cap each
-      // carriageway to one lane-and-a-half so they sit side by side.
-      const width = Math.min(road.width, 10.5);
+      // Width is per carriageway, decided in setCustomRoads (motorway 11 m,
+      // trunk 9 m, dual OSM ways split into two offset ribbons), so the
+      // carriageways of a dual road never overlap and Z-fight.
+      const width = road.width;
       // Real asphalt must never cross an airport pad: clip every polyline
       // where it enters the runway clearing (plus margin).
       for (const run of splitAroundAirports(pts, aps, 40)) {
@@ -875,7 +970,7 @@ export class RoadNetwork {
         const est = Math.max(1, Math.ceil(length / SAMPLE_STEP));
         if (est > segmentBudget) continue;
         segmentBudget -= est;
-        polylines.push({ width, points: run, bridge: Boolean(road.bridge) });
+        polylines.push({ width, points: run, bridge: Boolean(road.bridge), tint: road.tint });
       }
       if (segmentBudget <= 0) break;
     }

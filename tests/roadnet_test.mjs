@@ -359,6 +359,56 @@ const hillHeight = (x, z) => 10 + 0.25 * x + 0.1 * z;
   control.dispose();
 }
 
+// ------------------------------------------- 9. motorway / trunk carriageways
+{
+  const scene = { add: () => {}, remove: () => {} };
+  const net = new RoadNetwork(scene, { name: 'medium', roadDetail: true }, { bridgesOnly: true });
+
+  // Trunk, one way, OSM w 16 (below the dual threshold): one 9.0 m carriageway.
+  const trunk = net.setCustomRoads([{ w: 16, hw: 'trunk', b: 1, pts: [[0, 0], [400, 0]] }]);
+  check(trunk.length === 1, `single trunk way made ${trunk.length} roads, expected 1`);
+  check(trunk[0].width === 9.0, `trunk carriageway width ${trunk[0]?.width}, expected 9.0`);
+  check(Array.isArray(trunk[0].tint) && trunk[0].tint[0] > 1.3 && trunk[0].tint[0] < 1.5,
+    'trunk carriageway must carry the arterial albedo tint');
+
+  // Motorway, one way, OSM w 22 (dual): two 11.0 m carriageways, 14 m apart centre to centre.
+  const dual = net.setCustomRoads([{ w: 22, hw: 'motorway', b: 1, pts: [[0, 0], [400, 0]] }]);
+  check(dual.length === 2, `dual motorway made ${dual.length} roads, expected 2`);
+  check(dual.every((r) => r.width === 11.0), 'dual motorway carriageways must be 11.0 m wide');
+  const zs = dual.map((r) => r.points[1].z).sort((a, b) => a - b);
+  check(Math.abs((zs[1] - zs[0]) - 14) < 1e-6,
+    `dual motorway carriageways ${(zs[1] - zs[0]).toFixed(3)} m apart, expected 14 m`);
+  check(dual.every((r) => r.bridge === true), 'dual motorway halves must keep the bridge flag');
+
+  // Two parallel trunk ways 9.5 m apart (the H4 pattern): each stays one 9.0 m carriageway.
+  // (Uses a non-bridges-only network so the ground partner is kept in the list.)
+  const groundNet = new RoadNetwork(scene, { name: 'medium', roadDetail: true });
+  const pair = groundNet.setCustomRoads([
+    { w: 22, hw: 'motorway', b: 1, pts: [[0, 0], [400, 0]] },
+    { w: 22, hw: 'motorway', pts: [[0, 9.5], [400, 9.5]] },
+  ]);
+  check(pair.length === 2 && pair.every((r) => r.width === 11.0),
+    `parallel motorway pair must not be doubled again (got ${pair.length} roads)`);
+  groundNet.dispose();
+
+  // Primary/secondary keep the old 10.5 m cap and get no tint.
+  const town = net.setCustomRoads([{ w: 14, hw: 'primary', b: 1, pts: [[0, 0], [400, 0]] }]);
+  check(town[0].width === 10.5 && town[0].tint === null, 'non-arterial bridge must keep the 10.5 m cap, no tint');
+
+  // Ribbon data carries a per-vertex colour, tinted on arterial ribbons only.
+  const data = buildRoadRibbonData([{ width: 9, points: [{ x: 0, z: 0 }, { x: 200, z: 0 }], tint: [1.4, 1.4, 1.5] }], () => 10);
+  check(data.colors instanceof Float32Array && data.colors.length === data.positions.length,
+    'ribbon data must carry one RGB colour per vertex');
+  check(Math.abs(data.colors[0] - 1.4) < 1e-6 && Math.abs(data.colors[2] - 1.5) < 1e-6,
+    'arterial ribbon vertices must carry the tint');
+  const plain = buildRoadRibbonData([{ width: 9, points: [{ x: 0, z: 0 }, { x: 200, z: 0 }] }], () => 10);
+  check(plain.colors.every((c) => c === 1), 'untinted ribbons must keep colour factor 1');
+
+  // Material wiring: arterial vertex tint reaches the shader, asphalt colour unchanged.
+  check(net.material.vertexColors === true, 'asphalt material must use vertex colours');
+  net.dispose();
+}
+
 // -------------------------------------------------------------------- report
 if (failures.length) {
   console.error(`ROADNET CHECKS FAILED (${failures.length}/${checks}):`);
