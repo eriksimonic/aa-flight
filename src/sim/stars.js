@@ -187,6 +187,9 @@ const SHADER_VERT = /* glsl */`
     float size = clamp(1.0 + (2.5 - aVmag) * 0.5, 1.0, 3.5);
     gl_PointSize = size * uPixelRatio;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position * uRadius, 1.0);
+    // Pin to the far plane (as the sky dome does): stars only show where no
+    // terrain or building was drawn, so hills and towns still hide them.
+    gl_Position.z = gl_Position.w;
   }
 `;
 
@@ -253,7 +256,9 @@ export class StarField {
       transparent: true,
       depthWrite: false,
       depthTest: true,
+      depthFunc: THREE.LessEqualDepth,
       fog: false,
+      toneMapped: false,
       blending: THREE.AdditiveBlending,
     });
 
@@ -261,6 +266,8 @@ export class StarField {
     this.object3D.frustumCulled = false;
     this.object3D.visible = false;
     this.object3D.name = 'StarField';
+    // Transparent list, drawn before clouds and other effects so they blend over the stars.
+    this.object3D.renderOrder = -10;
 
     this._rot = new Array(9);
     this._m4 = new THREE.Matrix4();

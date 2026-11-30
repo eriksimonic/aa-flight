@@ -5,6 +5,12 @@ import { clamp, smoothstep, lerp } from '../world/noise.js';
 import {
   DEFAULT_GEO, localClockToMs, sunPosition, moonPosition, moonIllumination, toWorldDir,
 } from './astro.js';
+import { StarField, loadStars } from './stars.js';
+
+// Baked Yale Bright Star Catalogue (scripts/bake_stars.py), served from public/.
+const STARS_URL = './media/stars.bin';
+// Stars sit inside the far plane (160 km); the vertex shader pins them to it anyway.
+const STAR_RADIUS = 120000;
 
 const _sun = new THREE.Vector3();
 const _moon = new THREE.Vector3();
@@ -124,10 +130,34 @@ export class SkySystem {
 
     this.dome = this._makeDome();
     this.scene.add(this.dome);
+    // Real star field: null until the catalogue has loaded (sky works without it).
+    this.stars = null;
+    this._loadStarField();
     this._flash = 0;
     this._lastFlash = 0;
     this.flash = 0;
     this.theater = 'temperate';
+  }
+
+  /**
+   * Fetch the star catalogue in the background and add the StarField to the
+   * scene once it arrives. Browser only: Node (headless tests) has no window,
+   * so nothing is fetched there and the sky simply has no stars.
+   */
+  _loadStarField() {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+    loadStars(STARS_URL)
+      .then(({ data, count }) => {
+        const pixelRatio = this.renderer && typeof this.renderer.getPixelRatio === 'function'
+          ? this.renderer.getPixelRatio() : 1;
+        const field = new StarField(THREE, { data, count, radius: STAR_RADIUS, pixelRatio });
+        field.object3D.visible = false;
+        this.scene.add(field.object3D);
+        this.stars = field;
+      })
+      .catch((err) => {
+        console.warn('sky: star catalogue unavailable, night sky without stars', err);
+      });
   }
 
   setTheater(name) {
@@ -255,18 +285,7 @@ export class SkySystem {
           float moonHalo = mix(0.35, 1.0, uMoonPhase);
           sky += vec3(0.4, 0.5, 0.8) * pow(max(mdRaw, 0.0), 24.0) * 0.08 * moonHalo * (1.0 - uOvercast);
 
-          // stars
-          if (uNight > 0.01 && h > 0.0) {
-            vec2 sph = vec2(atan(dir.z, dir.x) / 6.28318, asin(clamp(dir.y, -1.0, 1.0)) / 3.14159);
-            vec2 g = sph * vec2(620.0, 320.0);
-            vec2 id = floor(g);
-            vec2 f = fract(g) - 0.5;
-            float rnd = hash21(id);
-            float star = smoothstep(0.09, 0.0, length(f)) * step(0.982, rnd);
-            float twinkle = 0.65 + 0.35 * sin(uTime * (2.0 + rnd * 7.0) + rnd * 30.0);
-            float mag = 0.35 + pow(rnd, 9.0) * 2.2;
-            sky += vec3(0.85, 0.92, 1.0) * star * twinkle * mag * uNight * smoothstep(0.0, 0.2, up) * (1.0 - uOvercast);
-          }
+          // Stars are drawn by StarField (real catalogue), not in this shader.
 
           // Light-pollution dome over the live towns: a warm sodium blob on each
           // town's bearing (angular Gaussian, wider and stronger in haze/overcast,
@@ -469,6 +488,12 @@ export class SkySystem {
 
     this.dome.position.copy(camPos);
     this.dome.rotation.y = 0;
+
+    if (this.stars) {
+      // Moon brightness: illuminated share, only while the moon is up.
+      const moonBright = il.fraction * smoothstep(-0.01, 0.03, _moon.y);
+      this.stars.update(when, this.lat, this.lon, sp.elevationDeg, camPos, { overcast, moonBright });
+    }
 
     // bloom-free exposure adaptation
     if (this.renderer) {

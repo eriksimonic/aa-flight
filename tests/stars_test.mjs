@@ -163,6 +163,34 @@ let count;
   field.dispose();
 }
 
+// 8. Sky integration (Node: no window, so no catalogue fetch and no star field)
+{
+  const fieldProbe = new StarField(THREE, { data, count });
+  const mat = fieldProbe.material;
+  check(mat.depthWrite === false, 'star material must not write depth');
+  check(mat.fog === false, 'star material must ignore fog');
+  check(mat.toneMapped === false, 'star material must bypass tonemapping');
+  check(fieldProbe.object3D.renderOrder < 0, 'stars must draw before clouds (renderOrder < 0)');
+  check(/gl_Position\.z = gl_Position\.w;/.test(mat.vertexShader), 'star vertex shader must pin depth to far plane');
+  fieldProbe.dispose();
+
+  const { SkySystem } = await import('../src/sim/sky.js');
+  const added = [];
+  const scene = { add(o) { added.push(o); }, fog: null };
+  const sky = new SkySystem(scene, { toneMappingExposure: 1, shadowMap: { autoUpdate: true } });
+  check(sky.stars === null, 'sky must not load stars in Node');
+  check(!added.some((o) => o && o.name === 'StarField'), 'no StarField added in Node');
+  const cam = { position: new THREE.Vector3(0, 300, 0) };
+  const weather = { state: { overcast: 0, fog: 0.0002 } };
+  let threw = null;
+  try {
+    sky.update(1 / 60, { dateUTC: (out) => out.setTime(Date.UTC(2026, 10, 30, 22, 0)) }, weather, cam, 0);
+  } catch (err) {
+    threw = err;
+  }
+  check(threw === null, `sky.update without stars must not throw (${threw && threw.message})`);
+}
+
 if (failures.length) {
   console.error(`STARS CHECKS FAILED (${failures.length}/${checks}):`);
   for (const f of failures) console.error('  - ' + f);

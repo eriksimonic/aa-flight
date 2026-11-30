@@ -61,3 +61,11 @@ Create `export class RoadTrafficSystem`:
 - Verify `RoadTrafficSystem` headless mode: `setCustomRoads` filters/builds segments, spawns vehicles, `update(dt)` advances positions along polylines, wraps cleanly, and `clear()` resets stats.
 - Verify `LandmarkSystem.update(dt, night)` runs cleanly headlessly across `night = 0` and `night = 1`.
 - Run `npm test` and confirm all tests pass.
+
+## Real star field (`src/sim/stars.js`, `src/sim/sky.js`)
+- Catalogue: `public/media/stars.bin` (BSC5-derived, ~8400 stars, 16 bytes each, J2000) with `stars_meta.json`.
+- `SkySystem` loads it asynchronously via `loadStars()` only when `window` and `fetch` exist, so Node tests run without stars (`sky.stars === null`).
+- `StarField.update()` runs each frame with the TimeSystem UTC date, theatre lat/lon, sun elevation, camera position, overcast and moon brightness. Sidereal rotation is applied as the object quaternion; the vertex shader handles visibility, extinction and twinkle.
+- Rendering: transparent, `depthWrite: false`, `fog: false`, `toneMapped: false`, `renderOrder -10` (before clouds). Depth is pinned to the far plane (`gl_Position.z = gl_Position.w`) so terrain occludes stars, as the sky dome does.
+- The procedural dome star hash was removed; the dome no longer draws stars.
+- Test: `tests/stars_test.mjs` (section 8 covers the material flags, depth pin, and Node-safe sky integration).
