@@ -247,7 +247,9 @@ export const ALBEDO_BASE = /* glsl */`
 
     // Vineyard rows / plough furrows, faded before they alias.
     float vine = smoothstep( 0.70, 0.84, ch );
-    float rowFade = ( 1.0 - smoothstep( 0.7, 2.0, cfFw * 56.6 ) )
+    // cfFw * 56.6 is the phase step per pixel (rad/px). Full below 20 px per
+    // period (0.314 rad/px), gone above 8 px per period (0.785 rad/px).
+    float rowFade = ( 1.0 - smoothstep( 0.314159, 0.785398, cfFw * 56.6 ) )
                   * ( 1.0 - smoothstep( 2400.0, 4200.0, terrDist ) );
     float rows = 0.5 + 0.5 * sin( cf.x * 56.6 + ch * 12.0 );
     fieldCol *= mix( 1.0, mix( 0.78, 1.03, rows ), vine * rowFade );

@@ -245,8 +245,9 @@ float twNyquist( float L, float px ) {
 // at >= 20 px per period, gone at 5 px per period. px is the footprint ACROSS
 // the rows (metres per pixel), so pass max( pxM, across-row footprint ).
 float twRowNyquist( float L, float px ) {
-  // Fade starts at ~8 px per period, gone at ~3.3 px: close-up rows stay.
-  return 1.0 - smoothstep( L * 0.12, L * 0.30, px );
+  // px / L = 1 / (px per period). Full at >= 20 px per period (px <= L/20),
+  // gone at <= 8 px per period (px >= L/8). Close-up rows stay at full strength.
+  return 1.0 - smoothstep( L * 0.05, L * 0.125, px );
 }
 
 // One ridged-rock octave. 1 - |2n-1| folds the value noise into sharp ridge
