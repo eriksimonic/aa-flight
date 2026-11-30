@@ -31,6 +31,14 @@ grid, so neighbouring tiles share it and no tile-to-tile tone step appears.
 Run:
     python3 scripts/bake_ortho_tiles.py            # download + bake + colour
     python3 scripts/bake_ortho_tiles.py --colour   # re-colour from the raw cache
+    python3 scripts/bake_ortho_tiles.py --colour --tiles 2_6,7_10
+                                                   # re-clean + re-encode a subset
+    python3 scripts/bake_ortho_tiles.py --colour --no-clean
+                                                   # skip scripts/clean_ortho_tiles.py
+
+Clean-up (scripts/clean_ortho_tiles.py) runs per raw tile before colouring:
+colour-seam correction against the reference, and haze fill inside the
+user-marked CLOUD_ZONES. Cleaned PNGs go to .temp/ortho_tiles/cleaned/.
 """
 
 import json
@@ -49,6 +57,9 @@ import bake_vipava_ortho as bvo  # noqa: E402  (shared projection + resampler)
 # Grid = the theatre's bake area (theaters/<id>.json "area"), origin snapped
 # to 1 km, whole 8 km tiles.
 import theatre_cfg  # noqa: E402
+import clean_ortho_tiles as CLEAN  # noqa: E402  (seam + haze clean-up, per raw tile)
+
+CLEAN_DIR = os.path.join(".temp", "ortho_tiles", "cleaned")
 _AREA = theatre_cfg.load().area_world
 TILE_M = 8000.0
 X0 = round(_AREA["xMin"] / 1000.0) * 1000.0
@@ -198,17 +209,49 @@ def _bake_raw_star(cr):
     bake_raw(*cr)
 
 
+_REF = None
+
+
+def clean_path(col, row):
+    return os.path.join(CLEAN_DIR, f"{col}_{row}.png")
+
+
+def _clean_star(cr):
+    """Seam + haze clean-up of one raw tile; writes the cleaned PNG."""
+    c, r = cr
+    img, rep = CLEAN.clean_tile(Image.open(raw_path(c, r)), c, r, _REF,
+                                debug_prefix=f"{c}_{r}")
+    os.makedirs(CLEAN_DIR, exist_ok=True)
+    img.save(clean_path(c, r) + ".part.png")
+    os.replace(clean_path(c, r) + ".part.png", clean_path(c, r))
+    return rep
+
+
+def tile_source(col, row):
+    """Cleaned tile if present (and cleaning enabled), else the raw tile."""
+    p = clean_path(col, row)
+    return p if os.path.exists(p) else raw_path(col, row)
+
+
 def _finish_tile(cr):
-    """Colour one raw tile, write its JPEG; returns (bytes, thumbnail RGB)."""
+    """Colour one cleaned tile, write its JPEG; returns (bytes, thumbnail RGB)."""
     c, r = cr
     base, extra = _GAIN
-    img = apply_gain(Image.open(raw_path(c, r)).convert("RGB"), c, r, base, extra)
+    img = apply_gain(Image.open(tile_source(c, r)).convert("RGB"), c, r, base, extra)
     out = os.path.join(OUT_DIR, f"{c}_{r}.jpg")
     img.save(out, format="JPEG", quality=QUALITY, optimize=True)
     g0 = GUTTER_PX
     inner = img.crop((g0, g0, g0 + INNER_PX, g0 + INNER_PX))
     thumb = inner.resize((CELL_PX, CELL_PX), Image.Resampling.BOX).tobytes()
     return os.path.getsize(out), thumb
+
+
+def _tile_filter():
+    """--tiles 2_6,7_10 -> set of (col, row); None = every tile."""
+    if "--tiles" not in sys.argv:
+        return None
+    spec = sys.argv[sys.argv.index("--tiles") + 1]
+    return {tuple(int(v) for v in t.split("_")) for t in spec.split(",")}
 
 
 def main():
@@ -231,14 +274,32 @@ def main():
         raise SystemExit(f"missing raw tiles: {missing[:5]} ...")
 
     W, H = COLS * CELL_PX, ROWS * CELL_PX
+    ref = build_reference(W, H)
+    global _REF
+    _REF = ref
+    # Seam + haze clean-up, per tile. --tiles limits re-cleaning to a subset;
+    # --no-clean bypasses it entirely (raw tiles are used as-is).
+    import multiprocessing
+    if "--no-clean" not in sys.argv:
+        only = _tile_filter()
+        todo_clean = [cr for cr in tiles if only is None or cr in only]
+        t1 = time.time()
+        with multiprocessing.get_context("fork").Pool(min(8, max(1, os.cpu_count() or 1))) as pool:
+            reports = pool.map(_clean_star, todo_clean)
+        n_seam = sum(len(rep["seams"]) for rep in reports)
+        n_cloud = sum(len(rep["clouds"]) for rep in reports)
+        print(f"[clean] {len(todo_clean)} tiles in {time.time() - t1:.1f}s: "
+              f"{n_seam} seam(s), {n_cloud} cloud blob(s) filled", flush=True)
+        for rep in reports:
+            if rep["seams"] or rep["clouds"]:
+                print(json.dumps(rep), flush=True)
     raw_small = Image.new("RGB", (W, H))
     g0 = GUTTER_PX
     for c, r in tiles:
-        img = Image.open(raw_path(c, r)).convert("RGB")
+        img = Image.open(tile_source(c, r)).convert("RGB")
         inner = img.crop((g0, g0, g0 + INNER_PX, g0 + INNER_PX))
         raw_small.paste(inner.resize((CELL_PX, CELL_PX), Image.Resampling.BOX),
                         (c * CELL_PX, r * CELL_PX))
-    ref = build_reference(W, H)
     base, extra = build_gain(raw_small, ref)
     os.makedirs(os.path.join(".temp", "ortho_tiles"), exist_ok=True)
     raw_small.save(os.path.join(".temp", "ortho_tiles", "raw_small.jpg"), quality=85)
@@ -248,14 +309,16 @@ def main():
     after_small = Image.new("RGB", (W, H))
     global _GAIN
     _GAIN = (base, extra)
-    import multiprocessing
     workers = max(1, min(24, (os.cpu_count() or 2) - 1))
+    only = _tile_filter()
+    encode = [cr for cr in tiles if only is None or cr in only]
     with multiprocessing.get_context("fork").Pool(workers) as pool:
-        results = pool.map(_finish_tile, tiles)
+        results = pool.map(_finish_tile, encode)
     _GAIN = None
     total = 0
-    for (c, r), (size, thumb) in zip(tiles, results):
-        total += size
+    for c, r in tiles:
+        total += os.path.getsize(os.path.join(OUT_DIR, f"{c}_{r}.jpg"))
+    for (c, r), (size, thumb) in zip(encode, results):
         after_small.paste(Image.frombytes("RGB", (CELL_PX, CELL_PX), thumb),
                           (c * CELL_PX, r * CELL_PX))
     after_small.save(os.path.join(".temp", "ortho_tiles", "after_small.jpg"), quality=85)
