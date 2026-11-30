@@ -868,6 +868,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C32 | Live tuning panel (tunables) | IN PROGRESS (tune1) |
 | I-C33 | Review page for worker results | IN PROGRESS (rev1) |
 | I-C34 | Live tuning sessions (click → knob → tune) | OPEN |
+| I-C35 | Exposure darkens the whole picture; want a knob that darkens only the lights, linked to the item being tuned | IN PROGRESS (nm1) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
@@ -916,3 +917,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Status: CLOSED — worker fl1 (Haiku, worktree fl1, port 5249); also removes the duplicate FPS (I-C26) | fl1 LANDED e125a67 (panel, freeze, bridge, shot.mjs layers) but frozen shots still differ 0.44 → fl2 (Opus) wrote fixed-time pins (freezeAt in layers.js, clouds/storm/postfx/stars/weather pinTime, ORTHO PHOTO layer) but ran out of turns unverified → fl3 Opus continuation running (wire callers, determinism table). | fl3 LANDED 39d4e6d. VERIFIED: worker table, 2× all 11 baseline views frozen = 0.000 mean each (was 0.44 on clouds_scattered); primary re-check on main: clouds_scattered frozen A vs B = 0.000 (`.temp/shots/fl3_main_{A,B}`); LAYERS panel moved clear of time bar (`.temp/shots/fl3/fl3_panel2/layers_panel.png`). Shader-hash baseline refreshed from main 39d4e6d (old one was stale; saved as `.temp/shader_hashes_baseline.pre_39d4e6d.txt`).
 - Evidence: cs1 measured 0.83 mean diff between identical runs (animated clouds); r4/tm1 regressions show clouds_scattered 1.4–4.7.
 - Gaps: Free Cam cannot move while frozen (freeze pauses the sim update, by fl1 design); unfreeze to move.
+
+### I-C35 Exposure should darken only the lights, not the whole picture
+- Source: chat 2026-11-30, after the second night-light session (the user saved `render.exposure` 0.77).
+- Quote: "aha can exposure be used to just darken the loghts overlal insted ofthe whole picture and the exposure should be linked to the current wrkingitem, the quere now look god tweaked."
+- Where: `render.exposure` (src/sim/sky.js) is global tone-mapping exposure, so it also darkens day, sky and terrain.
+- Expected: a master "All night lights" knob in the night group that scales only light emission. Exposure goes back to 1.18. Lights keep their current look: master starts at 0.77/1.18 ≈ 0.65.
+- Status: IN PROGRESS. Worker nm1 adds `night.lights.master` and multiplies it into the terrain nightEmis, the 3D bulbs/pools/far points, building windows, town glow and footprint-city windows.
+- Gaps: "linked to the current working item" is read as "lives in the night group of the panel, next to the knobs being tuned". Confirm this reading with the user.
+
