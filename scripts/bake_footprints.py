@@ -6,9 +6,11 @@ Outputs
   public/media/vipava_footprints_meta.json -- counts, bbox, format, per-kind counts
 
 Input: the Geofabrik extracts cached by scripts/osm_pbf.py (slovenia + nord-est),
-read with pyosmium. Area = CORE_BBOX union REGIONAL_BOXES from
-scripts/bake_vipava_osm.py. Projection, kind classification and the hash helpers
-are imported from that module so the two bakers cannot drift apart.
+read with pyosmium. Area = the theatre's "area" lat/lon box (theaters/<id>.json,
+via scripts/theatre_cfg.py; FALCON_THEATRE_CONFIG). The CORE_BBOX / REGIONAL_BOXES
+of scripts/bake_vipava_osm.py only label the per-region stats. Projection, kind
+classification and the hash helpers are imported from that module so the two
+bakers cannot drift apart.
 
 Selection
   * closed ways with building=* and ways with man_made=tower
@@ -16,7 +18,7 @@ Selection
     becomes its own footprint; inner rings are counted in the stats and set
     flags bit0 on the footprints they belong to)
   * skipped: building=no, any way carrying building:part, location=underground
-  * a footprint is kept when its area centroid lies inside the area union
+  * a footprint is kept when its area centroid lies inside the theatre area
   * no budget: every building in the area is kept
 
 Ring cleanup (per footprint)
@@ -60,6 +62,7 @@ sys.path.insert(0, HERE)
 
 import bake_vipava_osm as bvo  # noqa: E402  projection, kinds, hashes, constants
 import osm_pbf  # noqa: E402  Geofabrik cache discovery
+import theatre_cfg  # noqa: E402  theatre area (FALCON_THEATRE_CONFIG)
 import osmium  # noqa: E402
 
 TILE_M = 500.0
@@ -85,7 +88,13 @@ ROOF_OTHER = 7
 KIND_NAMES = {0: "other", 1: "apartments", 2: "industrial", 3: "tall",
               4: "church", 5: "shed"}
 
-REGION_BOXES = [("core", bvo.CORE_BBOX)] + list(bvo.REGIONAL_BOXES.items())
+# Inclusion area = the theatre's lat/lon box ("area" in theaters/<id>.json,
+# read through scripts/theatre_cfg.py), the same box every other layer bakes
+# over. The named boxes are only labels for the per-region stats: a building
+# inside the area but outside every named box is labelled "area".
+THEATRE = theatre_cfg.load()
+AREA_LL = THEATRE.area_ll          # (south, west, north, east)
+NAMED_BOXES = [("core", bvo.CORE_BBOX)] + list(bvo.REGIONAL_BOXES.items())
 
 
 # ---------------------------------------------------------------------------
@@ -309,11 +318,13 @@ def footprint_attributes(tags, area, cx, cz, kind):
 _NEAR_PAD = 0.01   # degrees (~1 km): building centroids may sit off the first node
 
 
+def in_area(lat, lon, pad=0.0):
+    s, w, n, e = AREA_LL
+    return s - pad <= lat <= n + pad and w - pad <= lon <= e + pad
+
+
 def near_region(lat, lon):
-    for _name, (s, w, n, e) in REGION_BOXES:
-        if s - _NEAR_PAD <= lat <= n + _NEAR_PAD and w - _NEAR_PAD <= lon <= e + _NEAR_PAD:
-            return True
-    return False
+    return in_area(lat, lon, _NEAR_PAD)
 
 
 def _scan_one(path):
@@ -355,10 +366,14 @@ def scan_all(pbfs):
 
 
 def region_of(lat, lon):
-    for name, (s, w, n, e) in REGION_BOXES:
+    """Stats label: a named box if the point is in one, else "area"; None
+    when the point is outside the theatre area (not kept)."""
+    if not in_area(lat, lon):
+        return None
+    for name, (s, w, n, e) in NAMED_BOXES:
         if s <= lat <= n and w <= lon <= e:
             return name
-    return None
+    return "area"
 
 
 def ring_points(ring):

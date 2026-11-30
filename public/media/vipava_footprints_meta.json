@@ -1,11 +1,11 @@
 {
   "bbox": {
-    "maxX": 61363.0,
-    "maxZ": 67400.7,
-    "minX": -46474.5,
-    "minZ": -69612.9
+    "maxX": 61999.9,
+    "maxZ": 65999.1,
+    "minX": -50000.0,
+    "minZ": -69999.7
   },
-  "buildingCount": 280225,
+  "buildingCount": 664102,
   "fbldComparison": {
     "Ajdovscina (0,0)": {
       "fbld": 203,
@@ -17,21 +17,21 @@
     }
   },
   "file": "vipava_footprints.bin",
-  "footprintsWithInnerRings": 875,
+  "footprintsWithInnerRings": 1117,
   "format": "FPRT v1",
-  "innerRingsIgnored": 2022,
+  "innerRingsIgnored": 2428,
   "maxVertices": 48,
   "origin": {
-    "x": -46500.0,
+    "x": -50500.0,
     "z": -70000.0
   },
   "perKind": {
-    "apartments": 10914,
-    "church": 555,
-    "industrial": 4795,
-    "other": 204832,
-    "shed": 57482,
-    "tall": 1647
+    "apartments": 12890,
+    "church": 1656,
+    "industrial": 11233,
+    "other": 481439,
+    "shed": 154625,
+    "tall": 2259
   },
   "perRegion": {
     "Aurisina / Nabre\u017eina": 997,
@@ -68,7 +68,7 @@
     "Postojna": 1993,
     "Prosecco / Prosek": 1641,
     "Radovljica": 2828,
-    "Rijeka": 23002,
+    "Rijeka": 22765,
     "Santa Croce / Kri\u017e": 1276,
     "Sezana+Divaca": 4779,
     "Sistiana / Sesljan": 1173,
@@ -78,6 +78,7 @@
     "Tr\u017ei\u010d": 1997,
     "Umag": 1768,
     "Vrhnika": 3417,
+    "area": 384114,
     "core": 53606,
     "\u010cabar": 365,
     "\u0160kofja Loka": 3089,
@@ -85,19 +86,19 @@
     "\u017diri": 2261
   },
   "perRoofCode": {
-    "0": 273094,
-    "1": 1176,
-    "2": 4315,
-    "3": 819,
-    "4": 169,
-    "5": 121,
-    "6": 6,
-    "7": 525
+    "0": 654655,
+    "1": 1392,
+    "2": 5970,
+    "3": 962,
+    "4": 192,
+    "5": 159,
+    "6": 8,
+    "7": 764
   },
   "projection": "x=(lon-13.8869)*111412.84*cos(45.8878), z=-(lat-45.8878)*111132.92",
-  "selfIntersecting": 1,
+  "selfIntersecting": 8,
   "source": "OpenStreetMap (Geofabrik extracts: slovenia, nord-est)",
-  "tileCount": 5532,
+  "tileCount": 23157,
   "tileSizeM": 500.0,
   "winding": "shoelace A=1/2*sum(x_i*z_{i+1}-x_{i+1}*z_i) > 0 (CCW in stored x/z)"
 }

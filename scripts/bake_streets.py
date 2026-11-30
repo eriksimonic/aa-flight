@@ -13,7 +13,8 @@ Source: the cached Geofabrik PBFs (osm_pbf.py), read with pyosmium. One pass
 over both extracts; ways are deduplicated by id, so an overlap between the
 Slovenia and Nord-Est extracts is kept once.
 
-Area: CORE_BBOX and REGIONAL_BOXES from bake_vipava_osm.py.
+Area: the theatre's "area" lat/lon box (theaters/<id>.json, via
+scripts/theatre_cfg.py; FALCON_THEATRE_CONFIG). Not the hand-picked town boxes.
 Kept:   highway in motorway/trunk/primary/secondary/tertiary (+ _link),
         unclassified, residential, living_street, pedestrian, service (not
         parking_aisle, driveway or drive-through). Every paved class the road
@@ -73,6 +74,7 @@ DEFAULT_CACHE = ROOT / "theaters" / ".bake_cache" / "osm"
 sys.path.insert(0, str(SCRIPTS))
 import bake_vipava_osm as bvo  # noqa: E402  (constants + ll_to_xz, no side effects)
 import osm_pbf  # noqa: E402
+import theatre_cfg  # noqa: E402  theatre area (FALCON_THEATRE_CONFIG)
 
 LAT0 = bvo.LAT0
 LON0 = bvo.LON0
@@ -343,9 +345,9 @@ def _area_bounds(boxes):
 
 
 def area_boxes():
-    boxes = [tuple(bvo.CORE_BBOX)]
-    boxes.extend(tuple(b) for b in bvo.REGIONAL_BOXES.values())
-    return boxes
+    """The theatre's "area" lat/lon box (theaters/<id>.json via theatre_cfg,
+    FALCON_THEATRE_CONFIG), the same box every other layer bakes over."""
+    return [tuple(theatre_cfg.load().area_ll)]
 
 
 class StreetCollector:
