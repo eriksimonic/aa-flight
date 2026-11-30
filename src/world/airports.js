@@ -339,6 +339,38 @@ function box(w, h, d, color, x, y, z, matCache = null, atmos = _defaultAirportAt
   return mesh;
 }
 
+/** Clearance (m) kept between a generic furniture footprint's edge and any road. */
+export const AIRPORT_ROAD_CLEARANCE_M = 25;
+let _roadLines = null;
+
+/**
+ * Road centrelines in world metres, one `[[x, z], ...]` polyline per road.
+ * While set, asphalt-field furniture within AIRPORT_ROAD_CLEARANCE_M of a road
+ * is skipped. null disables the guard.
+ */
+export function setAirportRoadLines(lines) {
+  _roadLines = Array.isArray(lines) && lines.length ? lines : null;
+}
+
+/** Distance (m) from world point (x, z) to the nearest road segment (Infinity when none). */
+export function distanceToRoadLines(x, z, lines = _roadLines) {
+  let best = Infinity;
+  if (!lines) return best;
+  for (const pts of lines) {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [p0x, p0z] = pts[i];
+      const [p1x, p1z] = pts[i + 1];
+      const dx = p1x - p0x;
+      const dz = p1z - p0z;
+      const len2 = dx * dx + dz * dz;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - p0x) * dx + (z - p0z) * dz) / len2)) : 0;
+      const d = Math.hypot(p0x + t * dx - x, p0z + t * dz - z);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
 export function buildAirport(ap, weatherRef, matCache = null, atmosUniforms = _defaultAirportAtmos) {
   const group = new THREE.Group();
   group.name = 'airport:' + ap.id;
@@ -451,15 +483,29 @@ export function buildAirport(ap, weatherRef, matCache = null, atmosUniforms = _d
     }
   }
 
-  // hangars with curved roofs
+  // Generic furniture (hangars, terminal, control tower, fuel tanks, windsock)
+  // sits at fixed offsets from the centreline. Grass strips take none of it and
+  // build only their configured `ap.buildings` (local metres, OSM where it
+  // exists). Asphalt fields keep the generic layout but skip any item whose
+  // footprint would sit within AIRPORT_ROAD_CLEARANCE_M of a road.
   const hangarColors = [0xb9b6ad, 0xa6a8a3, 0xc3bda9, 0x9fa3a0];
   const isIntl = ap.kind === 'international' || ap.kind === 'intl';
   const nHangars = isIntl ? 5 : ap.kind === 'regional' ? 3 : 2;
-  for (let i = 0; i < nHangars; i++) {
-    const hx = L * 0.02 + i * 78 - (nHangars - 1) * 34;
-    const hz = hangarZ;
-    const body = box(64, 16, 54, hangarColors[i % hangarColors.length], hx, 8, hz, matCache, atmosUniforms);
-    group.add(body);
+  const addStructure = (mesh) => {
+    mesh.userData.structure = true;
+    group.add(mesh);
+    return mesh;
+  };
+  const clearOfRoads = (lx, lz, radius) => {
+    if (!_roadLines) return true;
+    const c = Math.cos(group.rotation.y);
+    const s = Math.sin(group.rotation.y);
+    const wx = ap.x + c * lx + s * lz;
+    const wz = ap.z - s * lx + c * lz;
+    return distanceToRoadLines(wx, wz) >= AIRPORT_ROAD_CLEARANCE_M + radius;
+  };
+  const addHangar = (hx, hz, color) => {
+    addStructure(box(64, 16, 54, color, hx, 8, hz, matCache, atmosUniforms));
     const roof = new THREE.Mesh(
       new THREE.CylinderGeometry(34, 34, 64, 18, 1, false, 0, Math.PI),
       cachedMaterial(matCache, 'lambert', { color: 0x8f938f }, atmosUniforms),
@@ -469,84 +515,109 @@ export function buildAirport(ap, weatherRef, matCache = null, atmosUniforms = _d
     roof.position.set(hx, 16, hz);
     roof.scale.set(1, 0.5, 0.82);
     group.add(roof);
-    // door
     const door = new THREE.Mesh(
       new THREE.PlaneGeometry(34, 13),
       cachedMaterial(matCache, 'lambert', { color: 0x2b2f2e }, atmosUniforms),
     );
     door.position.set(hx, 6.8, hz - 27.2);
     group.add(door);
-  }
-
-  // terminal
-  if (ap.kind !== 'airfield') {
-    const tw = isIntl ? 160 : 90;
-    const term = box(tw, 14, 42, 0xc9c6bc, L * 0.03, 7, taxiZ + 380, matCache, atmosUniforms);
-    group.add(term);
+  };
+  const addTerminal = (tx, tz0, tw) => {
+    addStructure(box(tw, 14, 42, 0xc9c6bc, tx, 7, tz0, matCache, atmosUniforms));
     const glass = new THREE.Mesh(
       new THREE.PlaneGeometry(tw - 6, 7),
       cachedMaterial(matCache, 'lambert', { color: 0x223a44, emissive: 0x102028, emissiveIntensity: 0.7 }, atmosUniforms),
     );
-    glass.position.set(L * 0.03, 8.4, taxiZ + 358.9);
+    glass.position.set(tx, 8.4, tz0 - 21.1);
     group.add(glass);
     // roof lip
-    group.add(box(tw + 10, 1.4, 48, 0x8d918c, L * 0.03, 14.6, taxiZ + 380, matCache, atmosUniforms));
-  }
-
-  // control tower
-  const tz = taxiZ + 430;
-  const shaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(4.2, 5.4, 30, 10),
-    cachedMaterial(matCache, 'lambert', { color: 0xbdbcb4 }, atmosUniforms),
-  );
-  shaft.position.set(-L * 0.28, 15, tz);
-  group.add(shaft);
-  const cab = new THREE.Mesh(
-    new THREE.CylinderGeometry(8.4, 7.2, 6.5, 12),
-    cachedMaterial(matCache, 'lambert', { color: 0x27414a, emissive: 0x14303a, emissiveIntensity: 0.4 }, atmosUniforms),
-  );
-  cab.position.set(-L * 0.28, 33, tz);
-  group.add(cab);
-  const cap = new THREE.Mesh(
-    new THREE.CylinderGeometry(9.2, 9.2, 1.0, 12),
-    cachedMaterial(matCache, 'lambert', { color: 0x777c78 }, atmosUniforms),
-  );
-  cap.position.set(-L * 0.28, 37, tz);
-  group.add(cap);
-  const mast = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.18, 12, 4),
-    cachedMaterial(matCache, 'lambert', { color: 0x9a9a92 }, atmosUniforms),
-  );
-  mast.position.set(-L * 0.28, 43, tz);
-  group.add(mast);
-
-  // fuel tanks
-  for (let i = 0; i < 2; i++) {
+    group.add(box(tw + 10, 1.4, 48, 0x8d918c, tx, 14.6, tz0, matCache, atmosUniforms));
+  };
+  const addTower = (tx, tz0) => {
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.2, 5.4, 30, 10),
+      cachedMaterial(matCache, 'lambert', { color: 0xbdbcb4 }, atmosUniforms),
+    );
+    shaft.position.set(tx, 15, tz0);
+    addStructure(shaft);
+    const cab = new THREE.Mesh(
+      new THREE.CylinderGeometry(8.4, 7.2, 6.5, 12),
+      cachedMaterial(matCache, 'lambert', { color: 0x27414a, emissive: 0x14303a, emissiveIntensity: 0.4 }, atmosUniforms),
+    );
+    cab.position.set(tx, 33, tz0);
+    group.add(cab);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(9.2, 9.2, 1.0, 12),
+      cachedMaterial(matCache, 'lambert', { color: 0x777c78 }, atmosUniforms),
+    );
+    cap.position.set(tx, 37, tz0);
+    group.add(cap);
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.18, 12, 4),
+      cachedMaterial(matCache, 'lambert', { color: 0x9a9a92 }, atmosUniforms),
+    );
+    mast.position.set(tx, 43, tz0);
+    group.add(mast);
+  };
+  const addFuelTank = (fx, fz) => {
     const tank = new THREE.Mesh(
       new THREE.CylinderGeometry(9, 9, 18, 14),
       cachedMaterial(matCache, 'lambert', { color: 0xd8d8ce }, atmosUniforms),
     );
-    tank.position.set(L * 0.3 + i * 24, 9, taxiZ + 300);
-    group.add(tank);
-  }
+    tank.position.set(fx, 9, fz);
+    addStructure(tank);
+  };
+  let sockPivot = null;
+  const addWindsock = (wx, wz) => {
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.25, 9, 6),
+      cachedMaterial(matCache, 'lambert', { color: 0x8d928d }, atmosUniforms),
+    );
+    pole.position.set(wx, 4.5, wz);
+    addStructure(pole);
+    sockPivot = new THREE.Group();
+    sockPivot.position.set(wx, 8.7, wz);
+    group.add(sockPivot);
+    const sock = new THREE.Mesh(
+      new THREE.ConeGeometry(1.4, 5.8, 8, 1, true),
+      cachedMaterial(matCache, 'lambert', { color: 0xff7a2a, side: THREE.DoubleSide }, atmosUniforms),
+    );
+    // Cone points from base (-Y) toward tip (+Y); shift so wide opening sits at pivot.
+    sock.position.set(0, 2.9, 0);
+    sockPivot.add(sock);
+  };
+  const placeConfigured = (b) => {
+    if (b.type === 'hangar') addHangar(b.x, b.z, hangarColors[0]);
+    else if (b.type === 'tower') addTower(b.x, b.z);
+    else if (b.type === 'terminal') addTerminal(b.x, b.z, b.w ?? 90);
+    else addStructure(box(b.w, b.h, b.d, 0xc9c6bc, b.x, b.h / 2, b.z, matCache, atmosUniforms));
+  };
 
-  // windsock
-  const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.2, 0.25, 9, 6),
-    cachedMaterial(matCache, 'lambert', { color: 0x8d928d }, atmosUniforms),
-  );
-  pole.position.set(-L * 0.5 + 60, 4.5, taxiZ - 30);
-  group.add(pole);
-  const sockPivot = new THREE.Group();
-  sockPivot.position.set(-L * 0.5 + 60, 8.7, taxiZ - 30);
-  group.add(sockPivot);
-  const sock = new THREE.Mesh(
-    new THREE.ConeGeometry(1.4, 5.8, 8, 1, true),
-    cachedMaterial(matCache, 'lambert', { color: 0xff7a2a, side: THREE.DoubleSide }, atmosUniforms),
-  );
-  // Cone points from base (-Y) toward tip (+Y); shift so wide opening sits at pivot.
-  sock.position.set(0, 2.9, 0);
-  sockPivot.add(sock);
+  if (grass) {
+    for (const b of ap.buildings || []) placeConfigured(b);
+  } else {
+    for (let i = 0; i < nHangars; i++) {
+      const hx = L * 0.02 + i * 78 - (nHangars - 1) * 34;
+      if (clearOfRoads(hx, hangarZ, 42)) addHangar(hx, hangarZ, hangarColors[i % hangarColors.length]);
+    }
+    const termW = isIntl ? 160 : 90;
+    const termX = L * 0.03;
+    const termZ = taxiZ + 380;
+    if (ap.kind !== 'airfield' && clearOfRoads(termX, termZ, Math.hypot(termW / 2, 21))) {
+      addTerminal(termX, termZ, termW);
+    }
+    const towerX = -L * 0.28;
+    const towerZ = taxiZ + 430;
+    if (clearOfRoads(towerX, towerZ, 9.2)) addTower(towerX, towerZ);
+    const fuelZ = taxiZ + 300;
+    for (let i = 0; i < 2; i++) {
+      const fx = L * 0.3 + i * 24;
+      if (clearOfRoads(fx, fuelZ, 9)) addFuelTank(fx, fuelZ);
+    }
+    const sockX = -L * 0.5 + 60;
+    const sockZ = taxiZ - 30;
+    if (clearOfRoads(sockX, sockZ, 1.5)) addWindsock(sockX, sockZ);
+  }
 
   // runway edge lights. `lightMat`/`redMat`/`greenMat` keep their opacity
   // animation (`animate()` writes `this.night` into them) and every airport
@@ -677,7 +748,7 @@ export function buildAirport(ap, weatherRef, matCache = null, atmosUniforms = _d
       -0.88 * (1 - horiz) + flapV,
       (nz + nx * flapH) * horiz + 0.04 * (1 - horiz),
     ).normalize();
-    sockPivot.quaternion.setFromUnitVectors(_sockUp, _sockDir);
+    if (sockPivot) sockPivot.quaternion.setFromUnitVectors(_sockUp, _sockDir);
     const op = Math.min(1, 0.3 + night * 0.7);
     lightMat.opacity = op;
     redMat.opacity = op;
