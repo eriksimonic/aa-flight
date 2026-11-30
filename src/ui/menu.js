@@ -488,8 +488,8 @@ export class UI {
 
   /** Show / hide the floating Free Camera status bar (F7). */
   showFreeCamBar(on) {
-    if (!this.freeCamBar) return;
-    this.freeCamBar.classList.toggle('hidden', !on);
+    if (this.freeCamBar) this.freeCamBar.classList.toggle('hidden', !on);
+    this.freeCamTime?.setVisible(on); // time panel rides above the bar
   }
 
   setFreeCamInfo(text) {

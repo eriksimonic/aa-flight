@@ -214,12 +214,27 @@
     <button id="photo-exit" type="button">EXIT (F6 / ESC)</button>
   </div>
 
+  <!-- Free Cam sim time panel, shown with the Free Cam bar. Mouse-first: press ` to free the cursor. -->
+  <div id="freecam-time" class="hidden" role="group" aria-label="Sim time, date and frame rate">
+    <input class="ft-slider" id="ft-slider" type="range" min="0" max="1439" step="1" value="0" aria-label="Time of day, 1 minute steps">
+    <span class="ft-readout" id="ft-readout" title="Sim time of day">--:--</span>
+    <input class="ft-time" id="ft-time" type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" spellcheck="false" autocomplete="off" aria-label="Type time HH:MM">
+    <button type="button" id="ft-date-prev" aria-label="Previous day">◀</button>
+    <input class="ft-date" id="ft-date" type="date" aria-label="Sim date">
+    <button type="button" id="ft-date-next" aria-label="Next day">▶</button>
+    <button type="button" id="ft-pause">❚❚</button>
+    <span class="ft-rates" id="ft-rates" role="group" aria-label="Clock rate, multiples of sim rate"></span>
+    <button type="button" id="ft-now">NOW</button>
+    <span class="ft-status" id="ft-status">RUNNING ×1</span>
+    <span class="ft-fps" id="ft-fps" title="Frames per second">FPS --</span>
+    <span class="ft-hint">` MOUSE · ENTER · ESC</span>
+  </div>
+
   <!-- Detached Free Camera bar (Ctrl+F / F7) -->
   <div id="freecam-bar" class="hidden">
     <span class="pb-title">FREE CAM</span>
     <span class="pb-hint" id="freecam-info">240 M/S</span>
-    <span class="pb-hint">WASD/QE · WHEEL SPEED · SHIFT ×4 · 1-9 JUMP · T TIME</span>
-    <span class="pb-clock" id="freecam-clock" title="Sim clock (T to set exact time)">--:-- · ----</span>
+    <span class="pb-hint">WASD/QE · WHEEL · SHIFT ×4 · 1-9 · T TIME</span>
     <button id="freecam-map" type="button">MAP (M)</button>
     <button id="freecam-spawn" type="button">SPAWN F-16 (5000FT)</button>
     <button id="freecam-exit" type="button">EXIT (CTRL+F / ESC)</button>

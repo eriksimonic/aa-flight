@@ -39,6 +39,32 @@ export function applyClockEntry(time, { time: timeText, date: dateText } = {}) {
   return { ok: true, clock: time.clock, date: time.dateString };
 }
 
+/** Free Cam time slider: one value per whole minute of the day, 0 = 00:00 … 1439 = 23:59. */
+export const SLIDER_MAX = 1439;
+
+/** Clamp and round a slider value (number or string) to whole minutes 0..1439. Non-numbers give 0. */
+export function sliderValueToMinutes(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(SLIDER_MAX, Math.max(0, n));
+}
+
+/** Slider value to absolute hour (minute / 60). Exact for every whole minute. */
+export function sliderValueToHour(v) {
+  return sliderValueToMinutes(v) / 60;
+}
+
+/**
+ * Hour of day to the slider value. Floors like formatHourClock (with the same
+ * 1e-6 h guard), so the thumb sits on the minute the readout shows.
+ */
+export function hourToSliderValue(hour) {
+  const h = Number(hour);
+  if (!Number.isFinite(h)) return 0;
+  const wrapped = ((h % 24) + 24) % 24;
+  return Math.min(SLIDER_MAX, Math.floor(wrapped * 60 + 1e-6));
+}
+
 /**
  * Always-visible readout: "HH:MM · YYYY-MM-DD", plus "· ×N" while the clock
  * runs faster than real time (scale != 1) and "· PAUSED" when stopped.

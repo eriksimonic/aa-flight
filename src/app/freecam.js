@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { camYawToHeadingDeg } from '../ui/inspector_map.js';
 import { clamp } from '../world/noise.js';
+import { CONFIG } from '../config.js';
 import { applyClockEntry, formatClockReadout } from '../sim/clock_entry.js';
 
 // Map / Free Cam "Spawn F-16" drop: 5,000 ft and 300 kts, heading wherever the
@@ -38,6 +39,11 @@ export class AppFreeCamMethods {
     }
     const euler = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
     this.freeCam.enter(startPos, euler.y, clamp(euler.x, -1.2, 0.8));
+
+    // The sim clock runs at ×1 in Free Cam, like flight. Reset any faster rate
+    // left over from flight or the last Free Cam session, and resume a pause.
+    this.time.setScaleIndex(CONFIG.time.scales.indexOf(1));
+    this.time.paused = false;
 
     this.audio.setPaused(true);
     this.hud.setVisible(false);
@@ -83,6 +89,18 @@ export class AppFreeCamMethods {
         plinths: lod.plinths || 0,
       },
     };
+  }
+
+  /** Backquote: toggle pointer lock in Free Cam so the mouse can reach the time panel. */
+  toggleFreeCamMouse() {
+    if (!this.freeCam.active) return;
+    if (this.input.pointerLocked) {
+      this.input.releasePointerLock();
+      this.ui.toast('FREE CAM · MOUSE FREE (` TO CAPTURE)');
+    } else {
+      this.input.requestPointerLock();
+      this.ui.toast('FREE CAM · MOUSE CAPTURED');
+    }
   }
 
   /** Leave Free Cam and return cleanly to the jet (or menu). */
@@ -230,6 +248,13 @@ export class AppFreeCamMethods {
         simDt, this.camera, this.canvas, (x, z) => this.world.heightAt(x, z),
       );
     }
+
+    // Sim clock and weather advance as in flight (src/app/flight_loop.js), so
+    // sun, shadows, sky, clouds, water, traffic and night lights keep moving.
+    // The jet stays parked. dt is capped so a slow frame does not jump the sun.
+    const envDt = Math.min(dt, 0.25);
+    this.time.update(envDt);
+    this.weather.update(envDt);
 
     // Keep sky, terrain quadtree, 53k OSM buildings, roads, bridges, traffic
     // and clouds streaming live around the free camera!

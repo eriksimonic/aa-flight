@@ -67,6 +67,12 @@ export class AppInputMethods {
         this.openClockEntry();
         return;
       }
+      // `: free the mouse (release pointer lock) so the time panel can be clicked; press again to re-capture.
+      if (code === 'Backquote' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        this.toggleFreeCamMouse();
+        return;
+      }
       if (this.inspectorMap.visible) return;
       if (code === 'BracketLeft') {
         this._stepTime(-1);

@@ -38,7 +38,7 @@ export const CONFIG = {
     // Local calendar date (YYYY-MM-DD). null = today's real date.
     date: null,
     dayLengthSeconds: 1500, // one full 24h at time scale 1
-    scales: [1, 5, 20, 60, 300],
+    scales: [1, 5, 20, 60, 300, 600, 3600],
     scaleIndex: 0,
   },
 

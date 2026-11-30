@@ -1,8 +1,11 @@
 // Free Cam clock entry: parsing, validated apply, readout text.
 import assert from 'node:assert/strict';
 import { TimeSystem, formatHourClock } from '../src/sim/time.js';
+import { CONFIG } from '../src/config.js';
+import { FREECAM_RATES } from '../src/ui/freecam_time.js';
 import {
   parseClockEntry, parseDateEntry, applyClockEntry, formatClockReadout,
+  SLIDER_MAX, sliderValueToMinutes, sliderValueToHour, hourToSliderValue,
 } from '../src/sim/clock_entry.js';
 
 let passed = 0;
@@ -90,6 +93,66 @@ check('formatClockReadout adds rate above x1 and PAUSED when stopped', () => {
   assert.equal(formatClockReadout(t), '12:00 · 2026-11-30 · ×20');
   t.paused = true;
   assert.equal(formatClockReadout(t), '12:00 · 2026-11-30 · PAUSED');
+});
+
+check('slider covers every minute of the day in 1-minute steps', () => {
+  assert.equal(SLIDER_MAX, 1439);
+  for (let m = 0; m <= SLIDER_MAX; m++) {
+    const h = sliderValueToHour(m);
+    assert.equal(hourToSliderValue(h), m, `round trip ${m}`);
+    assert.equal(formatHourClock(h), `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  }
+  assert.equal(sliderValueToHour(0), 0);
+  assert.equal(sliderValueToHour(SLIDER_MAX), 23 + 59 / 60);
+});
+
+check('slider value maps to the same time the typed HH:MM sets', () => {
+  const t = new TimeSystem();
+  assert.equal(applyClockEntry(t, { time: '21:30' }).ok, true);
+  assert.equal(hourToSliderValue(t.hour), 21 * 60 + 30);
+  t.setHour(sliderValueToHour(21 * 60 + 30));
+  assert.equal(t.clock, '21:30');
+});
+
+check('sliderValueToMinutes clamps, rounds and tolerates junk', () => {
+  assert.equal(sliderValueToMinutes('1290'), 1290);
+  assert.equal(sliderValueToMinutes(12.7), 13);
+  assert.equal(sliderValueToMinutes(-5), 0);
+  assert.equal(sliderValueToMinutes(99999), SLIDER_MAX);
+  assert.equal(sliderValueToMinutes('abc'), 0);
+  assert.equal(sliderValueToMinutes(undefined), 0);
+});
+
+check('hourToSliderValue wraps the day and floors like the clock readout', () => {
+  assert.equal(hourToSliderValue(24), 0);
+  assert.equal(hourToSliderValue(-0.5), 1410);
+  assert.equal(hourToSliderValue(9.5), 570);
+  assert.equal(hourToSliderValue(9 + 29.9999999 / 60), 569 + 1);
+  assert.equal(hourToSliderValue(NaN), 0);
+});
+
+check('Free Cam rate buttons are all clock scales and ×1 is the default', () => {
+  assert.deepEqual(FREECAM_RATES, [1, 60, 600, 3600]);
+  for (const r of FREECAM_RATES) assert.ok(CONFIG.time.scales.includes(r), `scale ${r}`);
+  assert.equal(CONFIG.time.scales[CONFIG.time.scales.indexOf(1)], 1);
+});
+
+check('a rate button selects its scale and a dragged slider lands on the typed minute', () => {
+  const t = new TimeSystem();
+  t.setScaleIndex(CONFIG.time.scales.indexOf(600));
+  assert.equal(t.scale, 600);
+  t.setHour(sliderValueToHour(21 * 60 + 30));
+  assert.equal(t.clock, '21:30');
+  assert.equal(hourToSliderValue(t.hour), 1290);
+});
+
+check('a running clock moves the slider value forward at the selected rate', () => {
+  const t = new TimeSystem();
+  t.setHour(9);
+  t.setScaleIndex(CONFIG.time.scales.indexOf(600));
+  t.update(1); // one real second at ×600
+  const expectedMinutes = 9 * 60 + (1 * 24 / 1500 * 600) * 60;
+  assert.equal(hourToSliderValue(t.hour), Math.floor(expectedMinutes + 1e-6));
 });
 
 console.log(`clock_entry_test: ${passed} checks passed`);

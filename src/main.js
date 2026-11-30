@@ -37,6 +37,7 @@ import { TerrainEditorUI } from './ui/terrain_editor.js';
 import { AutopilotPromptUI } from './ui/autopilot_menu.js';
 import { UI } from './ui/menu.js';
 import { ClockEntry } from './ui/clock_entry.js';
+import { FreeCamTimePanel } from './ui/freecam_time.js';
 import { terrainHeight } from './world/terrain.js';
 import { applyMixin } from './core/mixin.js';
 import { AppTheaterMethods } from './app/theater.js';
@@ -326,6 +327,15 @@ class App {
         this.input.suspended = false;
       },
     });
+    // Free Cam time panel above the bar: slider, HH:MM, date, pause, rates, NOW.
+    if (this.ui && document.getElementById('freecam-time')) {
+      this.ui.freeCamTime = new FreeCamTimePanel({
+        root: document.getElementById('freecam-time'),
+        time: this.time,
+        input: this.input,
+        getFps: () => this.fps,
+      });
+    }
     this.inspectorMap = new InspectorMap({
       onTeleport: (x, z, agl, closeMap) => {
         const ground = this.world.heightAt(x, z);
