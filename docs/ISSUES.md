@@ -980,5 +980,6 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Chat 2026-12-01: "as the sim is uploaded to git ages we decide later what is etter strategy for now do the ajdovscina regon I cna mark stuff for you if you want". Asset storage strategy is deferred; scope is the Ajdovščina region (x -9600..9600, z -6400..12800).
 - Annotation 20261201-001034-3to (2026-12-01 00:10): "this area". Camera 956,3640,2635, hdg 26, pitch -73. Two pen outlines mark the farmland strip between the motorway and the Vipava, south of Ajdovščina: (1679, 84, 1736) near Dolenje and (1098, 91, 1470) near Ustje. This is the acceptance area for the near tier.
 - Before shots `.temp/shots/nt1_before` (live, views `.temp/nt1_views.json`: 3to, 3to_mid 1200 m, 3to_low 350 m, 3to_high 9 km (must not change), ngm, 40i; hour 13, frozen).
-- Status: IN PROGRESS (nt1 worker, Haiku; the primary runs the bake and shots if the worker is blocked).
+- Chat 2026-12-01: "but you see the pattern in farm land stripes of mono colors. that we can use for detectiom I guess a algorithem can be written for this." fp3 (Haiku) prototypes `scripts/bake_field_mask.py`: a 3.33 m field mask from imagery texture (low local variance + shape), not OSM. Windows: 3to, podraga, a forest edge. If it is good, nt1's bake bakes it into the near tiles (mask*near + (1-mask)*far), so the runtime needs no extra texture.
+- Status: IN PROGRESS (nt1 runtime+bake, fp3 field mask; both Haiku).
 - Gaps: the tiles are tracked in git (63 MB today); a 4x tile count is a repo-size decision for the user.
