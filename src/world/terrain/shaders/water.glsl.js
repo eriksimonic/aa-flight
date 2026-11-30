@@ -243,7 +243,7 @@ export const DETAIL_WATER = /* glsl */`
   // stays continuous on diagonals. Still water and wide channels have hE = halfW,
   // ink = 1, so they are unchanged.
   float swTexHdM = max( 1.0 / uRiverHdBounds.z, 1.0 / uRiverHdBounds.w ) / 4095.0;
-  float swTexRegM = max( 1.0 / uRiverRegBounds.z, 1.0 / uRiverRegBounds.w ) / 1023.0;
+  float swTexRegM = max( 1.0 / uRiverRegBounds.z, 1.0 / uRiverRegBounds.w ) / 1535.0;
   float swTexelM = mix( swTexRegM, swTexHdM, swRivHdW );
   // Footprint the line must survive: the baked texel, or the pixel when the
   // camera is far enough that a pixel spans more than a texel. 0.75 footprint is
@@ -274,9 +274,13 @@ export const DETAIL_WATER = /* glsl */`
                     * swInk * swWidthGate;
   // Gravel banks only frame channels of real width (>= ~6 m). Narrow streams get
   // no pale margin, so they cannot read as bright beige strokes.
+  // Regional tier: a channel narrower than ~2 texels (~180 m) has no reliable SDF
+  // edge, so its gravel margin is unreliable too. Those channels (e.g. the 25 m
+  // Natisone outside the HD box) get no bank; the HD tier is unaffected.
+  float swBankRel = max( swRivHdW, step( 2.0 * swTexelM, swRiverWidth ) );
   float swBank = smoothstep( 0.0, 0.55, swDistE )
                * ( 1.0 - smoothstep( 1.2, 4.5, swDistE ) )
-               * swWidthGate * smoothstep( 4.0, 8.0, swRiverWidth );
+               * swWidthGate * smoothstep( 4.0, 8.0, swRiverWidth ) * swBankRel;
 
   vec3 swRiverN = vec3( 0.0, 1.0, 0.0 );
   vec3 swRiverCol = terrAlb;
