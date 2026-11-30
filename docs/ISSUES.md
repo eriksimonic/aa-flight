@@ -470,6 +470,14 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Status: REFERENCE. View `ann_5af_ref` is in `.temp/tasks/nh_views.json`; nh1/nd1 results are checked against it before landing.
 - Evidence: annotated.png.
 
+### I-A49 Valley from 7.6 km at night: small villages render as filled glowing patches
+- Source: annotation 20261130-220650-yz9 (2026-11-30 22:06) | "this looks bad, am refereing to small vialges like pače here."
+- Where: night, free cam -721,7635,11734 hdg 356 pitch -30 fov 60 (same direction as the I-A48 reference, from higher up).
+- Expected: small villages (Palče-like) should read as sparse discrete points: corners plus a few along the main road (I-A45 tier rule). Today the whole village footprint is filled with a smeared orange glow. Ajdovščina (the town) may stay denser and brighter. The I-A48 view at 4.5 km must not regress.
+- Status: IN PROGRESS. The far-texture lights are owned by worker nd1 (addendum added); view `ann_yz9` added.
+- Evidence: annotated.png shows village areas as solid orange blobs or strings across the valley, unlike the point-like look at 4.5 km.
+- Gaps: whole fix.
+
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
 - Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
 - Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
@@ -558,6 +566,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A46 | Trieste/Domio dusk: dark spots in city lights, "do not look too bad" (kuj) | IN PROGRESS (nd1, minor) |
 | I-A47 | Sežana night: baked far dots too dim vs real house lights (e6i) | IN PROGRESS (nd1) |
 | I-A48 | Vipava valley high night view "looks good" (5af) | REFERENCE (no-regress view for nh1/nd1) |
+| I-A49 | Valley 7.6 km night: small villages are filled glow patches, want sparse points (yz9) | IN PROGRESS (nd1) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
