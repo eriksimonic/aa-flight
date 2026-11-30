@@ -31,6 +31,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - User said: "rvers to wide" (9we, Trtnik/Podbrdo); "not rendered river or to wide river." (xkh, Oleis/Orsaria); "river width is wrong" (jcl mark 1, Čepovan)
 - Where: Trtnik/Podbrdo; Oleis/Orsaria (Natisone, IT); Čepovan
 - Expected: Rivers drawn at real widths and present where they exist, including the Natisone.
+- User guidance (chat 2026-11-30): "r3 si not only for soča, this is genral gudance for all rivers.." — the water/gravel/stream shading fix must hold for EVERY river and stream (Soča, Vipava, Hubelj, Idrijca, Natisone, Isonzo lower course, Trtnik/Čepovan streams), not just Tolmin. Verification must cover all of them.
 - Status: OPEN — b0fb0da re-baked all rivers/named+long streams/riverbanks (data verified); shading still shows pale sand + white stream strokes → worker r3 (shader) IN-PROGRESS
 - Evidence: 01ed683 "real river widths stored without texel inflation, thin streams drawn as energy-conserving lines" is the main fix for widths. `.temp/tasks/ledger.md` shows r1 (xkh) as OPEN, "was dropped". No r1 report exists in `.temp/tasks/`, so the Natisone case was never checked.
 - Gaps: Natisone (xkh) not rendered: unchecked. Trtnik/Čepovan widths: unchecked against the new widths. Needs a shot of the xkh and 9we views.
@@ -240,7 +241,13 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Expected: The town looks the same at all distances; no hard blotches over rural land.
 - Status: OPEN
 - Evidence: `.temp/tasks/w1.report.md` diagnosed the cause: window/yard lights in `citylights.glsl.js:65-93` supply about 12 of the ~20 luma in the box, with a hard onset and no distance fade. No fix applied. `.temp/tasks/w3_distance_match.md` is the follow-up (w5, OPEN).
-- Gaps: no fix landed. The w1 report says the fix is a tuning decision for the primary agent.
+- Update 2026-11-30 20:xx:
+  - The day/building part landed: 864656e (t2b) gives far boxes the colour, roof and shape of their OSM footprint (99.9 % matched).
+  - Night part: w4/w5 measured the mean luma of the CORE patch at 2/4/9/13/18 km as 10.6/17.0/57.7/84.1/94.3. Far is ~5.5× brighter than near.
+  - Cause: the distance ramps in sheen.glsl.js, `areaFloor` (~l.88, 0.25→0.95 over 4–18 km) and `aerialT` (~l.253).
+  - w5 ran out of turns. Its partial citylights.glsl.js diff sits uncommitted in .temp/wt/w1: it fixes the expected-value disc radius at 3 m and adds a soft far density ramp.
+  - Decision: near (4 km) is the reference. The ramps will be flattened as part of the f1 city-lights plan, which owns citylights/sheen.
+- Gaps: the night distance mismatch is not fixed yet. The day part still needs a shot of the wwy/ujv views on main.
 
 ### I-A26 Distant and close ground colour and geometry disagree (Batuje, Žapuže)
 - Source: annotation 20261130-183912-9cp (2026-11-30 18:39) | "the ditant and close gometry do not agree"; annotation 20261130-183929-350 (2026-11-30 18:39) | "see?"; annotation 20261130-183959-7w5 (2026-11-30 18:39) | "the distant colors do not agree with the close geometry"
@@ -307,6 +314,94 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 
 ---
 
+### I-A33 Bled island has no ground
+- Source: annotation 20261130-194539-6a3 (2026-11-30 18:45)
+- User said: "bled isle has no ground."
+- Where: Lake Bled, Blejski otok (world 15756,477,-52737; 46.36234, 14.09007)
+- Expected: The island (with its church) stands on land above the lake surface, not floating in water.
+- Status: OPEN — worker b1 IN-PROGRESS
+- Evidence: root cause from code: scripts/bake_vipava_water.py drops inner rings of multipolygon lakes ("inner islands dropped, as for plain way lakes"), so the lake polygon fills over the island and the DEM is flattened under it.
+- Gaps: fix must be generic (all lake islands / inner rings, plus natural=island|islet ways inside lakes), not Bled-only. Needs a before/after shot from the 6a3 camera.
+
+---
+
+### I-A34 Lake Bled shoreline: lakeside road runs over the water, lake shape coarse
+- Source: annotation 20261130-194619-jdi (2026-11-30 18:46)
+- User said: "road is overflowing the watter, this data I dowt is from city maps isn such a bad shape.. or it is"
+- Where: Lake Bled west/south-west shore (marks at world 16546,479,-52775 and 16938,479,-52957; 46.3627,14.1003 / 46.3643,14.1053)
+- Expected: Water edge follows the real OSM shoreline; the lakeside road sits on land beside the water. Lake outline as precise as the map.
+- Status: OPEN — queued as worker ls1 after b1 (same bake files)
+- Evidence: shot shows the shoreline road drawn on top of water along the west shore, and a smoothed/blocky outline. Likely the lake mask/SDF raster resolution or texel inflation, or a road/water offset; to be diagnosed.
+- Gaps: not diagnosed yet. Need to compare the OSM shoreline and road polylines with the rendered water edge at that spot. The fix must be generic (all lakes and shorelines).
+
+---
+
+### I-A35 Bridges dip to the ground mid-span or break (motorway viaduct at Moste/Žirovnica)
+- Source: annotation 20261130-194747-8bf (2026-11-30 18:47)
+- User said: "bridges sometimes gor under or are totaly broken, a bettr algorithem as start stop positn that are ok and then the offsset cant go to the ground sudenly"
+- Where: A2 motorway viaduct near Moste / Žirovnica (world 18534,491,-57820; 46.40808, 14.12589); "sometimes", so many bridges
+- Expected: The bridge deck profile is anchored at its two ends (abutments/approach road heights) and interpolated smoothly between them. It never follows the terrain mid-span or drops suddenly to the ground; no broken segments.
+- Status: LANDED-UNVERIFIED (14b8545: adjacent bridge ways are merged into one run, so the deck is interpolated between the true abutments)
+- Evidence: the shot shows the deck right of the marked box sagging. After br1, the 8bf view shows a continuous viaduct on piers (`.temp/shots/br1_after/`). and kinking down toward the valley floor.
+- Gaps: a closed-loop crest (ways 9696/3206/3208) still sits 0.4–0.7 m above the terrain; runs need splitting where non-bridge roads attach. The Ajdovščina bridge view had no bridge in frame, and the it4 reference has not been shot. Related to I-A27 / I-C17 (floating bridges, e42ce92). The new algorithm must keep low bridges flush and avoid floating. Needs a before/after shot of 8bf plus the 737 H4 viaduct.
+- Reference (positive): annotation 20261130-195210-it4 "nicel loking bridge". Camera 26851,997,-47586 hdg 52 pitch -26, bridge at world 27551,452,-47912 near Ljubno. This look must not regress; include it in the br1 after-shots.
+
+### I-A36 City facades look copy-pasted (variety, weathering, colour palette)
+- Source: annotation 20261130-194901-hac (2026-11-30 18:49)
+- User said: "some more randomnes to city facades can be introduced so they are not so much a copy paste, we can add wetahering some citis have some more colerfull skycrapers sometimes we have extravagant colored ouses less often.. but more of groudn colors."
+- Where: Blejska Dobrava / Jesenice area (world 16120,598,-58109; camera 17026,987,-57862 hdg 274 pitch -26); applies to all towns
+- Expected: Per-building facade variation (tint, window pattern, weathering/grime), palette dominated by earthy ground colours, occasional colourful high-rises, rare extravagant-coloured houses, deterministic per building.
+- Status: OPEN — worker fv1 IN-PROGRESS
+- Evidence: —
+- Gaps: needs a before/after shot of the hac camera plus one city (Ljubljana / Trieste); must keep the living_vipava_test window-lighting substrings.
+
+### I-A37 Alpine summits: grass patch where rock should be; slopes lack stony relief (Stol, Nanos)
+- Source: annotation 20261130-195032-j83 (2026-11-30 18:50)
+- User said: "1. wird grass lieke texture where stone should be / 2, 3 we can intrsuce a stone ish bump map to get this more mountain hill like this applies to nanos to"
+- Where: Stol ridge above Žirovnica, ~2150 m (marks at world 22323,2160,-60388 [hut, green patch], 22210,2139,-60317, 22233,2171,-60613); also Nanos
+- Expected: (1) No green lawn/clearing decal around a high-mountain hut. Above the tree line the ground stays rock/scree. (2,3) High, steep or bare slopes get a stony/rocky normal and albedo detail (bump) so they read as mountain rock rather than smooth sandy felt. The same applies to Nanos's karst plateau edges.
+- Status: LANDED-UNVERIFIED (2c2f79c: yard lawn suppressed above 1500–1800 m; procedural stony albedo+bump on steep, high, bare slopes)
+- Evidence: the annotated shot shows a smooth beige/pink summit with an oval green patch around the hut. In the rk1 after-shot (worktree `.temp/shots/rk1_after2/j83_stol_hut.png`) the green disc is gone and the slope has stony grain. Branik village diff is 0.018 (unchanged) and Nanos 0.031.
+- Gaps: needs before/after shots of j83 plus a Nanos view, and a check that lowland villages keep their green surroundings.
+
+### I-A38 Roads (incl. A2 motorway) disappear beyond ~1.5–2 km: not in the lower-resolution tiers
+- Source: annotation 20261130-195137-ydo (2026-11-30 18:51)
+- User said: "the roads I dont know if you did a rebake but well nto looking corect as they disaper so we did not bake them to the lowwer resolution tiles."
+- Where: A2 motorway Radovljica → Mošnje (marks at 1.29 / 1.71 / 1.93 / 2.78 km from camera 21801,1088,-50733 hdg 104 pitch -16); all roads
+- Expected: Roads stay visible continuously with distance, at least as a baked road line in the regional/lower-resolution terrain tiers, with no hard cut where the road mesh ends.
+- Status: OPEN — worker rd2 IN-PROGRESS. rd1 changed the SDF half-width floor, but the img_diff was at the noise floor (no effect), so it was rejected (`.temp/tasks/rd1_rejected.diff`). rd2 is checking the mesh draw range and hand-off plus the far-tier road pass.
+- Evidence: the shot shows the motorway sharp up to mark 4 at 1.29 km, faint at 1.7–1.9 km and gone by 2.8 km while the land-use remains.
+- Gaps: needs before/after shots of ydo plus a far motorway view (Vipava valley H4/A1).
+
+### I-A39 Colour seam between low-res and high-res terrain tiers (Kranj)
+- Source: annotation 20261130-195337-jqj (2026-11-30 18:53)
+- User said: "the transition betwen low and hig ress colors."
+- Where: Kranj (box at world 37069,382,-40079, 1.57 km from camera 38269,1058,-39319 hdg 282 pitch -21); all terrain tier hand-offs
+- Expected: The near (detail) and far (regional/ortho) tiers have the same mean colour on the same ground, and the tier boundary is invisible.
+- Status: OPEN — worker cs1 IN-PROGRESS
+- Evidence: the annotated shot shows cool green-grey near ground against warm orange/brown far ground, with a visible seam across the frame at ~1.3–1.6 km.
+- Gaps: needs measured tier colour ratios before and after, plus shots of jqj, jqj+3 km and a rural view.
+
+### I-A40 Sea/lagoon colour is Caribbean turquoise (Grado); jagged green slab offshore
+- Source: annotation 20261130-195616-ra1 (2026-11-30 18:56)
+- User said: "grad see see colors can be infered from satalite imaginaray so the wont look like a malidavas as grado are is very green. tihs is overal texture feal fix."
+- Where: Grado / Marano lagoon and the Gulf of Trieste (camera -29741,4415,24516 hdg 309 pitch -44); slab at pins 1 and 5 (world -32110,1,21615 and -33254,1,23015)
+- Expected: Water tint is derived from the satellite (ortho) colour, so it is murky green/olive-teal where the real water is, with no Maldives turquoise. The blocky dark-green slab with sawtooth edges on the sea is gone.
+- Status: OPEN — worker sea1 IN-PROGRESS
+- Evidence: the annotated shot shows saturated turquoise water and a staircase-edged green slab offshore.
+- Gaps: needs shots of ra1, Grado from 1 km, Piran/Koper and open Adriatic.
+
+### I-A41 Near roads look like flat black geometry strips; wedge gaps at joints
+- Source: annotation 20261130-195723-hh9 (2026-11-30 18:57)
+- User said: "the road look like they are geometry, do they need to be?"
+- Where: Karst road near Krajna vas (world -7050,263,13227, 72 m from camera -7060,297,13289 hdg 5 pitch -27); all road ribbons
+- Expected: Roads read as asphalt laid into the terrain (grey, grain, lit, soft shoulder), with no light wedge cracks at segment joints.
+- Status: OPEN — worker rg1 IN-PROGRESS (it will also recommend geometry vs terrain-SDF painting)
+- Evidence: the annotated shot shows a uniform near-black ribbon with light triangular gaps at joints. The same view also shows a hard terrain tile seam and coarse striped field texture (moiré) — not yet assigned.
+- Gaps: the terrain tile seam and field stripes in the hh9 view need their own worker (after cs1, which may cover the seam).
+
+---
+
 ## Summary
 
 | id | title | status |
@@ -335,7 +430,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A22 | Static correct stars | LANDED-UNVERIFIED (48cc0bb, 6e04fe6) |
 | I-A23 | Sharp city lights with haze spill | LANDED-UNVERIFIED (381b51f) |
 | I-A24 | Trieste night black holes | OPEN (partial: 02c1598, a26a07a) |
-| I-A25 | Trieste weird look and distance mismatch | OPEN |
+| I-A25 | Trieste weird look and distance mismatch | OPEN (day part landed 864656e; night → f1 plan) |
 | I-A26 | Distant vs close colour/geometry (Batuje, Žapuže) | OPEN (partial: 0483bb1) |
 | I-A27 | Floating bridge over H4 | LANDED-UNVERIFIED (e42ce92) |
 | I-A28 | Bright 3D buildings at night | OPEN (noon criterion failed; a8a0118) |
@@ -343,6 +438,15 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A30 | Annotator distance and persist | LANDED-UNVERIFIED (2eac1a4) |
 | I-A31 | Mission target tanks visible at 10 km | LANDED-UNVERIFIED (6425e39) |
 | I-A32 | City lights at dawn too bright | LANDED-UNVERIFIED (615f119) |
+| I-A33 | Bled island has no ground | OPEN (b1) |
+| I-A34 | Lake Bled road over water / coarse shoreline | OPEN (ls1 queued) |
+| I-A35 | Bridges dip to ground mid-span / broken | LANDED-UNVERIFIED (14b8545); loop-crest gap |
+| I-A36 | Facade variety / weathering / palette | OPEN (fv1) |
+| I-A37 | Alpine summit grass patch / no rock relief | LANDED-UNVERIFIED (2c2f79c) |
+| I-A38 | Roads vanish beyond ~2 km (not in low-res tiers) | OPEN (rd2) |
+| I-A39 | Low/high-res tier colour seam (Kranj) | OPEN (cs1) |
+| I-A40 | Sea turquoise not satellite-derived; green slab offshore | OPEN (sea1) |
+| I-A41 | Near roads flat black strips, joint wedges | OPEN (rg1) |
 </content>
 
 # Part C — chat requests
