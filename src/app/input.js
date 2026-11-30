@@ -258,6 +258,10 @@ export class AppInputMethods {
       this.ui.toast('CAMERA · ' + m.toUpperCase());
       this._saveLastView();
     }
+    if (i.wasPressed('KeyI')) {
+      const pm = this.aircraft.cyclePlaneFx();
+      this.ui.toast(['PLANE + FX · SHOWN', 'FX · HIDDEN (I = NEXT)', 'PLANE + FX · HIDDEN (I = SHOW)'][pm]);
+    }
     if (i.wasPressed('KeyT')) {
       const s = this.time.cycleScale();
       this.ui.toast('TIME SCALE ×' + s);

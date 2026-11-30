@@ -349,6 +349,7 @@ export class AppLoopMethods {
       }
 
       const vfxState = this.vfx.update(simDt, f, this.weather, this.camera);
+      this._applyPlaneFx();
       if (vfxState.sonicBoom) {
         this.combatAudio.sonicBoom();
         this.ui.toast('MACH 1.0 · SONIC BOOM');
@@ -558,6 +559,7 @@ export class AppLoopMethods {
       }
     } else {
       this.vfx.update(simDt, this.aircraft.flight, this.weather, this.camera);
+      this._applyPlaneFx();
       this.combatAudio.update(simDt, { paused: true });
       this.hud.update(simDt, null);
     }
@@ -737,6 +739,26 @@ export class AppLoopMethods {
   }
 
   /**
+   * I key (hide plane): the jet model is hidden via Aircraft; here the
+   * jet-attached VFX are cleared after their per-frame update and the small
+   * state indicator is refreshed. Heat haze already switches off because
+   * _updateHeatHaze() bails when the model is invisible.
+   */
+  _applyPlaneFx() {
+    if (this.aircraft.isFxHiddenNow()) this.vfx.hideJetFx();
+    const menuish = this.mode === 'menu' || this.mode === 'boot';
+    const pm = this.aircraft.planeFxMode;
+    let label = '';
+    if (pm > 0 && !menuish && !this.uiHidden) {
+      const what = pm === 2 ? 'PLANE + FX HIDDEN' : 'FX HIDDEN';
+      label = this.aircraft.mode === 'cockpit'
+        ? what + ' · COCKPIT VIEW SHOWS IT · I = NEXT'
+        : what + ' · I = NEXT';
+    }
+    this.ui.setPlaneFxIndicator(label);
+  }
+
+  /**
    * Project the player's exhaust plume to screen space for the optics-pass
    * heat shimmer: nozzle exit -> a plume that lengthens with engine heat and
    * afterburner. Off in the cockpit, menu and whenever the nozzle is behind
@@ -750,6 +772,7 @@ export class AppLoopMethods {
     const cam = this.camera;
     const anchor = ud && ud.burnerGroup;
     if (!anchor || !cam || !cam.isPerspectiveCamera || !model.visible ||
+        this.aircraft.isFxHiddenNow() ||
         opt.cockpitView || opt.menu) {
       pf.setHeatHaze(0.5, 0.5, 0.5, 0.5, 0, 0, 0);
       return;

@@ -62,6 +62,7 @@ const KEY_ROWS = [
     { k: 'X', s: 'FLR', c: 'cbt' },
     { k: 'C', s: 'CAM', c: 'wld' },
     { k: 'V', s: 'VIEW', c: 'wld' },
+    { k: 'I', s: 'PLANE', c: 'wld' },
     { k: 'B', s: 'BRK', c: 'flt' },
     { k: 'N', s: 'NVG', c: 'cbt' },
     { k: 'M', s: 'MUT', c: 'sys' },
@@ -118,6 +119,7 @@ const CONTROL_GROUPS = [
     items: [
       [['V'], 'Cockpit view'],
       [['C'], 'Camera cycle / flyby'],
+      [['I'], 'Cycle: hide FX → hide plane + FX → normal (external view)'],
       [['ALT+←↑↓→'], 'Pan camera'],
       [['ALT++', 'ALT+−'], 'Camera distance'],
       [['Y', 'U'], 'Weather / wind'],
@@ -497,6 +499,33 @@ export class UI {
   /** Always-visible sim clock readout in the Free Cam bar ("HH:MM · YYYY-MM-DD"). */
   setFreeCamClock(text) {
     if (this.freeCamClock && this.freeCamClock.textContent !== text) this.freeCamClock.textContent = text;
+  }
+
+  /**
+   * Persistent small tag shown while the I-key "hide plane" state is active.
+   * Empty text removes it. Built in JS (no index.html/CSS dependency).
+   */
+  setPlaneFxIndicator(text) {
+    if (!text) {
+      if (this.planeFxEl) this.planeFxEl.style.display = 'none';
+      return;
+    }
+    if (!this.planeFxEl) {
+      const el = document.createElement('div');
+      el.id = 'plane-fx-indicator';
+      el.setAttribute('aria-live', 'polite');
+      el.style.cssText = [
+        'position:fixed', 'top:64px', 'left:50%', 'transform:translateX(-50%)',
+        'padding:3px 9px', 'border:1px solid rgba(255,190,80,.7)',
+        'background:rgba(20,14,4,.6)', 'color:#ffbe50',
+        'font:600 11px/1.2 ui-monospace,monospace', 'letter-spacing:.08em',
+        'pointer-events:none', 'z-index:40', 'white-space:nowrap',
+      ].join(';');
+      document.body.appendChild(el);
+      this.planeFxEl = el;
+    }
+    if (this.planeFxEl.textContent !== text) this.planeFxEl.textContent = text;
+    this.planeFxEl.style.display = '';
   }
 
   /** Transient on-screen message; at most TOAST_MAX visible (see toasts.js). */

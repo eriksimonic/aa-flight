@@ -155,6 +155,19 @@ export class CombatVFX {
   }
 
   // ------------------------------------------------------------------ update
+  /**
+   * Force the jet-attached FX out of frame (wingtip/LEX vapour ribbons, Mach
+   * cone, cannon muzzle flash). Their update() re-arms visibility every frame,
+   * so call this AFTER update() while the plane is hidden. State is untouched.
+   */
+  hideJetFx() {
+    for (let i = 0; i < this.ribbons.length; i++) {
+      if (this.ribbons[i].mesh) this.ribbons[i].mesh.visible = false;
+    }
+    this.mach.mesh.visible = false;
+    this.muzzle.mesh.visible = false;
+  }
+
   update(dt, flight, weather, camera) {
     if (!(dt > 0)) dt = 0;
     const state = weather && weather.state ? weather.state : null;

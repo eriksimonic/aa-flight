@@ -66,6 +66,10 @@ export class Aircraft {
     // Index into FOLLOW_PRESETS; survives setMode()/detach so re-pressing V
     // returns to the preset the pilot was flying. Reset zeroes it.
     this.followPresetIndex = 0;
+    // I key cycles 0 NORMAL -> 1 NO FX (jet-attached FX hidden, plane shown)
+    // -> 2 NO PLANE + FX, external views only (cockpit unaffected). Survives
+    // view switches and respawn until cycled back.
+    this.planeFxMode = 0;
     this.orbitAngle = 0;
     // Telephoto flyby camera anchor + Doppler shift fed to the engine audio.
     this.dopplerRatio = 1.0;
@@ -137,6 +141,33 @@ export class Aircraft {
     }
     this.camera.near = mode === 'cockpit' ? COCKPIT_NEAR : EXTERNAL_NEAR;
     this.camera.updateProjectionMatrix();
+    this._applyPlaneVisibility();
+  }
+
+  /** I key: cycle NORMAL -> NO FX -> NO PLANE + FX. Returns the new mode (0..2). */
+  cyclePlaneFx() {
+    this.planeFxMode = (this.planeFxMode + 1) % 3;
+    this._applyPlaneVisibility();
+    return this.planeFxMode;
+  }
+
+  /** True when the jet model should be out of frame right now. */
+  isPlaneHiddenNow() {
+    return this.planeFxMode === 2 && this.mode !== 'cockpit';
+  }
+
+  /** True when jet-attached FX (vapour, Mach cone, muzzle flash, heat haze) are hidden. */
+  isFxHiddenNow() {
+    return this.planeFxMode >= 1 && this.mode !== 'cockpit';
+  }
+
+  /**
+   * Hidden = model.visible false (the airframe, cockpit group, lights, beacon,
+   * burner, gear and shadow casters all live under `model`). Only the render
+   * flag changes; flight dynamics and the flight model are untouched.
+   */
+  _applyPlaneVisibility() {
+    this.model.visible = !this.isPlaneHiddenNow();
   }
 
   nextMode() {
@@ -203,6 +234,7 @@ export class Aircraft {
     // Night level drives how readily the dry exhaust glow shows.
     this.model.userData.night = weather?.night ?? 0;
     updateF16Visual(this.model, flight, dt, this.mode, started);
+    this._applyPlaneVisibility();
 
     // exterior details
     const ud = this.model.userData;
