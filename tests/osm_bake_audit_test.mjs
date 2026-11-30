@@ -200,6 +200,38 @@ check(bridged.every((r) => Array.isArray(r.pts) && r.pts.length >= 2 &&
   'every bridged road has finite polyline points');
 check(osm.roads.length > bridged.length, 'non-bridge roads are preserved');
 
+// Both carriageways of the H4 viaduct near Vipavski Križ (OSM ways 72569538 and
+// 72569545, both bridge=yes) must stay bridge-flagged polylines. Before the fix
+// one of them lost b:1 when the bridge matching reused the same base road.
+function distToPolyline(px, pz, pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, z1] = pts[i];
+    const [x2, z2] = pts[i + 1];
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const l2 = dx * dx + dz * dz;
+    const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / l2));
+    best = Math.min(best, Math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz)));
+  }
+  return best;
+}
+const H4_VIADUCT = [-2215, 258];
+const h4Near = osm.roads.filter((r) => r && Array.isArray(r.pts) && r.pts.length >= 2 &&
+  distToPolyline(H4_VIADUCT[0], H4_VIADUCT[1], r.pts) <= 60);
+// A carriageway "spans" the viaduct when its x-extent covers the point and its
+// endpoints sit within 60 m of the H4 axis band (z ~ 258).
+const spansH4 = (r) => {
+  const xs = r.pts.map((p) => p[0]);
+  const first = r.pts[0];
+  const last = r.pts[r.pts.length - 1];
+  return Math.min(...xs) <= H4_VIADUCT[0] && Math.max(...xs) >= H4_VIADUCT[0] &&
+    Math.abs(first[1] - H4_VIADUCT[1]) <= 120 && Math.abs(last[1] - H4_VIADUCT[1]) <= 120;
+};
+const h4Bridges = h4Near.filter((r) => r.b === 1 && r.w >= 14 && spansH4(r));
+check(h4Bridges.length >= 2,
+  `both H4 viaduct carriageways near (-2215,258) are bridge-flagged (got ${h4Bridges.length} spanning bridged polylines)`);
+
 // ---------------------------------------------------------------------------
 // Landmarks
 // ---------------------------------------------------------------------------

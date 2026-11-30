@@ -588,7 +588,11 @@ def load_roads(force, reuse=False):
     base = []
     kept_by_pts = {}
     for road in source:
-        clean = {k: v for k, v in road.items() if k not in ("b",)}
+        # Keep the per-way bridge flag: the PBF stage sets b:1 from each way's
+        # own bridge=yes tag, so every carriageway of a dual road keeps it.
+        # Stripping it here and re-deriving it from matching lost one side of
+        # the H4 viaduct (both carriageways matched the same base road).
+        clean = dict(road)
         pts = clean.get("pts")
         if not isinstance(pts, list) or len(pts) < 2:
             continue
@@ -654,7 +658,12 @@ def load_roads(force, reuse=False):
         mid_z = (coords[0][1] + coords[-1][1]) * 0.5
         header = math.atan2(coords[-1][0] - coords[0][0], coords[-1][1] - coords[0][1])
 
+        # Among all matching base roads prefer one not yet flagged (the other
+        # carriageway of a dual road lies within 25 m too), then the closest
+        # midpoint. First-hit matching let both OSM bridge ways claim the same
+        # base road and left its parallel twin unflagged.
         match = None
+        best_key = None
         for ri, x1, z1, x2, z2 in index.candidates(mid_x, mid_z):
             ratio = base_lengths[ri] / max(1e-6, seg_len)
             if not (0.75 <= ratio <= 1.4):
@@ -667,8 +676,10 @@ def load_roads(force, reuse=False):
             dm = math.hypot(base_mids[ri][0] - mid_x, base_mids[ri][1] - mid_z)
             if dm > 0.35 * max(base_lengths[ri], seg_len) + 20.0:
                 continue
-            match = ri
-            break
+            key = (base[ri].get("b") == 1, dm)
+            if best_key is None or key < best_key:
+                best_key = key
+                match = ri
 
         if match is not None:
             if "b" not in base[match]:
