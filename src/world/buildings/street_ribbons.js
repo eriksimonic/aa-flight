@@ -26,15 +26,14 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
   // field fades out instead of ending in a blunt cut. Shared vertices (the
   // polyline joints inside one way, and junctions) are never tapered.
   const taperLen = options.taper ?? 0;
-  const endCount = new Map();
-  if (taperLen > 0) {
-    for (const r of streets) {
-      if (!r) continue;
-      for (const k of [`${r.x1},${r.z1}`, `${r.x2},${r.z2}`]) {
-        endCount.set(k, (endCount.get(k) ?? 0) + 1);
-      }
-    }
-  }
+  // Endpoint key -> every segment end that touches it. Used for the taper
+  // (ends nobody else shares) and for the joint mitre below.
+  const ends = new Map();
+  const addEnd = (k, e) => {
+    const list = ends.get(k);
+    if (list) list.push(e);
+    else ends.set(k, [e]);
+  };
 
   const prep = [];
   let quads = 0;
@@ -45,10 +44,62 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
     const l = Math.hypot(dx, dz);
     if (!(l > 0.5) || !(r.width > 0)) continue;
     const n = Math.max(1, Math.ceil(l / step));
-    const freeA = taperLen > 0 && endCount.get(`${r.x1},${r.z1}`) === 1;
-    const freeB = taperLen > 0 && endCount.get(`${r.x2},${r.z2}`) === 1;
-    prep.push({ r, dx, dz, l, n, tx: dx / l, tz: dz / l, freeA, freeB });
+    const p = {
+      r, dx, dz, l, n, tx: dx / l, tz: dz / l,
+      keyA: `${r.x1},${r.z1}`, keyB: `${r.x2},${r.z2}`,
+      freeA: false, freeB: false, mitreA: null, mitreB: null,
+    };
+    addEnd(p.keyA, { p, atEnd: false });
+    addEnd(p.keyB, { p, atEnd: true });
+    prep.push(p);
     quads += n;
+  }
+
+  // Joint mitre. Two segments meeting at a polyline joint each used to end in
+  // their own perpendicular cross-section, so the outer side of every bend
+  // opened a triangular wedge (and the inner side overlapped). Where exactly
+  // two segments share an endpoint, both now end on the SAME cross-section
+  // along the bisector, offset by half/cos(halfAngle) so the perpendicular
+  // deck width of each segment is unchanged; only the outer edge lengthens.
+  // The offset is clamped (cos >= MITRE_MIN_COS) so hairpins cannot spike.
+  // Junctions of 3+ segments keep the plain perpendicular end.
+  const MITRE_MIN_COS = 0.5;
+  for (const list of ends.values()) {
+    if (list.length === 1) {
+      if (taperLen > 0) {
+        const e = list[0];
+        if (e.atEnd) e.p.freeB = true;
+        else e.p.freeA = true;
+      }
+      continue;
+    }
+    if (list.length !== 2) continue;
+    const [e1, e2] = list;
+    // direction of travel INTO the joint along each segment
+    const i1x = e1.atEnd ? e1.p.tx : -e1.p.tx;
+    const i1z = e1.atEnd ? e1.p.tz : -e1.p.tz;
+    const i2x = e2.atEnd ? e2.p.tx : -e2.p.tx;
+    const i2z = e2.atEnd ? e2.p.tz : -e2.p.tz;
+    // through-direction: arrive along seg 1, leave along seg 2
+    let dX = i1x - i2x;
+    let dZ = i1z - i2z;
+    const dl = Math.hypot(dX, dZ);
+    if (!(dl > 1e-6)) continue; // U-turn: leave perpendicular
+    dX /= dl;
+    dZ /= dl;
+    const mx = -dZ; // bisector perpendicular
+    const mz = dX;
+    for (const e of list) {
+      const rx = -e.p.tz;
+      const rz = e.p.tx;
+      let c = mx * rx + mz * rz;
+      const sgn = c < 0 ? -1 : 1;
+      c = Math.abs(c);
+      const scale = 1 / Math.max(c, MITRE_MIN_COS);
+      const m = { x: mx * sgn * scale, z: mz * sgn * scale };
+      if (e.atEnd) e.p.mitreB = m;
+      else e.p.mitreA = m;
+    }
   }
 
   const vertexCount = (quads + prep.length) * 4;
@@ -65,7 +116,7 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
   let segments = 0;
 
   for (const p of prep) {
-    const { r, dx, dz, l, n, tx, tz, freeA, freeB } = p;
+    const { r, dx, dz, l, n, tx, tz, freeA, freeB, mitreA, mitreB } = p;
     const rx = -tz; // right-hand perpendicular
     const rz = tx;
     const half = r.width * 0.5;
@@ -84,10 +135,15 @@ export function buildStreetRibbonData(streets, heightAt, options = {}) {
         fT = Math.max(0.02, Math.min(1, fT));
       }
       const h = half * fT;
-      const lx = cx + rx * h;
-      const lz = cz + rz * h;
-      const qx = cx - rx * h;
-      const qz = cz - rz * h;
+      // interior samples: plain perpendicular; shared 2-way joints: mitre
+      // (already scaled by 1/cos so the perpendicular half-width stays `h`)
+      const m = i === 0 ? mitreA : i === n ? mitreB : null;
+      const ox = m ? m.x : rx;
+      const oz = m ? m.z : rz;
+      const lx = cx + ox * h;
+      const lz = cz + oz * h;
+      const qx = cx - ox * h;
+      const qz = cz - oz * h;
       const ly = heightAt(lx, lz) + lift;
       const qy = heightAt(qx, qz) + lift;
       // `s0` = distance along the way at the segment start, so the texture and

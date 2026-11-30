@@ -55,64 +55,77 @@ const srgbToLinear = (c255) => {
   const c = c255 / 255;
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 };
-// Albedo lift for motorway/trunk: the shared asphalt map is 0x4c4a48 sRGB, the
-// arterial target is 0x5a5a57 sRGB (~0.10 linear). Applied as a vertex colour,
-// so the merged road mesh keeps a single draw call.
+// Asphalt albedo: sRGB 0x52504e is ~0.084 linear, mid grey rather than
+// near-black. The grain, wear and markings are procedural (fragment shader).
+const ASPHALT_SRGB = 0x52504e;
+// Albedo lift for motorway/trunk: the arterial target is 0x5a5a57 sRGB, a 1.41x
+// ratio on the original 0x4c4a48 base (~0.118 linear on the new base). Applied
+// as a vertex colour, so the merged road mesh keeps a single draw call.
 const ARTERIAL_TINT = [
   srgbToLinear(0x5a) / srgbToLinear(0x4c),
   srgbToLinear(0x5a) / srgbToLinear(0x4a),
   srgbToLinear(0x57) / srgbToLinear(0x48),
 ];
+// Dashed centre line: roads at least this wide (m) get one.
+const CENTRE_LINE_MIN_WIDTH = 6;
+// Terrain-chord refinement: a ribbon edge is straight between samples 20 m
+// apart, and terrain bulging above that chord by more than this (m) cuts a
+// light wedge into the road. Such segments are split (max depth 2 = 4x).
+const CHORD_TOL = 0.15;
+const CHORD_MAX_DEPTH = 2;
 
-// Deck texture built from bytes, not a 2D canvas: Chrome may drop the backing
-// store of a GPU-accelerated canvas (context loss under memory pressure, and
-// always in some headless setups), which uploaded an all-zero texture and drew
-// every bridge deck pitch black. A DataTexture has no such failure mode and also
-// works headless.
-function makeRoadTexture() {
-  const W = 64, H = 256;
-  const data = new Uint8Array(W * H * 4);
-  // Alpha-blend an axis-aligned rect (canvas fillRect semantics, pixel-snapped).
-  const fill = (x, y, w, h, r, g, b, a) => {
-    const x0 = Math.max(0, Math.round(x)), x1 = Math.min(W, Math.max(x0 + 1, Math.round(x + w)));
-    const y0 = Math.max(0, Math.round(y)), y1 = Math.min(H, Math.max(y0 + 1, Math.round(y + h)));
-    for (let yy = y0; yy < y1; yy++) {
-      for (let xx = x0; xx < x1; xx++) {
-        const i = (yy * W + xx) * 4;
-        data[i] = data[i] * (1 - a) + r * a;
-        data[i + 1] = data[i + 1] * (1 - a) + g * a;
-        data[i + 2] = data[i + 2] * (1 - a) + b * a;
-        data[i + 3] = 255;
-      }
-    }
-  };
-  // Same weathered warm grey as the baked ground asphalt (roads.glsl.js
-  // rwAsphalt, ~0.07 linear) and the town street ribbons (0x4c4a48), so a deck
-  // reads as the same road as the ground it leaves.
-  fill(0, 0, W, H, 0x4c, 0x4a, 0x48, 1);
-  const rng = (() => { let a = 1234567; return () => { a = (a * 1103515245 + 12345) & 0x7fffffff; return a / 0x7fffffff; }; })();
-  for (let i = 0; i < 900; i++) {
-    const v = 62 + Math.floor(rng() * 36);
-    const al = 0.12 + rng() * 0.22;
-    fill(rng() * W, rng() * H, 1 + rng() * 4, 1 + rng() * 2, v, v, v, al);
-  }
-  // dashed centre line (subtle) and edge lines
-  for (let y = 4; y < H; y += 34) fill(W / 2 - 1.5, y, 3, 16, 214, 205, 150, 0.5);
-  fill(3, 0, 1.5, H, 210, 210, 200, 0.28);
-  fill(W - 4.5, 0, 1.5, H, 210, 210, 200, 0.28);
-  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.colorSpace = THREE.SRGBColorSpace;
-  // Sharper anisotropic filtering (Three.js clamps to maxAnisotropy on GPU) so
-  // the dashed centre line and shoulder lines stay smooth on distant highway
-  // ribbons at shallow grazing angles instead of flickering.
-  t.anisotropy = 8;
-  t.needsUpdate = true;
-  return t;
+// Asphalt surface shader. HEAD declares helpers and varyings (placed before the
+// aerial-injected source); BODY runs right after #include <color_fragment>.
+// Units: world metres (vRoadWorld), vRoadUv.x 0=left..1=right edge,
+// vRoadUv.y = along-road distance / 24 m, vRoadW = road width in metres.
+const ASPHALT_FRAG_HEAD = /* glsl */`
+varying float vRoadW;
+varying vec2 vRoadUv;
+float rdHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float rdNoise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( rdHash( i ), rdHash( i + vec2( 1.0, 0.0 ) ), f.x ),
+              mix( rdHash( i + vec2( 0.0, 1.0 ) ), rdHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+`;
+
+const ASPHALT_FRAG_BODY = /* glsl */`
+{
+  // Nyquist-safe grain: an octave is dropped once its cycles-per-pixel exceed
+  // ~0.25, so distant asphalt settles to its mean instead of shimmering.
+  vec2 rdP = vRoadWorld.xz;
+  vec2 rdFw = fwidth( rdP );
+  float rdPx = max( rdFw.x, rdFw.y );
+  float rdFade1 = 1.0 - smoothstep( 0.12, 0.25, rdPx * 1.1 );
+  float rdFade2 = 1.0 - smoothstep( 0.12, 0.25, rdPx * 4.0 );
+  float rdGrain = 0.5 * rdFade1 * ( rdNoise( rdP * 1.1 ) - 0.5 )
+                + 0.5 * rdFade2 * ( rdNoise( rdP * 4.0 ) - 0.5 );
+  diffuseColor.rgb *= 1.0 + 0.45 * rdGrain;
+
+  // Tyre-track wear: two darker, slightly smoother lanes, broken up along the road.
+  float rdDist = vRoadUv.y * 24.0;
+  float rdU = vRoadUv.x;
+  float rdLaneM = ( rdU - 0.5 ) * vRoadW;
+  float rdTrack = exp( -pow( ( abs( rdLaneM ) - 0.25 * vRoadW ) / 0.45, 2.0 ) );
+  float rdBreak = 0.6 + 0.4 * rdNoise( vec2( rdDist * 0.15, rdU * 3.0 ) );
+  diffuseColor.rgb *= 1.0 - 0.10 * rdTrack * rdBreak;
+
+  // Soft outer edge: a shoulder band 0.6-1.0 m wide fading into the verge.
+  float rdEdgeM = min( rdU, 1.0 - rdU ) * vRoadW;
+  float rdShoulder = ( 1.0 - smoothstep( 0.6, 1.0, rdEdgeM ) ) * 0.6;
+  diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.35, 1.25, 1.05 ), rdShoulder );
+
+  // Centre dash: only on carriageways >= ${CENTRE_LINE_MIN_WIDTH.toFixed(1)} m,
+  // 6 m painted / 6 m gap, fading out between 300 m and 400 m from the camera.
+  float rdCamDist = length( cameraPosition - vRoadWorld );
+  float rdDashOn = step( ${CENTRE_LINE_MIN_WIDTH.toFixed(1)}, vRoadW )
+    * ( 1.0 - smoothstep( 300.0, 400.0, rdCamDist ) )
+    * step( 0.5, fract( rdDist / 12.0 ) );
+  float rdLine = 1.0 - smoothstep( 0.06, 0.10, abs( rdLaneM ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.41, 0.36 ), rdLine * rdDashOn * 0.85 );
+}
+`;
 
 function safeHeight(heightAt, x, z) {
   const h = heightAt(x, z);
@@ -142,6 +155,44 @@ function sanitizePoints(points) {
 }
 
 /** Resample a polyline so consecutive samples are at most ~`step` metres apart. */
+// Split a ground polyline where the terrain under an edge rises above the
+// straight chord between two samples (deck edges are linear between samples).
+// Each split halves the segment; depth is capped at CHORD_MAX_DEPTH.
+function refineForTerrain(pts, hFn, halfW) {
+  if (pts.length < 2) return pts;
+  const edgeY = (x, z) => deckHeightFor(safeHeight(hFn, x, z));
+  const needsSplit = (a, b) => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 4) return false;
+    const ox = (-dz / len) * halfW;
+    const oz = (dx / len) * halfW;
+    for (const s of [1, -1]) {
+      const ax = a.x + s * ox;
+      const az = a.z + s * oz;
+      const bx = b.x + s * ox;
+      const bz = b.z + s * oz;
+      const chord = 0.5 * (edgeY(ax, az) + edgeY(bx, bz));
+      const mid = edgeY(0.5 * (ax + bx), 0.5 * (az + bz));
+      if (mid - chord > CHORD_TOL) return true;
+    }
+    return false;
+  };
+  const out = [pts[0]];
+  const emit = (a, b, depth) => {
+    if (depth < CHORD_MAX_DEPTH && needsSplit(a, b)) {
+      const m = { x: 0.5 * (a.x + b.x), z: 0.5 * (a.z + b.z) };
+      emit(a, m, depth + 1);
+      emit(m, b, depth + 1);
+    } else {
+      out.push(b);
+    }
+  };
+  for (let i = 1; i < pts.length; i++) emit(pts[i - 1], pts[i], 0);
+  return out;
+}
+
 function resamplePolyline(points, step) {
   if (points.length < 2) return points.slice();
   const out = [{ x: points[0].x, z: points[0].z }];
@@ -196,6 +247,9 @@ export function buildRoadRibbonData(polylines, heightAt) {
   const normals = [];
   const uvs = [];
   const colors = [];
+  // Carriageway width per vertex (m): the shader derives edge fade, tyre wear
+  // and the centre-line gate from it.
+  const widths = [];
   const indices = [];
   const fasciaIndices = [];
   const piers = [];
@@ -225,7 +279,10 @@ export function buildRoadRibbonData(polylines, heightAt) {
       const rampEst = Math.min(BRIDGE_RAMP_MAX, BRIDGE_RAMP_FRAC * srcLen);
       if (rampEst > 0) sampleStep = Math.min(SAMPLE_STEP, Math.max(1, rampEst / 8));
     }
-    const pts = resamplePolyline(src, sampleStep);
+    let pts = resamplePolyline(src, sampleStep);
+    // Ground roads: split segments where terrain bulges above the edge chord,
+    // so the deck follows the ground instead of cutting through it (wedges).
+    if (!isBridge) pts = refineForTerrain(pts, hFn, halfW);
     const n = pts.length;
     if (n < 2) continue;
 
@@ -239,16 +296,36 @@ export function buildRoadRibbonData(polylines, heightAt) {
       localH[i] = safeHeight(hFn, pts[i].x, pts[i].z);
     }
 
-    // Horizontal tangents (central difference) -> right vector = (-tz, tx).
+    // Right vectors at interior vertices: the unit bisector of the two adjacent
+    // segment rights. The cross-section is NOT stretched by 1/cos(half-angle):
+    // a way is one continuous strip whose joint samples are shared by both
+    // segments, so no wedge can open, and the deck keeps exactly its polyline
+    // width at every sample (tests/roadnet_test.mjs). At the gentle 20 m-sample
+    // bends this pinches the perpendicular width by < 1%.
+    const segRight = (a, b) => {
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const l = Math.hypot(dx, dz);
+      return l < 1e-6 ? null : [-dz / l, dx / l];
+    };
     for (let i = 0; i < n; i++) {
-      const a = pts[Math.max(0, i - 1)];
-      const b = pts[Math.min(n - 1, i + 1)];
-      let tx = b.x - a.x;
-      let tz = b.z - a.z;
-      const tl = Math.hypot(tx, tz);
-      if (tl < 1e-6) { tx = 1; tz = 0; } else { tx /= tl; tz /= tl; }
-      rightX[i] = -tz;
-      rightZ[i] = tx;
+      const s0 = i > 0 ? segRight(pts[i - 1], pts[i]) : null;
+      const s1 = i < n - 1 ? segRight(pts[i], pts[i + 1]) : null;
+      if (s0 && s1) {
+        const mx = s0[0] + s1[0];
+        const mz = s0[1] + s1[1];
+        const ml = Math.hypot(mx, mz);
+        if (ml < 1e-6) {
+          rightX[i] = s0[0];
+          rightZ[i] = s0[1];
+        } else {
+          rightX[i] = mx / ml;
+          rightZ[i] = mz / ml;
+        }
+      } else {
+        const s = s0 || s1 || [1, 0];
+        rightX[i] = s[0];
+        rightZ[i] = s[1];
+      }
     }
 
     if (isBridge) {
@@ -260,8 +337,9 @@ export function buildRoadRibbonData(polylines, heightAt) {
         const p = pts[i];
         const rx = rightX[i];
         const rz = rightZ[i];
-        const hL = safeHeight(hFn, p.x - rx * halfW, p.z - rz * halfW);
-        const hR = safeHeight(hFn, p.x + rx * halfW, p.z + rz * halfW);
+        const hw = halfW;
+        const hL = safeHeight(hFn, p.x - rx * hw, p.z - rz * hw);
+        const hR = safeHeight(hFn, p.x + rx * hw, p.z + rz * hw);
         // Clear centerline AND both left/right deck edges so a bridge deck on
         // a steep cross-slope never dips under the uphill bank.
         const maxEdgeH = Math.max(localH[i], hL, hR);
@@ -384,10 +462,11 @@ export function buildRoadRibbonData(polylines, heightAt) {
       const p = pts[i];
       const rx = rightX[i];
       const rz = rightZ[i];
-      const xl = p.x - rx * halfW;
-      const zl = p.z - rz * halfW;
-      const xr = p.x + rx * halfW;
-      const zr = p.z + rz * halfW;
+      const hw = halfW;
+      const xl = p.x - rx * hw;
+      const zl = p.z - rz * hw;
+      const xr = p.x + rx * hw;
+      const zr = p.z + rz * hw;
       // Bridged spans stay level across the carriageway; ground-hugging roads
       // sample each edge directly beneath it so cross-slopes never lift/bury.
       const yl = isBridge ? deckY[i] : deckHeightFor(safeHeight(hFn, xl, zl));
@@ -415,6 +494,7 @@ export function buildRoadRibbonData(polylines, heightAt) {
       normals.push(nx, ny, nz, nx, ny, nz, -rx, 0, -rz, rx, 0, rz);
       uvs.push(0, v, 1, v, 0, v, 1, v);
       colors.push(tr, tg, tb, tr, tg, tb, tr, tg, tb, tr, tg, tb);
+      widths.push(width, width, width, width);
     }
 
     // Bridge fascia (the 1.6 m skirts under a deck) goes to its own list so it
@@ -444,6 +524,7 @@ export function buildRoadRibbonData(polylines, heightAt) {
     normals: Float32Array.from(normals),
     uvs: Float32Array.from(uvs),
     colors: Float32Array.from(colors),
+    widths: Float32Array.from(widths),
     indices: Uint32Array.from(indices),
     asphaltIndexCount: asphaltCount,
     segmentCount,
@@ -659,10 +740,10 @@ export class RoadNetwork {
     this.bridgesOnly = opts.bridgesOnly === true;
     const rankName = this.preset.name;
     this.capacity = rankName === 'low' ? 3500 : rankName === 'high' ? 15000 : 7000;
-    const map = makeRoadTexture();
     this.material = new THREE.MeshLambertMaterial({
-      map,
-      color: map ? 0xffffff : 0x2f3230,
+      // Mid-grey asphalt; grain, tyre wear, shoulder and centre line are
+      // computed per-pixel in world space (see applyAsphalt below).
+      color: ASPHALT_SRGB,
       // Per-vertex tint: motorway/trunk carriageways are lifted to 0x5a5a57.
       vertexColors: true,
       polygonOffset: true,
@@ -730,6 +811,26 @@ export class RoadNetwork {
     };
     };
     applyAerial(this.material);
+
+    // Asphalt-only surface detail, chained after the aerial injection.
+    // Per-pixel world-space value noise with a fwidth-based Nyquist fade, so
+    // the grain never aliases into shimmer at distance.
+    const aerialCompile = this.material.onBeforeCompile;
+    this.material.customProgramCacheKey = () => 'road-asphalt-v1';
+    this.material.onBeforeCompile = (shader, renderer) => {
+      aerialCompile(shader, renderer);
+      shader.vertexShader = 'attribute float roadWidth;\nattribute vec2 roadUv;\n'
+        + 'varying float vRoadW;\nvarying vec2 vRoadUv;\n'
+        + shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          '#include <worldpos_vertex>\n  vRoadW = roadWidth;\n  vRoadUv = roadUv;',
+        );
+      shader.fragmentShader = ASPHALT_FRAG_HEAD
+        + shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          '#include <color_fragment>\n' + ASPHALT_FRAG_BODY,
+        );
+    };
 
     // Bridge fascia: concrete, the same tone as the piers, never asphalt-black.
     this.fasciaMaterial = new THREE.MeshLambertMaterial({
@@ -966,6 +1067,9 @@ export class RoadNetwork {
     geo.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+    // roadUv mirrors uv under a name the stock Lambert program never declares.
+    geo.setAttribute('roadUv', new THREE.BufferAttribute(data.uvs, 2));
+    if (data.widths) geo.setAttribute('roadWidth', new THREE.BufferAttribute(data.widths, 1));
     if (data.colors) geo.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
     // Group 0: asphalt deck + ground skirts; group 1: bridge fascia (concrete).

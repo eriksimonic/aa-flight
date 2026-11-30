@@ -252,8 +252,15 @@ export class BuildingSystem {
 
     // Baked town streets: real-width ribbons (asphalt, and gravel for unpaved
     // ways). Polygon offset keeps paved ribbons on top where they overlap gravel.
+    // Albedo matches what the terrain's SDF road paint actually renders, not
+    // just its 0.07 procedural base: roads.glsl.js mixes ~55% of the ortho
+    // photo in, which lands near (0.13, 0.12, 0.09) linear. The emissive floor
+    // is the terrain material's own (detail_material.js), so the ribbon is lit
+    // like the ground it replaces and does not go near-black under a low sun.
     this.customRoadMaterial = new THREE.MeshLambertMaterial({
-      color: 0x4c4a48, // weathered warm-grey asphalt, ~0.07 linear: matches the baked road SDF (roads.glsl.js)
+      color: 0x636155, // weathered warm-grey asphalt as rendered by the SDF paint
+      emissive: 0x1e2620,
+      emissiveIntensity: 0.42,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -266,10 +273,40 @@ export class BuildingSystem {
     this.customRoadMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.uStreetNight = this._streetNight;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aLit;\nvarying vec2 vStreetUv;\nvarying float vStreetLit;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStreetUv = uv;\nvStreetLit = aLit;');
+        .replace('#include <common>', '#include <common>\nattribute float aLit;\nvarying vec2 vStreetUv;\nvarying float vStreetLit;\nvarying vec2 vStreetW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStreetUv = uv;\nvStreetLit = aLit;\nvStreetW = (modelMatrix * vec4(transformed, 1.0)).xz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uStreetNight;\nvarying vec2 vStreetUv;\nvarying float vStreetLit;')
+        .replace('#include <common>', `#include <common>
+uniform float uStreetNight;
+varying vec2 vStreetUv;
+varying float vStreetLit;
+varying vec2 vStreetW;
+float stHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float stNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(stHash(i), stHash(i + vec2(1.0, 0.0)), f.x),
+             mix(stHash(i + vec2(0.0, 1.0)), stHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}`)
+        // Asphalt surface detail in the spirit of the SDF road paint
+        // (roads.glsl.js): aggregate grain, patchy wear, darker wheel tracks
+        // and a darker strip at the kerbs. Every term fades to its mean once
+        // it is smaller than a pixel, so distant streets stay calm.
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float pxM = max(length(fwidth(vStreetW)), 1e-4);
+          float fadeAgg = 1.0 - smoothstep(0.15, 0.45, pxM);
+          float fadeMid = 1.0 - smoothstep(1.5, 5.0, pxM);
+          float agg = (stNoise(vStreetW / 0.45) - 0.5) * fadeAgg;
+          float patchN = (stNoise(vStreetW / 7.0) * 0.65 + stNoise(vStreetW / 2.3) * 0.35 - 0.5) * fadeMid;
+          float acrossU = abs(vStreetUv.x - 0.5);
+          float fwU = max(fwidth(vStreetUv.x), 1e-4);
+          float track = 1.0 - smoothstep(0.035, 0.075, abs(acrossU - 0.245));
+          track = mix(track, 0.25, smoothstep(0.03, 0.12, fwU));
+          float edge = smoothstep(0.40, 0.49, acrossU);
+          edge = mix(edge, 0.1, smoothstep(0.05, 0.2, fwU));
+          diffuseColor.rgb *= (1.0 + 0.42 * agg) * (1.0 + 0.24 * patchN)
+            * (1.0 - 0.14 * track) * (1.0 - 0.20 * edge);
+        }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (uStreetNight > 0.001 && vStreetLit > 0.5) {
           float k = floor(vStreetUv.y);
@@ -284,7 +321,7 @@ export class BuildingSystem {
           totalEmissiveRadiance += vec3(1.0, 0.56, 0.20) * (0.11 * pool + 0.004) * uStreetNight;
         }`);
     };
-    this.customRoadMaterial.customProgramCacheKey = () => 'town-streets-night-v1';
+    this.customRoadMaterial.customProgramCacheKey = () => 'town-streets-asphalt-v2';
     this.customRoadMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.customRoadMaterial);
     this.customRoadMesh.frustumCulled = false;
     this.customRoadMesh.receiveShadow = true;
