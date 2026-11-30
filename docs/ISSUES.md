@@ -621,7 +621,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
 | I-A53 | Nanos flank does not look like rock formation; test generative textures | PARKED (AI gen off; gi1 unlanded) |
 | I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
-| I-C38 | Sharper near ortho from cached native z15 | DESIGN (farmland-only near tier) |
+| I-C38 | Sharper near ortho from cached native z15 | IN PROGRESS (nt1, Ajdovščina) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
@@ -976,5 +976,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Chat 2026-12-01 (user direction): "so no ai gen. lets discus how we can use the biger 2.5x resolution for near vew, and lower res fro far vew." / "withowt overloading the gpu" / "can we use the 2.x only for areas with farm land an no for the tree line as those gets the detaul from bump map."
   - AI generation is parked: fm1 was stopped (pid-killed with its container); gi1, tg1c and tg3 are on hold, unlanded.
   - ot1 stopped before baking: its python bake runs hit the approval prompt. Before shots are in its worktree (`.temp/shots/before_brief`). It parameterised the bake script (tile size, window size from meta); unlanded. Its full-theatre rebake (options A/B/C) is superseded by a sparse near tier limited to farmland (design under discussion with the user).
-- Status: DESIGN (sparse farmland-only near tier, see chat 2026-12-01).
+- Design (agreed 2026-12-01): a sparse near tier at native 3.33 m/px (3.2 km / 1024 px tiles), baked only where land use is open (farmland/meadow/vineyard/orchard). Forest, towns and rock keep the 8.33 m imagery plus bump detail. 9 extra layers go into the existing uOrthoTiles array (no new sampler, about +48 MB VRAM). Blend weight = pixel-footprint gate × open-land mask; all knobs are tunables. The colour is low-pass-matched to the far tier.
+- Chat 2026-12-01: "as the sim is uploaded to git ages we decide later what is etter strategy for now do the ajdovscina regon I cna mark stuff for you if you want". Asset storage strategy is deferred; scope is the Ajdovščina region (x -9600..9600, z -6400..12800).
+- Status: IN PROGRESS (nt1 worker, Haiku; the primary runs the bake and shots if the worker is blocked).
 - Gaps: the tiles are tracked in git (63 MB today); a 4x tile count is a repo-size decision for the user.
