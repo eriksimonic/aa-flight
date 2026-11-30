@@ -166,6 +166,40 @@ export const ALBEDO_BASE = /* glsl */`
       satW = max( satW, oHD.z );
     }
   }
+  // Near tier (I-C38): farmland-only 3.3 m/px tiles layered over the HD drape
+  // where the screen footprint is fine enough to resolve them. Weight =
+  // footprint fade x near window/tile validity x landuse cultivation mask x the
+  // landuse gate. Footprint uses the screen derivative in metres per pixel.
+  // NB: smoothstep(fpLo, fpHi, ...) with the inverted fade is written as
+  // 1 - smoothstep(lo, hi, ...) because GLSL leaves edge0 >= edge1 undefined.
+  vec3 oNear = vec3( 0.0 );
+  float oNearLayer = 0.0;
+  float nearW = 0.0;
+  vec2 oNearDdx = dFdx( terrP ) * ( uOrthoNearTex.y / uOrthoNearGrid.z );
+  vec2 oNearDdy = dFdy( terrP ) * ( uOrthoNearTex.y / uOrthoNearGrid.z );
+  float nearFoot = max( length( dFdx( terrP ) ), length( dFdy( terrP ) ) );
+  if ( uOrthoFlags.w > 0.5 && uOrthoFlags.x > 0.5 && uOrthoNearEnabled > 0.5 && uOrthoNearGrid.w > 0.5 ) {
+    float footW = 1.0 - smoothstep( uOrthoNearFpLo, uOrthoNearFpHi, nearFoot );
+    vec2 nC = ( terrP - uOrthoNearGrid.xy ) / uOrthoNearGrid.z;
+    vec2 nI = floor( nC );
+    vec2 nL = mod( nI, uOrthoNearGrid.w );
+    // Near layers sit after the far N*N block (N = uOrthoTileGrid.w).
+    int nLayer = int( uOrthoTileGrid.w * uOrthoTileGrid.w + nL.x + uOrthoNearGrid.w * nL.y + 0.5 );
+    float nId = nI.x + nI.y * uOrthoNearTex.w;
+    float nOk = abs( uOrthoTileId[ nLayer ] - nId ) < 0.5 ? uOrthoTileFade[ nLayer ] : 0.0;
+    vec2 nWin = min( terrP - uOrthoNearWin.xy, uOrthoNearWin.zw - terrP );
+    float nWinW = smoothstep( 0.0, 300.0, min( nWin.x, nWin.y ) );
+    // Cultivated cover (landuse R) minus any forest/rock/urban cover in G/B/A.
+    // The baked field mask already limits the near tile to fields, so the runtime
+    // land-use gate is optional (ortho.near.landuseMask, default 0 = off).
+    float cultMRaw = smoothstep( uOrthoNearMaskLo, uOrthoNearMaskHi, luTex.r )
+                   * ( 1.0 - clamp( luTex.g + luTex.b + luTex.a, 0.0, 1.0 ) );
+    float cultM = mix( 1.0, cultMRaw, uOrthoNearLanduseMask );
+    nearW = footW * nWinW * nOk * cultM * luGate * uOrthoNearStrength;
+    oNear = vec3( nC - nI, nearW );
+    oNearLayer = float( nLayer );
+    satW = max( satW, nearW );
+  }
   // Shorelines: over water the terrain mesh is sunk to the seabed, so the
   // imagery must fade back into the coastal seabed tint instead of showing a
   // satellite sea surface under the ocean plane. Hoisted because it is part of

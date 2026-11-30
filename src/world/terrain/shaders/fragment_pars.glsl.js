@@ -33,8 +33,9 @@ uniform sampler2DArray uOrthoTiles;
 uniform vec4 uOrthoTileGrid;   // x0, z0, tileM, N
 uniform vec4 uOrthoTileTex;    // gutter uv, interior uv scale, shimmer scale, cols
 uniform vec4 uOrthoTileWin;    // resident window xMin, zMin, xMax, zMax (m)
-uniform float uOrthoTileId[ 36 ];
-uniform float uOrthoTileFade[ 36 ];
+// Layers 0..35 far (N*N), 36..44 near (K*K, K = 3); see ortho_tiles.js.
+uniform float uOrthoTileId[ 45 ];
+uniform float uOrthoTileFade[ 45 ];
 uniform sampler2D uOrthoReg;
 uniform sampler2D uOrthoMacro;
 uniform vec4 uOrthoHDBounds;
@@ -42,6 +43,18 @@ uniform vec4 uOrthoRegBounds;
 uniform vec4 uOrthoMacroBounds;
 uniform vec3 uOrthoBlend;   // x hd, y regional, z macro edge fade (m)
 uniform vec4 uOrthoFlags;   // x hasHD, y hasRegional, z hasMacro, w enabled
+// Near tier (farmland-only 3.3 m/px tiles, same texture array). grid: x0, z0,
+// tileM, K (w = 0 disables). tex: gutter uv, interior uv scale, shimmer, cols.
+uniform vec4 uOrthoNearGrid;
+uniform vec4 uOrthoNearTex;
+uniform vec4 uOrthoNearWin;    // resident near window xMin, zMin, xMax, zMax (m)
+uniform float uOrthoNearEnabled;
+uniform float uOrthoNearFpLo;  // m/px: full near detail at or below this footprint
+uniform float uOrthoNearFpHi;  // m/px: near detail gone at or above this footprint
+uniform float uOrthoNearStrength;
+uniform float uOrthoNearMaskLo;
+uniform float uOrthoNearMaskHi;
+uniform float uOrthoNearLanduseMask; // 0 = no land-use gate (field mask is baked), 1 = full gate
 
 // In-game F9 Terrain & Color Paint Editor: same world->uv convention as the
 // ortho tiers (flipY = false, row 0 == zMin), so painted strokes land exactly

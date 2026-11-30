@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { TERRAIN_DETAILS } from './palettes.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, LAKE_META_URL, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
-import { OrthoTileStreamer, ORTHO_TILES_META_URL } from './ortho_tiles.js';
+import { OrthoTileStreamer, ORTHO_TILES_META_URL, ORTHO_NEAR_META_URL } from './ortho_tiles.js';
 import { buildUrbanNightLights, buildTownGlowSources } from './night_lights.js';
 import { TownGlowVolume, findBrightTowns } from './town_glow_volume.js';
 
@@ -586,8 +586,8 @@ export class TerrainTextureMethods {
     loader.setCrossOrigin('anonymous');
     const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
     const getJson = (url) => fetch(url).then((res) => (res.ok ? res.json() : null)).catch(() => null);
-    Promise.all([getJson(this._orthoMetaUrl), getJson(ORTHO_TILES_META_URL)])
-      .then(([meta, tileMeta]) => {
+    Promise.all([getJson(this._orthoMetaUrl), getJson(ORTHO_TILES_META_URL), getJson(ORTHO_NEAR_META_URL)])
+      .then(([meta, tileMeta, nearMeta]) => {
         const resolved = {};
         for (const key of ['regional', 'macro']) {
           const m = (meta && meta[key]) || {};
@@ -597,7 +597,8 @@ export class TerrainTextureMethods {
         // get a smaller window), 0 disables it.
         const win = this.orthoTileWindow | 0;
         if (tileMeta && tileMeta.version === 1 && win >= 2) {
-          this._orthoTiles = new OrthoTileStreamer(tileMeta, this.detailUniforms, win);
+          // Near tier (I-C38): optional second meta; absent file = far tier only.
+          this._orthoTiles = new OrthoTileStreamer(tileMeta, this.detailUniforms, win, nearMeta || null);
         }
         return Promise.all([
           load(resolved.regional).catch(() => null),

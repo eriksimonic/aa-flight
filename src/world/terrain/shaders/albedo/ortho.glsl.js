@@ -42,6 +42,16 @@ export const ALBEDO_ORTHO = /* glsl */`  // 3c) Real satellite ortho-imagery dra
                     textureGrad( uOrthoTiles, vec3( tUv, oHDLayer ), oHDdx * tGradK, oHDdy * tGradK ).rgb,
                     oHD.z );
     }
+    if ( oNear.z > 0.0 ) {
+      // Near tier: same uv/shimmer convention as the far HD tile, gradients
+      // from the near tile grid (oNearDdx/Ddy), weight already folds in fade.
+      vec2 nUv = uOrthoNearTex.x
+               + clamp( oNear.xy + airShimmer * uOrthoNearTex.z, 0.0, 1.0 ) * uOrthoNearTex.y;
+      float nGradK = exp2( distMipBias * 0.85 );
+      satRgb = mix( satRgb,
+                    textureGrad( uOrthoTiles, vec3( nUv, oNearLayer ), oNearDdx * nGradK, oNearDdy * nGradK ).rgb,
+                    oNear.z );
+    }
 
     // Baked imagery already carries its own shadow; Three.js Lambert adds sun
     // and hemisphere on top, so lift the satellite shadows a touch and keep a
