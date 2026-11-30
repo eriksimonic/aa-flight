@@ -1,0 +1,595 @@
+# Issue tracker — every user report (F8 annotations + chat)
+
+Rules (see `AGENTS.md`): every new annotation or chat report gets an entry here the moment it arrives.
+Status flow: OPEN → IN-PROGRESS (worker) → LANDED-UNVERIFIED (commit on main) → CLOSED (commit on main AND verified by
+shot/test/measurement, how verified written in the entry). Partial fixes stay OPEN with **Gaps** filled in.
+Entry format: Source · User said (verbatim) · Where · Expected · Status · Evidence · Gaps.
+Initial audit 2026-11-30 (annotation entries I-A**, chat entries I-C**; I-C12..17 duplicate I-A29/A25/A24/A28/A27 — the
+I-A entry is canonical).
+
+# Part A — F8 annotations
+
+# Issues from user annotations: audit against main (task i1)
+
+Scope: all annotation dirs in `.temp/annotations/` (**42 dirs found, not the 44 in the brief**; all 42 read). Commits checked by subject against `git log --since=2026-11-29` on main (HEAD e42ce92). Reports in `.temp/tasks/*.md` read where they bear on the status. Diffs were NOT re-read for every commit: where a status is LANDED-UNVERIFIED, the commit subject is the only evidence and the diff still needs a look. Chat-sourced items are not in this audit (annotations only) except where the ledger links them.
+
+Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry has a main commit plus a measured verification that covers every mark).
+
+---
+
+### I-A01 Mountain cast shadows
+- Source: annotation 20261130-175314-jcl (2026-11-30 17:53) | "casting shadows from the mountains"
+- User said: "casting shadows from the mountains"
+- Where: Čepovan / Gorenja Trebuša (jcl, 2 marks)
+- Expected: Terrain should cast real shadows from surrounding mountains.
+- Status: LANDED-UNVERIFIED (c3445df, 26623c2)
+- Evidence: c3445df "real mountain shadows via CPU horizon sweep around the camera"; 26623c2 tunes the CPU budget to 1.5 ms/frame and adds a terrain shadow test to `npm test`. Both are on main.
+- Gaps: no before/after shot for the jcl view in the reports. Mark 1 of jcl ("river width is wrong") is a river issue, tracked as I-A02.
+
+### I-A02 Rivers too wide or not rendered
+- Source: annotations 20261130-175314-jcl (mark 1), 20261130-175715-9we (2026-11-30 17:57), 20261130-180258-xkh (2026-11-30 18:02)
+- User said: "rvers to wide" (9we, Trtnik/Podbrdo); "not rendered river or to wide river." (xkh, Oleis/Orsaria); "river width is wrong" (jcl mark 1, Čepovan)
+- Where: Trtnik/Podbrdo; Oleis/Orsaria (Natisone, IT); Čepovan
+- Expected: Rivers drawn at real widths and present where they exist, including the Natisone.
+- Status: OPEN
+- Evidence: 01ed683 "real river widths stored without texel inflation, thin streams drawn as energy-conserving lines" is the main fix for widths. `.temp/tasks/ledger.md` shows r1 (xkh) as OPEN, "was dropped". No r1 report exists in `.temp/tasks/`, so the Natisone case was never checked.
+- Gaps: Natisone (xkh) not rendered: unchecked. Trtnik/Čepovan widths: unchecked against the new widths. Needs a shot of the xkh and 9we views.
+
+### I-A03 River colour and black patches
+- Source: annotation 20261130-180401-c2s (2026-11-30 18:04); also 20261130-180258-xkh mark 3
+- User said: "2. almost correctly rendered river, but needs color adjustmant. 3. black patchers, this is not correct."
+- Where: Selo / Batuje (c2s, 3 marks); Vipava valley (ledger)
+- Expected: river colour matches the photo; no black patches on rivers.
+- Status: OPEN
+- Evidence: 92cf41c "photo-tinted river colour" addresses mark 2 (colour). Ledger shows c2s as "landed 92cf41c"; r1 checks it (OPEN).
+- Gaps: mark 3 (black patches) has no commit that names it. Colour fix not verified visually.
+
+### I-A04 Vegetation texture in riverbeds
+- Source: annotation 20261130-175755-t7d (2026-11-30 17:57) | "texture in the rover bed as a vegetation.."
+- User said: "texture in the rover bed as a vegetation.."
+- Where: Modrejce / Poljubinj (t7d, 2 marks)
+- Expected: Riverbeds should read as gravel/water, not vegetation.
+- Status: OPEN
+- Evidence: none found. The river commits (01ed683, 92cf41c) do not mention vegetation or the riverbed.
+- Gaps: both marks unaddressed.
+
+### I-A05 Roads blended with satellite data
+- Source: annotation 20261130-175412-51p (2026-11-30 17:54) | "roas must be a blend of satalite data and our roads implementaion"
+- User said: "roas must be a blend of satalite data and our roads implementaion"; marks "black road ok" and "no road, satalite texture"
+- Where: Logatec / Kalce (51p)
+- Expected: Roads are a blend of the satellite texture and the roads model, so roads appear where the photo shows them.
+- Status: LANDED-UNVERIFIED (a03bedf)
+- Evidence: a03bedf "blend baked asphalt with the satellite photo instead of painting over it". Matches the request in intent.
+- Gaps: "no road, satellite texture" mark (road absent in model) is not checked by any commit.
+
+### I-A06 Texture filtering, jagged look
+- Source: annotation 20261130-175535-mca (2026-11-30 17:55) | "texture filtering what woudl make less jagged"
+- User said: "texture filtering what woudl make less jagged"
+- Where: Ajdovščina (mca)
+- Expected: Less aliasing and jaggies on textures at distance.
+- Status: OPEN
+- Evidence: 9c5e41e "native render scale, lens supersampling, thresholded FXAA + CAS" is related but is not texture filtering. Nothing names texture mip or anisotropic filtering.
+- Gaps: texture filtering not addressed explicitly. Needs a check of mip/anisotropy settings.
+
+### I-A07 Trees above 1500 m and on white slopes
+- Source: annotation 20261130-175616-yge (2026-11-30 17:56) | "tress above 1500m elevation not realy a thing. or on a white slopes."
+- User said: "tress above 1500m elevation not realy a thing. or on a white slopes."
+- Where: Rut / Lisec (yge)
+- Expected: No trees above the treeline (~1500 m); none on snow-covered slopes.
+- Status: LANDED-UNVERIFIED (793e05d)
+- Evidence: 793e05d "treeline (conifers thin out 1350-1550 m, broadleaf ends ~1300 m)". Constants TREELINE_START_M 1350, TREELINE_END_M 1550 (`.temp/tasks/fix_d_treeline.md`).
+- Gaps: "white slopes" (snow) is not addressed; no commit mentions snow.
+
+### I-A08 Missing towns and quarry detail
+- Source: annotation 20261130-180005-iw3 (2026-11-30 18:00) | "missing town, quory details, of we can inferr."
+- User said: "missing town, quory details, of we can inferr."
+- Where: Dragovica / Anhovo (iw3, 2 marks)
+- Expected: Missing towns appear; quarry detail is inferred from data where possible.
+- Status: OPEN
+- Evidence: a520db6 "Buildings + town streets baked over the whole theatre area (664k footprints, was 280k in named towns only)" covers the missing-town part, probably.
+- Gaps: quarry detail not addressed. Town coverage at Dragovica not checked.
+
+### I-A09 Cloud artefacts in satellite data
+- Source: annotation 20261130-180051-q9z (2026-11-30 18:00) | "artifact in satalite data as couds ware apssing over."
+- User said: "artifact in satalite data as couds ware apssing over."
+- Where: Golo Brdo (q9z)
+- Expected: Cloud shadows/patches baked into the satellite ortho are removed.
+- Status: LANDED-UNVERIFIED (95ab70d)
+- Evidence: 95ab70d "clean seams and cloud patches in ortho tiles (clean_ortho_tiles.py), re-baked tiles".
+- Gaps: no before/after shot at Golo Brdo in the reports.
+
+### I-A10 Cultivated land looks like a repeated pattern; low-res data
+- Source: annotation 20261130-180153-176 (2026-11-30 18:01) | "low res data, can we fix this with some textures for cultivated ares should not look like a repeted landscae."
+- User said: "low res data, can we fix this with some textures for cultivated ares should not look like a repeted landscae."
+- Where: Firmano (176, 2 marks)
+- Expected: Farmland varies per field and does not look tiled. Low-res data is handled with textures.
+- Status: LANDED-UNVERIFIED (ae4ec1f, bb7cec2)
+- Evidence: ae4ec1f "per-parcel tone and furrow variation on farmland"; bb7cec2 band-limits the row/furrow patterns (moire fix).
+- Gaps: "low res data" part is not addressed by these commits. Verification not in the reports.
+
+### I-A11 Rendering defects and green blob
+- Source: annotation 20261130-180231-bvi (2026-11-30 18:02) | "defects in rendering and what is tis green blob?>"
+- User said: "defects in rendering and what is tis green blob?>"
+- Where: Cividale del Friuli (bvi, 4 marks)
+- Expected: Explanation or fix for the green blob and the rendering defects.
+- Status: OPEN
+- Evidence: none. No report in `.temp/tasks/` covers Cividale.
+- Gaps: all 4 marks unchecked. Needs a view of bvi annotated.png.
+
+### I-A12 Roads missing, wrong or distorted near Nanos / Podnanos
+- Source: annotation 20261130-181901-1n2 (2026-11-30 18:19) | "bad texture"; annotation 20261130-181922-2sh (2026-11-30 18:19) | "mising, wrong or distoreted roads"
+- User said: "bad texture" (1n2, Nanos); "mising, wrong or distoreted roads" (2sh, 6 marks, Podnanos/Nanos)
+- Where: Podnanos / Nanos / Razdrto
+- Expected: Roads present and aligned with the photo; texture not bad.
+- Status: OPEN
+- Evidence: `.temp/tasks/d_roads_nanos.report.md` diagnosed the trunk road drawn 30–50 m off from the photo road (misaligned). No fix commit targets this. b39ef3b and d72cb76 touch road widths and bridges, not alignment.
+- Gaps: alignment is the cause found and not fixed. "bad texture" (1n2) not addressed.
+
+### I-A13 Airfield wrongly positioned (LJAJ)
+- Source: annotation 20261130-180637-8qa (2026-11-30 18:06) | "1,2 airfeald wrongly positioned."
+- User said: "1,2 airfeald wrongly positioned."
+- Where: Ajdovščina (8qa, 2 marks)
+- Expected: Both airfield marks sit at the real field position.
+- Status: LANDED-UNVERIFIED (ccfa66f)
+- Evidence: ccfa66f "LJAJ/LJPO/LJDI as grass strips from theatre config ..., LJAJ position/heading fixed". `.temp/tasks/fix_l2_airfield_runtime.md` records LJAJ moved from (-450,-130) to (-22.8,-176).
+- Gaps: mark 2 (LJPO / second airfield) not separately confirmed.
+
+### I-A14 Airfield furniture on the highway and in town
+- Source: annotation 20261130-182327-sm0 (2026-11-30 18:23) | "the airfield is till tower on the higway, hangars in the middle of town.."
+- User said: "the airfield is till tower on the higway, hangars in the middle of town.."
+- Where: Ajdovščina (sm0, 2 marks at world (-39,265) and (-206,403))
+- Expected: Tower, terminal and hangars sit on the airfield, not on the highway or in town.
+- Status: LANDED-UNVERIFIED (edd6e2e)
+- Evidence: edd6e2e "Airports: airfield furniture layout". `.temp/tasks/l3_airfield_furniture.md` identified the cause (fixed offsets from runway). Whether the layout follows the runway was not checked in a shot.
+- Gaps: no shot confirms the tower is off the H4 and the hangars are off the town.
+
+### I-A15 Trees rendered from far away: wasteful
+- Source: annotation 20261130-180715-qy5 (2026-11-30 18:07) | "nosense to render small trees from such distance bump map is doing great"; annotation 20261130-181648-kac (2026-11-30 18:16) | "trees rendered from this distance waste of comute..."
+- User said: "nosense to render small trees from such distance bump map is doing great" (qy5, Stomaž); "trees rendered from this distance waste of comute..." (kac, Vipava)
+- Where: Stomaž; Vipava
+- Expected: Small distant trees are not drawn as 3D; terrain shading carries forest at distance. Performance cost avoided.
+- Status: LANDED-UNVERIFIED (d078337, 13c748c)
+- Evidence: d078337 fades 3D trees by projected size; 13c748c fades them fully under 4 px. e26bc53 (cap at 5.2 km) was reverted by 6f4ac04, so no distance cap remains.
+- Gaps: the performance benefit is not measured in the reports. The reverted cap means trees beyond 5.2 km may still be built.
+
+### I-A16 Highway lanes and road colour
+- Source: annotation 20261130-180601-7up (2026-11-30 18:06) | "higway ridge there is a bridge but no two lane, it needs to be infered from the street width and te color is to dark, depends on time of day"
+- User said: "higway ridge there is a bridge but no two lane, it needs to be infered from the street width and te color is to dark, depends on time of day"
+- Where: Vipavski Križ (7up, 2 marks)
+- Expected: Dual carriageways are inferred from street width. Road colour is correct for the time of day.
+- Status: OPEN
+- Evidence: b39ef3b "real carriageway widths, dual-carriageway split from width, lighter motorway asphalt" covers the lane split and the colour. Night road colour by time of day is not named in any commit.
+- Gaps: the bridge over the highway at Vipavski Križ not checked. Time-of-day colour not addressed.
+
+### I-A17 City lights too dim or missing in towns
+- Source: annotation 20261130-180813-ma4 (2026-11-30 18:08) | "city lights to dimm I will add nother shot from lyoublana after this one."; annotation 20261130-181005-c9v (2026-11-30 18:10) | "no lights it should be more then that for a city"; annotation 20261130-181033-tso (2026-11-30 18:10) | "ljubalana no lights again"
+- User said: "city lights to dimm ..." (ma4, Žapuže/Ajdovščina); "no lights it should be more then that for a city" (c9v, Stara vas); "ljubalana no lights again" (tso)
+- Where: Žapuže / Ajdovščina; Stara vas; Ljubljana
+- Expected: Towns and cities at night show clearly visible lights, Ljubljana included.
+- Status: LANDED-UNVERIFIED (f75a87d, 1d2d01f, 23b3df2, cf70da2, 240e353)
+- Evidence: f75a87d "brighter, distance-compensated city glow + lit streets"; 1d2d01f window lights and lamps; 23b3df2 lit town streets; cf70da2 lit streets from altitude; 240e353 volumetric town glow.
+- Gaps: no Ljubljana shot in the reports (tso and the follow-up shot were never checked). Brightness is a judgement call the user has not confirmed.
+
+### I-A18 Small villages and rural settlements not bright enough
+- Source: annotation 20261130-183017-2c8 (2026-11-30 18:30) | "jsut a fiew small vilages under 200objects or rual setlemants are not so bright at night, this is not only for tthis 12 but for all the curretn and new"
+- User said: "jsut a fiew small vilages under 200objects or rual setlemants are not so bright at night, this is not only for tthis 12 but for all the curretn and new"
+- Where: 12 marks across the theatre
+- Expected: Small and rural settlements are lit at night across the whole theatre.
+- Status: OPEN
+- Evidence: add4a8d "weight city-night bake by settlement size (small villages/rural dimmer)". This goes the other way for small villages: it makes them dimmer, not brighter. The note is ambiguous, so the direction is unconfirmed.
+- Gaps: direction conflict with add4a8d must be settled with the user before this can be called done. All 12 marks unchecked.
+
+### I-A19 Texture joining problem (Novi Svet)
+- Source: annotation 20261130-181121-q0c (2026-11-30 18:11) | "texture joining problem"
+- User said: "texture joining problem"
+- Where: Novi Svet (q0c)
+- Expected: Seams between texture tiles are invisible.
+- Status: OPEN
+- Evidence: 95ab70d "clean seams ... in ortho tiles" may cover it, but it was not checked at Novi Svet.
+- Gaps: unverified. Needs a view of q0c.
+
+### I-A20 Precise time setting (±1 h)
+- Source: annotation 20261130-181218-am7 (2026-11-30 18:12) | "add a more precise tie setting no is +-1h"; chat (2nd) per ledger
+- User said: "add a more precise tie setting no is +-1h"
+- Where: global
+- Expected: Time of day can be set to a precision finer than one hour.
+- Status: IN-PROGRESS (t2). Ledger: d50cff2 landed, but the chat says the T overlay is not discoverable or working, so it was reopened.
+- Evidence: 091a936 (Shift/Ctrl step 10/1 min, 5-minute sliders); d50cff2 (T opens exact entry). Ledger shows t2 IN-PROGRESS.
+- Gaps: the user still cannot set precise time from the UI as they expect (slider above the Free Cam bar).
+
+### I-A21 Moon phases and sun position from location and date
+- Source: annotation 20261130-181311-h0o (2026-11-30 18:13) | "moon is always full, can we use the rotain caclualton to get the moon phases days and the current day sun position ragarding the location and the lenght of the day and night"
+- User said: "moon is always full, can we use the rotain caclualton to get the moon phases days and the current day sun position ragarding the location and the lenght of the day and night"
+- Where: global (sky pin)
+- Expected: Moon phase from date; sun position and day length from location and date.
+- Status: LANDED-UNVERIFIED (62447ec)
+- Evidence: 62447ec "real sun/moon ephemeris for theatre location and date (moon phases, day length)". Also 9467e97 date-aware day parts.
+- Gaps: moon phase not checked on a known date in a shot.
+
+### I-A22 Stars as a static, correct map
+- Source: annotation 20261130-181415-ccw (2026-11-30 18:14) | "stars can be a static map ... so we have always correct stars and first last stars at dusk and susnset"
+- User said: "stars can be a static map ... so we have always correct stars and first last stars at dusk and susnset"
+- Where: global (sky pin)
+- Expected: Real star catalogue with correct sidereal positions; first and last stars visible at dusk and sunset.
+- Status: LANDED-UNVERIFIED (48cc0bb, 6e04fe6)
+- Evidence: 48cc0bb "BSC5 star catalogue (stars.bin) and StarField module"; 6e04fe6 wires it into the sky and replaces procedural stars.
+- Gaps: dusk/dawn star visibility not checked in a shot.
+
+### I-A23 Sharp city lights with haze spill
+- Source: annotation 20261130-182630-fuz (2026-11-30 18:26) | "this still does not look correct, as the light are sharp in reality jsut the haze is soemthing that spils out..."
+- User said: "this still does not look correct, as the light are sharp in reality jsut the haze is soemthing that spils out..."
+- Where: Branik (fuz)
+- Expected: Point lights stay sharp; haze glow spills out separately.
+- Status: LANDED-UNVERIFIED (381b51f)
+- Evidence: 381b51f "sharp point city lights with separate haze spill (citylights.glsl.js)". This matches the request.
+- Gaps: no Branik before/after in the reports.
+
+### I-A24 Trieste at night: black holes in the city
+- Source: annotation 20261130-182856-i9a (2026-11-30 18:28) | "the look of a city at night light with some black holes, how can we make this looking like in real life."
+- User said: "the look of a city at night light with some black holes, how can we make this looking like in real life."
+- Where: Trieste (i9a, camera -4148,3110,19514, box centre -7467,26318)
+- Expected: Trieste at night has no black holes inside the built-up area.
+- Status: OPEN (partial)
+- Evidence: 02c1598 (low sodium fallback on built-up land-use with no baked glow); a26a07a (raise far area/dark-pocket floors); 5134fd0 (far-facade glow). `.temp/tasks/n7.report.md` measured +1 to +2 luma in H3/H4/H5 and states "partial against target". The ledger says LANDED for 02c1598, but the n7 report does not support calling it done.
+- Gaps: holes H3–H5 remain dim (+1–2 luma against a +4 target). H2 is open sea, so darkness there is correct.
+
+### I-A25 Trieste "weird look" and distance mismatch
+- Source: annotation 20261130-185407-wwy (2026-11-30 18:54) | "triste wierd look"; annotation 20261130-185448-ujv (2026-11-30 18:54) | "aha this is the problem as differen render on different distance"
+- User said: "triste wierd look" (wwy, 18.7 km); "aha this is the problem as differen render on different distance" (ujv, ~4 km)
+- Where: Trieste / Muggia (wwy camera -19697,14709,25529, box -8536,28817)
+- Expected: The town looks the same at all distances; no hard blotches over rural land.
+- Status: OPEN
+- Evidence: `.temp/tasks/w1.report.md` diagnosed the cause: window/yard lights in `citylights.glsl.js:65-93` supply about 12 of the ~20 luma in the box, with a hard onset and no distance fade. No fix applied. `.temp/tasks/w3_distance_match.md` is the follow-up (w5, OPEN).
+- Gaps: no fix landed. The w1 report says the fix is a tuning decision for the primary agent.
+
+### I-A26 Distant and close ground colour and geometry disagree (Batuje, Žapuže)
+- Source: annotation 20261130-183912-9cp (2026-11-30 18:39) | "the ditant and close gometry do not agree"; annotation 20261130-183929-350 (2026-11-30 18:39) | "see?"; annotation 20261130-183959-7w5 (2026-11-30 18:39) | "the distant colors do not agree with the close geometry"
+- User said: "the ditant and close gometry do not agree" (9cp, Batuje); "see?" (350, same spot closer); "the distant colors do not agree with the close geometry" (7w5, Žapuže)
+- Where: Batuje (9cp, 350); Žapuže (7w5, camera -2489,2436,-484, pin 1507,103,397)
+- Expected: Close HD ortho and the far regional colour match; no visible seam between them.
+- Status: OPEN (partial)
+- Evidence: 0483bb1 "colour-match HD tiles to the regional tier (drop legacy HD reference), ±70 km tier defaults". `.temp/tasks/d_fix.report.md` shows the change (far mean diff up to 14 on zap_far_7w5) and that the blue channel is still clamped at the floor in 58.5% of cells. It asks for a decision on GAIN_MIN.
+- Gaps: blue-channel clamp unresolved; the report asks the user to confirm far-view appearance.
+
+### I-A27 Floating bridge over the H4 near Vipava
+- Source: annotation 20261130-184949-737 (2026-11-30 18:49) | "bridge falyin over the ground.."
+- User said: "bridge falyin over the ground.."
+- Where: Vipava H4 viaduct (737)
+- Expected: Bridge deck sits on its piers or ground, not floating.
+- Status: LANDED-UNVERIFIED (e42ce92)
+- Evidence: e42ce92 "lay low-clearance (<3 m, dry) bridge spans flush without piers; 40 m approach stubs in bridges-only mode". `.temp/tasks/b2.report.md` open items: stub count (7,421) and the flush change to hill spans alter the bridge network; "confirm before landing"; ramp code inert for land spans.
+- Gaps: b2 asked for confirmation that the change is acceptable. No shot of the H4 viaduct in the reports.
+
+### I-A28 Bright 3D buildings at night (Muggia / Caresana / Mattonaia)
+- Source: annotation 20261130-185520-u0d (2026-11-30 18:55) | "bright 3d buildings eent at night"
+- User said: "bright 3d buildings eent at night"
+- Where: Muggia / Caresana / Mattonaia (u0d camera -10774,3457,26199, hdg 122, pitch -25, date 2026-12-17 06:05)
+- Expected: Far footprint buildings are dark at night like real buildings.
+- Status: OPEN
+- Evidence: a8a0118 "drive far footprint material with sky/night uniforms". `.temp/tasks/k2.report.md` says the fix was applied and tested, but the noon acceptance criterion FAILED (mean diff 1.07, required < 0.2). `.temp/tasks/n6.report.md` states `footprint_city/system.js` never sets `uLightOn`/`uNight` on `farMaterial`, a pre-existing gap.
+- Gaps: noon regression (1.07) not resolved in any report. farMaterial uniform gap is open. Night result not measured against the new commit.
+
+### I-A29 Small light sources too bright and too wide
+- Source: annotation 20261130-192539-ef3 (2026-11-30 19:25) | "the bridghtnes and radius of small light sources is to to widen, i am making anoder shot."; annotation 20261130-192602-t3b (2026-11-30 19:26) | "this does not look natural" (pitch -87)
+- User said: "the bridghtnes and radius of small light sources is to to widen..." (ef3, Šebrelje/Stopnik, 5 marks); "this does not look natural" (t3b, pitch -87)
+- Where: Šebrelje / Stopnik
+- Expected: Small lights are less bright and narrower in radius.
+- Status: OPEN (l1, not started or landed per ledger)
+- Evidence: `.temp/tasks/l1_small_lights.md` is the task brief. The ledger lists l1 as OPEN. 381b51f (sharp point lights) may affect radius but was not aimed at this.
+- Gaps: all 5 marks and the t3b look unaddressed.
+
+### I-A30 Annotator: distance from camera and persist F8 across reloads
+- Source: annotation 20261130-183253-ls2 (2026-11-30 18:32) | "need to persist" (pin text: add distance from camera, persist F8 if UI restarts)
+- User said: "can you add to this annotation tool distance from camera to the pin or element that I made, and if the UI restarts the F8 needs to persist"
+- Where: global (annotator tool)
+- Expected: Each mark shows its camera distance; F8 drafts survive a UI reload.
+- Status: LANDED-UNVERIFIED (2eac1a4, be71e13)
+- Evidence: 2eac1a4 "show camera distance per mark, persist F8 drafts across reloads". `.temp/tasks/u1_annotator_distance_persist.md` specifies the verification to be done.
+- Gaps: persistence not verified in a browser reload in the reports.
+
+### I-A31 Mission target: tank farm at Zaule/Mattonaia, draw distance 10 km
+- Source: annotation 20261130-183101-vbq (2026-11-30 18:31) | "this can be a nice mission target, so 3d moredls needs to be added."; annotation 20261130-183203-qj8 (2026-11-30 18:32) | "they are alredy, soty but the render distance is to low ... we need at leas 10km render distance."
+- User said: "this can be a nice mission target, so 3d moredls needs to be added." (vbq); "they are alredy, soty but the render distance is to low ... we need at leas 10km render distance." (qj8)
+- Where: Mattonaia / Lacotišče / Zaule (Trieste); marked points (-3595,31203), (-3366,32178), (-4072,31587)
+- Expected: Tank farm visible at 10 km from the aircraft.
+- Status: LANDED-UNVERIFIED (6425e39)
+- Evidence: 6425e39 "far landmark layer (1.8-14 km) so industrial tank farms render from 10 km". `.temp/tasks/t1_target_draw_distance.md` gives the t_10km test view, which requires the tanks to be visible. No result is recorded.
+- Gaps: the 10 km shot in t1 was not recorded. 3D models were already there per the user, so no new models are needed.
+
+### I-A32 City lights at dawn too bright
+- Source: annotation 20261130-183806-bsk (2026-11-30 18:38) | "are the city lights at down to bright?"
+- User said: "are the city lights at down to bright?"
+- Where: Ajdovščina area, ~13.8 km from camera (box world -1055,125,2369)
+- Expected: City lights fade properly toward sunrise and sunset.
+- Status: LANDED-UNVERIFIED (615f119)
+- Evidence: 615f119 "shared sky.lightLevel so city/building/terrain lights fade out by ~+6° sun at dawn". `.temp/tasks/n6.report.md` measured the lights reduce by +2° (mean diff 0.60 vs 0.128 at night). The +6° view shows mean diff 0.33 with no visible change; the residual is unexplained (cloud or time animation), no control render.
+- Gaps: residual diff at +6° not confirmed as lights. Control render still needed.
+
+---
+
+## Summary
+
+| id | title | status |
+|---|---|---|
+| I-A01 | Mountain cast shadows | LANDED-UNVERIFIED (c3445df, 26623c2) |
+| I-A02 | Rivers too wide or not rendered | OPEN |
+| I-A03 | River colour and black patches | OPEN |
+| I-A04 | Vegetation texture in riverbeds | OPEN |
+| I-A05 | Roads blended with satellite data | LANDED-UNVERIFIED (a03bedf) |
+| I-A06 | Texture filtering, jagged look | OPEN |
+| I-A07 | Trees above 1500 m and on snow | LANDED-UNVERIFIED (793e05d) |
+| I-A08 | Missing towns and quarry detail | OPEN |
+| I-A09 | Cloud artefacts in satellite data | LANDED-UNVERIFIED (95ab70d) |
+| I-A10 | Cultivated land repetitive; low-res data | LANDED-UNVERIFIED (ae4ec1f, bb7cec2) |
+| I-A11 | Rendering defects and green blob (Cividale) | OPEN |
+| I-A12 | Roads missing or misaligned (Nanos/Podnanos) | OPEN |
+| I-A13 | Airfield wrongly positioned (LJAJ) | LANDED-UNVERIFIED (ccfa66f) |
+| I-A14 | Airfield furniture on highway and in town | LANDED-UNVERIFIED (edd6e2e) |
+| I-A15 | Distant small trees wasteful | LANDED-UNVERIFIED (d078337, 13c748c) |
+| I-A16 | Highway lanes and road colour at night | OPEN |
+| I-A17 | City lights too dim or missing in towns | LANDED-UNVERIFIED (f75a87d, 1d2d01f, 23b3df2, cf70da2, 240e353) |
+| I-A18 | Small villages not bright enough | OPEN (direction conflicts with add4a8d) |
+| I-A19 | Texture joining problem (Novi Svet) | OPEN |
+| I-A20 | Precise time setting | IN-PROGRESS (t2) |
+| I-A21 | Moon phases and sun from location | LANDED-UNVERIFIED (62447ec) |
+| I-A22 | Static correct stars | LANDED-UNVERIFIED (48cc0bb, 6e04fe6) |
+| I-A23 | Sharp city lights with haze spill | LANDED-UNVERIFIED (381b51f) |
+| I-A24 | Trieste night black holes | OPEN (partial: 02c1598, a26a07a) |
+| I-A25 | Trieste weird look and distance mismatch | OPEN |
+| I-A26 | Distant vs close colour/geometry (Batuje, Žapuže) | OPEN (partial: 0483bb1) |
+| I-A27 | Floating bridge over H4 | LANDED-UNVERIFIED (e42ce92) |
+| I-A28 | Bright 3D buildings at night | OPEN (noon criterion failed; a8a0118) |
+| I-A29 | Small light sources too bright and wide | OPEN (l1) |
+| I-A30 | Annotator distance and persist | LANDED-UNVERIFIED (2eac1a4) |
+| I-A31 | Mission target tanks visible at 10 km | LANDED-UNVERIFIED (6425e39) |
+| I-A32 | City lights at dawn too bright | LANDED-UNVERIFIED (615f119) |
+</content>
+
+# Part C — chat requests
+
+# Chat-request audit (i2) — user chat requests and docs-derived requests vs main
+
+Scope: genuine user chat messages from `.temp/tasks/chat_user_msgs.txt` (typed + queued, 2026-11-30 16:06–18:33 UTC),
+plus user-reported problems in `docs/SESSION_HANDOFF.md`. Evidence: `git log --stat` on main, `.temp/tasks/*.md`,
+`.temp/tasks/ledger.md`. Write-only audit: no src/ edits, no commits.
+
+Timestamps below are the transcript times (UTC, as recorded).
+
+---
+
+### I-C01 Hard paths after moving the folder Desktop → Documents
+- Source: chat (2026-11-30 16:06)
+- User said: "I moed this folder from Dekstop to Docuemnts check that we do not have any hard paths"
+- Where: global
+- Expected: no hard-coded `/home/erik/Desktop` (or `Dekstop`) paths left in the repo; scripts and docs use relative or project-root paths.
+- Status: OPEN
+- Evidence: Working tree (excluding `.temp/`) has no `/home/erik/Desktop` or `Dekstop` strings. But main still has the hard path in `AGENTS.md` §1 Hermes example (`--in /home/erik/Desktop/falcon-infinite`). The working-tree copy of AGENTS.md is modified (uncommitted), so the fix exists only uncommitted.
+- Gaps: Commit the AGENTS.md path fix to main. Then re-grep main (`git grep -n Desktop -- ':!.temp'`) to confirm nothing else remains.
+
+### I-C02 Remove the git worktrees
+- Source: chat (2026-11-30 16:07, queued 16:06:56)
+- User said: "no the work trees can be removed."
+- Where: global (`.temp/wt/`)
+- Expected: stale worktrees removed (`git worktree remove` + prune); only needed ones kept.
+- Status: OPEN
+- Evidence: `git worktree list` still shows `.temp/wt/a1` (ccfa66f), `.temp/wt/l1` (e42ce92), `.temp/wt/t2` (e42ce92), `.temp/wt/w1` (381b51f). These are the workers' worktrees; a1, l1, t2 and w1 have no landed merge.
+- Gaps: Remove each after its worker finishes or its work is merged/abandoned. Do not remove a1/l1/t2/w1 while their workers are still running (a1c, l1, t2, w1 are not yet reported as done).
+
+### I-C03 F8 annotation system and dev-bridge API ("MCP or API" so the agent can call the running app)
+- Source: chat (2026-11-30 16:12)
+- User said: "firs of all in the curren runing npm dev we need to add the mpc or api so we can call it this needs to be nored to the docuetaion, easy task, position distances screen grab with a anottaion for me when I need to explan something to you brin gup a anotation sytem on the current screen I will mark where problems are and you can address them, lets do it like that"
+- Where: global (dev tool; annotations are placed on the live camera view)
+- Expected: (a) a dev API on the running `npm run dev` server that the agent can call for position, distance, screenshot and tool actions; documented. (b) an F8 annotator in the game: user marks the frame (pin/arrow/box/pen), writes what is wrong, and it lands in `.temp/annotations/<id>/` with world positions.
+- Status: LANDED-UNVERIFIED (be71e13, 246881c, 53505ec, 4a2d125, 2b0bcde)
+- Evidence: Commits add the annotator and bridge (`be71e13`, `246881c`, `53505ec`, `4a2d125`, `2b0bcde`). Docs: `docs/features/42-dev-agent-bridge-and-annotator.md` exists per AGENTS.md §1d. Annotation folders exist in `.temp/annotations/` (e.g. `20261130-180258-xkh`), which shows the flow ran end-to-end at least once. Cross-ref: i1 worker task.
+- Gaps: No recorded headless test of the F8 flow on main in the reports reviewed. Verify: press F8 in `npm run dev`, mark, submit, confirm `note.md` + `annotated.png` + `note.json` written.
+
+### I-C04 Annotation hook: delivered straight to the agent when submitted
+- Source: chat (2026-11-30 16:13, queued)
+- User said: "when the anotaton is reised or it cna be event a hook that I press and it is directy passed to you, can we do this I press a button write shit and what is wrong then you process the information"
+- Where: global
+- Expected: submitting an annotation wakes the agent (or is injected into the next prompt) without the user copying anything.
+- Status: LANDED-UNVERIFIED (2b0bcde)
+- Evidence: `2b0bcde` adds the UserPromptSubmit hook (`scripts/dev/annot_hook.mjs`, `.claude/settings.json`) and `scripts/dev/annot_wait.mjs` (exits when an annotation is submitted). AGENTS.md §1d documents both.
+- Gaps: Not verified that `annot_wait.mjs` wakes the agent on a real submission in the current session. Needs one live F8 round-trip.
+
+### I-C05 Annotation/bridge must know which browser tab is active
+- Source: chat (2026-11-30 16:14, queued)
+- User said: "yes but that one is not very good as it does not know wich tab is aktive and I lost a lot of time yesterdy trying to fidle with it."
+- Where: global
+- Expected: bridge calls go to the tab the user is looking at (visible + most recently focused), and `list_tabs`-style check shows which one answers.
+- Status: LANDED-UNVERIFIED (53505ec)
+- Evidence: `53505ec` adds per-tab routing; `node scripts/dev/falcon.mjs tabs` shows `*` for the active tab (AGENTS.md §1d). The `list_tabs` MCP tool returns the active tab.
+- Gaps: Routing to a hidden/background tab with two tabs open is not verified in any report. Verify with two tabs open and focus switched.
+
+### I-C06 Real mountain shadows (if feasible, without breaking the app)
+- Source: chat (2026-11-30 16:59)
+- User said: "e add real mountain shadows if it is posible and wont brake the app."
+- Where: global (Vipava valley terrain)
+- Expected: terrain shadows cast by mountains onto the ground, sun-angle aware, with a frame-time budget that does not break the app.
+- Status: LANDED-UNVERIFIED (c3445df, 26623c2)
+- Evidence: `c3445df` "Terrain: real mountain shadows via CPU horizon sweep" adds `src/world/terrain/terrain_shadow.js` (293 lines), `tests/terrain_shadow_test.mjs` (219 lines), and wires it into `terrainview.js`, `detail_material.js`, `fragment_pars.glsl.js`, `sheen.glsl.js`. `26623c2` sets the CPU budget to 1.5 ms/frame. Spec `.temp/tasks/fix_e_mountain_shadows.md` asked for a 768 grid, 64 m texel, 2.5 ms budget; the tune commit changed the budget.
+- Gaps: No browser screenshot showing shadows on a mountain, and no frame-time measurement recorded. Verify with `scripts/shot.mjs` at a low-sun hour over the Vipava valley, plus a frame-time comparison (`fps` in telemetry).
+
+### I-C07 Max 2 visible messages/toasts on screen
+- Source: chat (2026-11-30 17:36)
+- User said: "the messahes are stacked and overload the ui it woul be betetr of the messages are max 2x visible"
+- Where: global (HUD toast area)
+- Expected: at most 2 toasts visible at once; older ones drop out.
+- Status: LANDED-UNVERIFIED (2fcbe28)
+- Evidence: `2fcbe28` "UI: cap on-screen toasts at 2" adds `src/ui/toasts.js` (166 lines), `tests/toasts_test.mjs`, and changes `src/ui/menu.js` and `style.css`. Spec: `.temp/tasks/u2_message_cap.md`.
+- Gaps: The annotator's own toast (`#falcon-annotator-toast`, single slot) is not routed through the cap, so it can still stack with the game toasts. No screenshot shows the cap in use.
+
+### I-C08 Free Cam: how do I control time? Precise time setting (slider above the bar, 24-hour)
+- Source: chat (2026-11-30 17:37; 17:43; 17:52 queued; 18:32 and 18:32:40 queued — "still I can't set the pricese time… a slider would be greeat voer the bar", "24hrs..")
+- User said: "how canI control time inthe free cam" / "did you crete a worker to add presice time setting to free cam" / "i stull can-t set pprecise time in free camera view" / "still I can't set the pricese time I see the time and data in free camera but I do not have a contrrol for it a slider would be greeat voer the bar," / "24hrs.."
+- Where: global (Free Cam bar)
+- Expected: a visible control above the Free Cam bar: time-of-day slider 00:00–23:59 (24-hour readout HH:MM), live update while dragging, editable HH:MM field, date control, pause/play and "Now". Mouse-first and discoverable.
+- Status: IN-PROGRESS (t2 — worktree `.temp/wt/t2`, no report or commit yet)
+- Evidence: `d50cff2` "Free Cam: T opens exact time/date entry" adds a keyboard-only overlay (`src/ui/clock_entry.js`, `src/sim/clock_entry.js`, `tests/clock_entry_test.mjs`). `index.html` freecam bar has only a `#freecam-clock` readout, with no slider. `#opt-time-slider` exists only in the menu (0–24 range). `src/app/input.js:65–68` binds plain T to `openClockEntry()`. `src/app/input.js:261–264` still makes T cycle the time scale in flight mode (conflicting, undiscoverable). The user reported the problem at 17:37, 17:43, 17:52 and 18:32, so d50cff2 did not solve it. The 17:43 question ("did you create a worker") is answered by the t2 spec, which exists in `.temp/tasks/t2_time_slider.md`, but the work did not land.
+- Gaps: Entire slider panel, date ±1 day buttons, pause/play, Now button, pointer-lock isolation, and 24-hour HH:MM text field are not on main. Time-rate selector optional. Verification in headless Chrome not done. Reopened from d50cff2.
+
+### I-C09 Rivers: bake all rivers in the theater; Soča near Tolmin is bad
+- Source: chat (2026-11-30 18:29); annotation xkh (2026-11-30 18:02:58, id `20261130-180258-xkh`); annotation c2s (mark 3)
+- User said: "did you bke the rivers? the oly baked rivers are so ča and not vent the shole one and vipava hubel .. if I am lookng a soča near tolmin is bad and I posted tih alredy I think things got ovveriddn or forgoten what I reported"
+- Where: xkh — near Orsaria/Natisone, Italy (see `.temp/annotations/20261130-180258-xkh/note.md`); Soča near Tolmin approx lat 46.18 lon 13.73; c2s — Vipava valley (mark 3 "black patches")
+- Expected: every river/canal/named or wide stream in the theater bbox is baked with real width; the whole Soča is present; rivers not too wide; no black patches.
+- Status: OPEN (r1 blocked; r2 re-bake listed as IN-PROGRESS in ledger but no worker report or commit)
+- Evidence: `.temp/tasks/r1.report.md`: r1 blocked. The OSM PBF was unreadable from the worktree, so no re-bake and no shots. Bake edit exists only in a worktree. Main commit `92cf41c` is a photo-tinted river colour only, not a bake change. Bake data on main (`public/media/vipava_water.json`) only covers Soča (partial), Vipava and Hubelj.
+- Gaps: Full re-bake and waterway-type coverage (stream class, width priority) not on main. Soča partial cause not established on main (bbox clip vs name filter vs relation). Xkh too-wide and c2s black patches not re-shot. Ledger lists "r2 IN-PROGRESS" but no such worker report exists; treat as not running.
+
+### I-C10 Dropped reports: keep a validated list and close items only when merged
+- Source: chat (2026-11-30 18:31)
+- User said: "what else was droped, whay I am reporting things if you then drop them, you need to make a list of trhings that are and needs to be implemenetd with may inforamtion and validate and close them afterwrd when the fix is merged in main"
+- Where: global
+- Expected: a tracked list of every report, with evidence, and closure only after the fix is on main and verified.
+- Status: IN-PROGRESS (this audit `issues_chat.md`, `.temp/tasks/ledger.md`)
+- Evidence: this file and `ledger.md` (12 lines). Ledger still marks some items "LANDED" without verification.
+- Gaps: The ledger is not yet a closed-loop process. Every entry here needs a verifier to re-check on main. No item is CLOSED yet.
+
+### I-C11 "What are the open tasks?" (question, not a change request)
+- Source: chat (2026-11-30 17:49)
+- User said: "what are the open tasks"
+- Where: global
+- Expected: an accurate list of open work answered in chat.
+- Status: WONTFIX (question answered in chat; no code change requested). Superseded by this audit.
+- Evidence: Answered in-session; the list is what I-C01…I-C20 now capture.
+- Gaps: None for this item.
+
+### I-C12 Night landscape and distant lights too bright / too wide (small night lights)
+- Source: annotation ef3 and t3b (earlier session, cross-ref ledger); docs SESSION_HANDOFF problem 4 (weak night landscape)
+- User said: "ef3/t3b small lights too wide/bright" (ledger paraphrase; no verbatim quote in chat transcripts)
+- Where: global (Trieste and villages at night)
+- Expected: small town lights read as small points, not wide glow; ground at night readable.
+- Status: OPEN (l1 in worktree `.temp/wt/l1`, no report)
+- Evidence: Landed partially: `02c1598` (night sodium fallback), `a8a0118` (far footprint lit by sky/night uniforms), `e42ce92` (bridges). None shrinks light size; l1 is the task that does.
+- Gaps: small-light width/brightness change not on main; no night shot comparison.
+
+### I-C13 Trieste lights/shape change with distance (wwy/ujv)
+- Source: annotation wwy/ujv (ledger)
+- User said: (annotation note; no chat quote in transcript)
+- Where: Trieste
+- Expected: Trieste looks the same at any distance (no switching look as camera moves).
+- Status: OPEN (w5 running, no report)
+- Evidence: `i9a` Trieste holes fixed in `02c1598`; distance mismatch not addressed on main.
+- Gaps: whole item.
+
+### I-C14 Detail tile size (a1c)
+- Source: ledger item "detail tiles size → a1c"
+- User said: (ledger paraphrase; no verbatim chat quote)
+- Where: global
+- Expected: detail ground tiles at the correct scale.
+- Status: OPEN (a1c, worktree `.temp/wt/a1` shares a1; no report)
+- Evidence: none on main.
+- Gaps: whole item.
+
+### I-C15 Trieste holes (i9a)
+- Source: ledger (annotation i9a)
+- User said: (annotation note)
+- Where: Trieste
+- Expected: no holes in the Trieste night lights.
+- Status: LANDED-UNVERIFIED (02c1598)
+- Evidence: `02c1598` "Night: low sodium fallback on land-use built-up areas with no baked glow (Trieste holes)". Diff touches the night fallback path.
+- Gaps: No before/after shot recorded.
+
+### I-C16 Bright 3D buildings at night (u0d)
+- Source: ledger (annotation u0d)
+- User said: (annotation note)
+- Where: global
+- Expected: buildings at night not glowing too brightly.
+- Status: LANDED-UNVERIFIED (a8a0118)
+- Evidence: `a8a0118` drives the far footprint material with sky/night uniforms.
+- Gaps: No shot recorded.
+
+### I-C17 Floating bridge (737)
+- Source: ledger (annotation 737)
+- User said: (annotation note)
+- Where: global
+- Expected: low-clearance bridges sit on the ground, no floating decks.
+- Status: LANDED-UNVERIFIED (e42ce92)
+- Evidence: `e42ce92` "Roads: lay low-clearance (<3 m, dry) bridge spans flush without piers; 40 m approach stubs in bridges-only mode".
+- Gaps: No shot recorded.
+
+### I-C18 Docs: pink tiled-roof grid over towns, flat grey boxes, near-black roads
+- Source: docs `docs/SESSION_HANDOFF.md` "Problems reported" item 1 (user screenshots)
+- User said: "Towns: a pink tiled-roof grid is stamped over the whole urban mask; buildings are flat grey boxes; roads are near-black ribbons." (paraphrased in handoff doc)
+- Where: global (towns)
+- Expected: rooftops not a pink grid; buildings with real facade read; roads readable.
+- Status: OPEN
+- Evidence: No main commit targets the pink roof pass in `terrainview.js` (~L1664 land-use classes). `e42ce92`/`a8a0118` address night and bridges only. T5a in TODO (building realism) is unchecked.
+- Gaps: Entire item.
+
+### I-C19 Docs: farmland blurry ortho and diagonal stripe lattice
+- Source: docs `docs/SESSION_HANDOFF.md` "Problems reported" item 2
+- User said: (handoff paraphrase) blurry farmland ortho with a regular diagonal stripe lattice over fields, forest and villages.
+- Where: global (farmland)
+- Expected: no stripe lattice; ortho sharp.
+- Status: OPEN
+- Evidence: `a5ad9f7` streams HD ortho tiles (Grado–Ljubljana–Alps–Rijeka); `ortho colour-match` commit `0483bb1` addresses colour only. The stripe pass (field parcels ~L951 / open-land splat ~L1507 in `terrainview.js`) is not changed on main. Handoff notes the headless village shot shows no stripes, so the user's preset must be checked.
+- Gaps: Need user's quality preset (TODO Phase 0). Not reproduced.
+
+### I-C20 Docs: distant trees appear as black dots
+- Source: docs `docs/SESSION_HANDOFF.md` "Problems reported" item 3
+- User said: (handoff paraphrase) trees OK, distant trees read as black dots.
+- Where: global
+- Expected: distant trees blend to a tree-canopy colour, not black.
+- Status: OPEN
+- Evidence: none on main addresses distant tree colour.
+- Gaps: whole item.
+
+### I-C21 Docs: weak night landscape
+- Source: docs `docs/SESSION_HANDOFF.md` "Problems reported" item 4
+- User said: (handoff paraphrase) night landscape weak; very dark ground, bluish urban wash.
+- Where: global
+- Expected: readable night ground with bounded urban wash.
+- Status: OPEN
+- Evidence: partial on main via `02c1598`, `a8a0118` (urban lights/far buildings). Ground darkness not changed.
+- Gaps: ground albedo at night not addressed; no before/after shot.
+
+### I-C22 Docs: volumetric clouds design is bad
+- Source: docs `docs/SESSION_HANDOFF.md` "Problems reported" item 5; `docs/TODO.md` item 8
+- User said: "the design is bad" (TODO quote)
+- Where: global (sky)
+- Expected: a redesigned volumetric cloud system.
+- Status: OPEN
+- Evidence: `src/sim/clouds.js` not changed on main in the reviewed commits.
+- Gaps: whole item.
+
+### I-C23 Docs: HD landscape goal (ortho streamed Grado–Ljubljana–Alps–Rijeka)
+- Source: `a5ad9f7` commit (2026-11-30 00:06 on 11-30); docs `docs/SESSION_HANDOFF.md` ortho notes
+- User said: (goal stated in docs; no separate chat quote)
+- Where: global
+- Expected: HD ortho for the whole regional tier, colour-matched.
+- Status: LANDED-UNVERIFIED (a5ad9f7, 0483bb1)
+- Evidence: `a5ad9f7` streams HD tiles; `0483bb1` colour-matches HD tiles to the regional tier (±70 km defaults).
+- Gaps: no shot comparing tiers recorded.
+
+---
+
+## Summary
+
+| id | title | status |
+|---|---|---|
+| I-C01 | Hard paths after Desktop → Documents move | OPEN |
+| I-C02 | Remove git worktrees | OPEN |
+| I-C03 | F8 annotator + dev bridge API | LANDED-UNVERIFIED (be71e13, 246881c, 53505ec, 4a2d125, 2b0bcde) |
+| I-C04 | Annotation hook delivered to agent | LANDED-UNVERIFIED (2b0bcde) |
+| I-C05 | Bridge routes to the active tab | LANDED-UNVERIFIED (53505ec) |
+| I-C06 | Real mountain shadows | LANDED-UNVERIFIED (c3445df, 26623c2) |
+| I-C07 | Max 2 visible toasts | LANDED-UNVERIFIED (2fcbe28) |
+| I-C08 | Free Cam precise time slider (24-hour) | IN-PROGRESS (t2) |
+| I-C09 | Rivers all baked; Soča near Tolmin | OPEN |
+| I-C10 | Dropped-reports list, validate and close | IN-PROGRESS |
+| I-C11 | "What are the open tasks" | WONTFIX (answered in chat) |
+| I-C12 | Small night lights too wide/bright (ef3/t3b) | OPEN (l1) |
+| I-C13 | Trieste look changes with distance (wwy/ujv) | OPEN (w5) |
+| I-C14 | Detail tile size (a1c) | OPEN (a1c) |
+| I-C15 | Trieste holes (i9a) | LANDED-UNVERIFIED (02c1598) |
+| I-C16 | Bright 3D buildings at night (u0d) | LANDED-UNVERIFIED (a8a0118) |
+| I-C17 | Floating bridge (737) | LANDED-UNVERIFIED (e42ce92) |
+| I-C18 | Towns: pink roof grid, grey boxes, black roads | OPEN |
+| I-C19 | Farmland stripe lattice, blurry ortho | OPEN |
+| I-C20 | Distant trees as black dots | OPEN |
+| I-C21 | Weak night landscape | OPEN |
+| I-C22 | Volumetric clouds design | OPEN |
+| I-C23 | HD ortho landscape goal | LANDED-UNVERIFIED (a5ad9f7, 0483bb1) |

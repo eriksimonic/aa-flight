@@ -16,7 +16,7 @@ Use `--query-file -` with a quoted heredoc so GLSL, quotes, and shell metacharac
 hermes chat --oneshot --yolo \
   --provider alibaba-coding-plan \
   -m deepseek-v4.1-flash-1017 \
-  --in /home/erik/Desktop/falcon-infinite \
+  --in /home/erik/Documents/falcon-infinite \
   --query-file - <<'EOF'
 <clear, scoped task prompt naming exact files, invariants, and verification command>
 EOF
@@ -90,6 +90,13 @@ background** (it exits — and wakes the agent — the moment an annotation is s
 after handling one). Read `note.md` and view `annotated.png`, then address every numbered mark.
 Undelivered annotations are also injected into the next user prompt by the
 `scripts/dev/annot_hook.mjs` UserPromptSubmit hook (`.claude/settings.json`).
+
+### 1e. Issue tracker (mandatory)
+
+Every user report — F8 annotation or chat request — gets an entry in `docs/ISSUES.md` immediately (source, verbatim
+quote, where, expected, status, evidence, gaps). A report is CLOSED only when the fix is on main AND verified
+(shot/test/measurement); otherwise LANDED-UNVERIFIED, or OPEN with gaps for partial fixes. Check the tracker before
+reporting work as done or answering "what is open".
 
 ## 2. Project Verification & Invariants
 
