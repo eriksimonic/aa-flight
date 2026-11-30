@@ -36,9 +36,27 @@ osm = osm_local.query(
     BBOX,
     ways=[[("waterway", {"river", "canal", "stream"})],
           [("natural", {"water"})],
-          [("waterway", {"riverbank"})]],
+          [("waterway", {"riverbank"})],
+          # Islands mapped as their own closed way (not a multipolygon inner
+          # ring): subtracted from any lake/riverbank polygon they sit in.
+          [("natural", {"island"})],
+          [("place", {"islet", "island"})]],
     relations=[[("natural", {"water"})], [("waterway", {"riverbank"})]],
     way_nodes=True, label="water")
+
+def poly_area(pts):
+    a = 0.0
+    n = len(pts)
+    for i in range(n):
+        x1, z1 = pts[i]
+        x2, z2 = pts[(i + 1) % n]
+        a += x1 * z2 - x2 * z1
+    return abs(a) * 0.5
+
+# Islands (multipolygon inner rings + natural=island / place=islet|island closed
+# ways). Islands under ~100 m^2 are not worth a hole in the lake polygon.
+ISLAND_MIN_AREA = 100.0
+island_rings = []
 
 nodes = {}
 ways = []
@@ -53,9 +71,17 @@ for el in osm.get("elements", []):
         rt = el.get("tags", {})
         if rt.get("water") == "lagoon" or rt.get("tidal") == "yes":
             continue
-        # Each outer ring of a multipolygon lake becomes one closed polygon
-        # (inner islands dropped, as for plain way lakes).
+        # Each outer ring of a multipolygon lake becomes one closed polygon.
+        # Inner rings are islands: collected here, subtracted from the lake
+        # they sit in (keyhole) after the polygons are built.
         for k, m in enumerate(el.get("members", [])):
+            if m.get("role") == "inner":
+                ring = [ll_to_xz(g["lat"], g["lon"]) for g in m.get("geometry", [])]
+                if len(ring) >= 4 and ring[0] == ring[-1]:
+                    ring = ring[:-1]
+                if len(ring) >= 3 and poly_area(ring) >= ISLAND_MIN_AREA:
+                    island_rings.append({"pts": ring, "area": poly_area(ring)})
+                continue
             if m.get("role") != "outer":
                 continue
             ids = []
@@ -77,15 +103,6 @@ stream_stats = {"named": 0, "width": 0, "long": 0, "dropped": 0,
 # the channel itself. Only ponds and lakes share the --max-lakes budget.
 lake_river = []
 
-def poly_area(pts):
-    a = 0.0
-    n = len(pts)
-    for i in range(n):
-        x1, z1 = pts[i]
-        x2, z2 = pts[(i + 1) % n]
-        a += x1 * z2 - x2 * z1
-    return abs(a) * 0.5
-
 for w in ways:
     tags = w.get("tags", {})
     nds = w.get("nodes", [])
@@ -94,6 +111,12 @@ for w in ways:
         continue
     ww = tags.get("waterway", "")
     nat = tags.get("natural", "")
+    if nat == "island" or tags.get("place") in ("islet", "island"):
+        if len(pts) >= 4 and pts[0] == pts[-1]:
+            ring = pts[:-1]
+            if len(ring) >= 3 and poly_area(ring) >= ISLAND_MIN_AREA:
+                island_rings.append({"pts": ring, "area": poly_area(ring)})
+        continue
     if ww in ("river", "canal", "stream"):
         # Width: OSM width tag (metres, "12" or "12 m"), else per-class default.
         width = None
@@ -146,7 +169,51 @@ n_lakes_all = len(lakes)
 if len(lakes) > args.max_lakes:
     lakes.sort(key=lambda l: -l["area"])
     lakes = lakes[:args.max_lakes]
-lakes_out = [l["pts"] for l in lake_river + lakes]
+def point_in_ring(pt, ring):
+    """Even-odd ray cast: is pt inside the closed ring (list of (x, z))?"""
+    x, z = pt
+    inside = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, zi = ring[i]
+        xj, zj = ring[j]
+        if (zi > z) != (zj > z) and x < (xj - xi) * (z - zi) / (zj - zi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+def keyhole(outer, hole):
+    """Join hole to outer with a zero-width bridge so one ring encloses both.
+
+    Keeps the single-ring schema (every consumer fills polygons with even-odd
+    or polygon fill), so the hole reads as unfilled land.
+    """
+    best = None
+    for i, (ox, oz) in enumerate(outer):
+        for j, (hx, hz) in enumerate(hole):
+            d = (ox - hx) ** 2 + (oz - hz) ** 2
+            if best is None or d < best[0]:
+                best = (d, i, j)
+    _, i, j = best
+    return outer[:i + 1] + hole[j:] + hole[:j] + [hole[j]] + outer[i:]
+
+# Subtract islands that sit inside a lake/riverbank polygon. Keyhole holes are
+# applied to the polygon's (already simplified and capped) outer ring.
+all_polys = lake_river + lakes
+holes_applied = 0
+polys_with_holes = 0
+for poly in all_polys:
+    mine = [h for h in island_rings
+            if h["area"] < poly["area"] and point_in_ring(h["pts"][0], poly["pts"])]
+    if not mine:
+        continue
+    polys_with_holes += 1
+    ring = poly["pts"]
+    for h in mine:
+        ring = keyhole(ring, h["pts"])
+        holes_applied += 1
+    poly["pts"] = ring
+lakes_out = [p["pts"] for p in all_polys]
 
 out = {"rivers": rivers, "lakes": lakes_out}
 with open(args.out, "w") as f:
@@ -158,4 +225,6 @@ print(f"[water] streams kept: named {stream_stats['named']} ({stream_stats['name
       f"dropped unnamed short {stream_stats['dropped']} ({stream_stats['dropped_km']:.1f} km)")
 print(f"[water] ponds/lakes: {n_lakes_all} candidates, cap {args.max_lakes}, kept {len(lakes)}; "
       f"riverbank/river polygons kept {len(lake_river)}")
+print(f"[water] islands: {len(island_rings)} candidates (>= {ISLAND_MIN_AREA:.0f} m^2); "
+      f"kept {holes_applied} inside {polys_with_holes} lakes/riverbanks as holes")
 print(f"Baked {args.out}: {len(rivers)} river ways, {len(lakes_out)} lakes/riverbanks!")

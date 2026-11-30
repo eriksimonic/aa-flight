@@ -2,9 +2,9 @@
   "id": "vipava",
   "stage": "dem",
   "config": "theaters/vipava.json",
-  "configSha": "3720033cae6a958c",
-  "finishedAt": "2026-11-29T23:41:06+00:00",
-  "elapsedS": 17.61,
+  "configSha": "31bb870f33f947d8",
+  "finishedAt": "2026-11-30T18:50:13+00:00",
+  "elapsedS": 18.6,
   "commands": [
     "python3 scripts/bake_vipava.py",
     "python3 scripts/bake_vipava_macro.py"

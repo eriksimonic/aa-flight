@@ -2,9 +2,9 @@
   "id": "vipava",
   "stage": "sea",
   "config": "theaters/vipava.json",
-  "configSha": "3720033cae6a958c",
-  "finishedAt": "2026-11-29T23:41:31+00:00",
-  "elapsedS": 3.44,
+  "configSha": "31bb870f33f947d8",
+  "finishedAt": "2026-11-30T18:50:44+00:00",
+  "elapsedS": 3.69,
   "commands": [
     "python3 scripts/bake_adriatic_sea.py"
   ],

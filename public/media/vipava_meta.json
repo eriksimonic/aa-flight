@@ -30,7 +30,7 @@
       "width": 60,
       "x": -22.8,
       "z": -176.0,
-      "elevation": 113.1,
+      "elevation": 114.5,
       "surface": "grass"
     },
     {
@@ -42,7 +42,7 @@
       "width": 60,
       "x": 23967.5,
       "z": 14893.4,
-      "elevation": 531.3,
+      "elevation": 530.3,
       "surface": "grass"
     },
     {
@@ -54,7 +54,7 @@
       "width": 38,
       "x": 9060.1,
       "z": 22709.7,
-      "elevation": 440.7,
+      "elevation": 422.8,
       "surface": "grass"
     },
     {
@@ -66,7 +66,7 @@
       "width": 45,
       "x": -32494.1,
       "z": 6661.6,
-      "elevation": 7.3,
+      "elevation": 9.6,
       "surface": "asphalt"
     },
     {
@@ -78,7 +78,7 @@
       "width": 30,
       "x": -21034.4,
       "z": 46158.4,
-      "elevation": -1.2,
+      "elevation": -2.6,
       "surface": "asphalt"
     }
   ],

@@ -22,11 +22,11 @@
     "maxWidthM": 32.0,
     "widthSemantics": "real",
     "widthNote": "A = real carriageway width (no min-render floor); sub-texel roads are reconstructed in the shader",
-    "bridgeWays": 1483,
+    "bridgeWays": 2626,
     "bridgeWaysInSdf": true,
-    "groundSegments": 483501,
-    "bridgeSegments": 3713,
-    "importedWays": 18944,
+    "groundSegments": 518064,
+    "bridgeSegments": 6227,
+    "importedWays": 25572,
     "localWays": 6712,
     "linkWays": 5150,
     "regionalWays": 22166,
@@ -34,7 +34,7 @@
     "gravelSourceWays": 8800,
     "gravelSegments": 177778,
     "gravelPx": 152199,
-    "bridgeApproachRamps": 274,
+    "bridgeApproachRamps": 416,
     "tunnelWaysSkipped": 242,
     "localTunnelsRetagged": 0,
     "roadWidthsM": {
@@ -56,9 +56,9 @@
       "other": 4.0
     },
     "widthSource": "class-tag-or-legacy-width-ladder",
-    "keptWays": 40079,
-    "droppedStubWays": 2012,
-    "droppedDuplicateWays": 19439,
+    "keptWays": 44560,
+    "droppedStubWays": 2763,
+    "droppedDuplicateWays": 20835,
     "localRoadWidths": {
       "tertiary": 6.0,
       "unclassified": 5.0,
@@ -123,11 +123,11 @@
     "maxWidthM": 32.0,
     "widthSemantics": "real",
     "widthNote": "A = real carriageway width (no min-render floor); sub-texel roads are reconstructed in the shader",
-    "bridgeWays": 1483,
+    "bridgeWays": 2626,
     "bridgeWaysInSdf": true,
-    "groundSegments": 483501,
-    "bridgeSegments": 3713,
-    "importedWays": 18944,
+    "groundSegments": 518064,
+    "bridgeSegments": 6227,
+    "importedWays": 25572,
     "localWays": 6712,
     "linkWays": 5150,
     "regionalWays": 22166,
@@ -135,7 +135,7 @@
     "gravelSourceWays": 8800,
     "gravelSegments": 177778,
     "gravelPx": 9503,
-    "bridgeApproachRamps": 274,
+    "bridgeApproachRamps": 416,
     "tunnelWaysSkipped": 242,
     "localTunnelsRetagged": 0,
     "roadWidthsM": {
@@ -157,9 +157,9 @@
       "other": 4.0
     },
     "widthSource": "class-tag-or-legacy-width-ladder",
-    "keptWays": 40079,
-    "droppedStubWays": 2012,
-    "droppedDuplicateWays": 19439,
+    "keptWays": 44560,
+    "droppedStubWays": 2763,
+    "droppedDuplicateWays": 20835,
     "localRoadWidths": {
       "tertiary": 6.0,
       "unclassified": 5.0,
@@ -237,7 +237,7 @@
   },
   "source": {
     "osm": "./media/vipava_osm.json",
-    "buildings": "./media/vipava_buildings.bin"
+    "buildings": "./media/vipava_footprints.bin"
   },
   "cityNightHd": {
     "file": "vipava_city_night_hd.png",

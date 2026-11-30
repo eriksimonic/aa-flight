@@ -22,26 +22,8 @@
   },
   "lakes": [
     {
-      "name": "lake#24",
-      "index": 24,
-      "areaHa": 81.8,
-      "source": "photo",
-      "medianSRGB": [
-        95,
-        88,
-        81
-      ],
-      "polygonTexels": 6941,
-      "erodedTexels": 3732,
-      "keptTexels": 3676,
-      "rejectedPct": 1.5,
-      "clarity": 0.5,
-      "reservoir": false,
-      "aByte": 96
-    },
-    {
       "name": "Vogršček",
-      "index": 43,
+      "index": 843,
       "areaHa": 45.61,
       "source": "photo",
       "medianSRGB": [
@@ -58,8 +40,8 @@
       "aByte": 201
     },
     {
-      "name": "lake#54",
-      "index": 54,
+      "name": "lake#850",
+      "index": 850,
       "areaHa": 34.58,
       "source": "photo",
       "medianSRGB": [
@@ -76,8 +58,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#82",
-      "index": 82,
+      "name": "lake#865",
+      "index": 865,
       "areaHa": 22.24,
       "source": "photo",
       "medianSRGB": [
@@ -94,8 +76,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#81",
-      "index": 81,
+      "name": "lake#719",
+      "index": 719,
       "areaHa": 22.12,
       "source": "photo",
       "medianSRGB": [
@@ -112,8 +94,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#102",
-      "index": 102,
+      "name": "lake#48",
+      "index": 48,
       "areaHa": 17.0,
       "source": "photo",
       "medianSRGB": [
@@ -130,8 +112,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#168",
-      "index": 168,
+      "name": "lake#907",
+      "index": 907,
       "areaHa": 8.83,
       "source": "photo",
       "medianSRGB": [
@@ -148,8 +130,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#193",
-      "index": 193,
+      "name": "lake#918",
+      "index": 918,
       "areaHa": 7.02,
       "source": "photo",
       "medianSRGB": [
@@ -166,8 +148,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#203",
-      "index": 203,
+      "name": "lake#47",
+      "index": 47,
       "areaHa": 6.9,
       "source": "photo",
       "medianSRGB": [
@@ -184,8 +166,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#216",
-      "index": 216,
+      "name": "lake#928",
+      "index": 928,
       "areaHa": 6.53,
       "source": "photo",
       "medianSRGB": [
@@ -202,8 +184,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#369",
-      "index": 369,
+      "name": "lake#325",
+      "index": 325,
       "areaHa": 2.89,
       "source": "photo",
       "medianSRGB": [
@@ -220,8 +202,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#425",
-      "index": 425,
+      "name": "lake#485",
+      "index": 485,
       "areaHa": 2.36,
       "source": "photo",
       "medianSRGB": [
@@ -238,8 +220,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#450",
-      "index": 450,
+      "name": "lake#1019",
+      "index": 1019,
       "areaHa": 2.21,
       "source": "photo",
       "medianSRGB": [
@@ -256,8 +238,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#475",
-      "index": 475,
+      "name": "lake#673",
+      "index": 673,
       "areaHa": 2.0,
       "source": "photo",
       "medianSRGB": [
@@ -274,8 +256,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#575",
-      "index": 575,
+      "name": "lake#1081",
+      "index": 1081,
       "areaHa": 1.48,
       "source": "photo",
       "medianSRGB": [
@@ -292,8 +274,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#588",
-      "index": 588,
+      "name": "lake#506",
+      "index": 506,
       "areaHa": 1.38,
       "source": "photo",
       "medianSRGB": [
@@ -310,8 +292,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#601",
-      "index": 601,
+      "name": "lake#494",
+      "index": 494,
       "areaHa": 1.37,
       "source": "photo",
       "medianSRGB": [
@@ -328,8 +310,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#590",
-      "index": 590,
+      "name": "lake#493",
+      "index": 493,
       "areaHa": 1.36,
       "source": "photo",
       "medianSRGB": [
@@ -346,8 +328,8 @@
       "aByte": 96
     },
     {
-      "name": "lake#625",
-      "index": 625,
+      "name": "lake#1101",
+      "index": 1101,
       "areaHa": 1.24,
       "source": "photo",
       "medianSRGB": [
@@ -358,6 +340,1014 @@
       "polygonTexels": 140,
       "erodedTexels": 44,
       "keptTexels": 44,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1148",
+      "index": 1148,
+      "areaHa": 1.15,
+      "source": "photo",
+      "medianSRGB": [
+        80,
+        78,
+        74
+      ],
+      "polygonTexels": 186,
+      "erodedTexels": 52,
+      "keptTexels": 52,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#221",
+      "index": 221,
+      "areaHa": 1.03,
+      "source": "photo",
+      "medianSRGB": [
+        64,
+        67,
+        54
+      ],
+      "polygonTexels": 152,
+      "erodedTexels": 152,
+      "keptTexels": 152,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1152",
+      "index": 1152,
+      "areaHa": 0.98,
+      "source": "photo",
+      "medianSRGB": [
+        84,
+        82,
+        73
+      ],
+      "polygonTexels": 115,
+      "erodedTexels": 65,
+      "keptTexels": 65,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#507",
+      "index": 507,
+      "areaHa": 0.61,
+      "source": "photo",
+      "medianSRGB": [
+        103,
+        95,
+        75
+      ],
+      "polygonTexels": 123,
+      "erodedTexels": 123,
+      "keptTexels": 123,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#490",
+      "index": 490,
+      "areaHa": 0.61,
+      "source": "photo",
+      "medianSRGB": [
+        71,
+        74,
+        52
+      ],
+      "polygonTexels": 146,
+      "erodedTexels": 146,
+      "keptTexels": 146,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1319",
+      "index": 1319,
+      "areaHa": 0.52,
+      "source": "photo",
+      "medianSRGB": [
+        56,
+        65,
+        49
+      ],
+      "polygonTexels": 74,
+      "erodedTexels": 74,
+      "keptTexels": 74,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1358",
+      "index": 1358,
+      "areaHa": 0.48,
+      "source": "photo",
+      "medianSRGB": [
+        104,
+        84,
+        78
+      ],
+      "polygonTexels": 53,
+      "erodedTexels": 53,
+      "keptTexels": 53,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#0",
+      "index": 0,
+      "areaHa": 0.36,
+      "source": "photo",
+      "medianSRGB": [
+        142,
+        115,
+        103
+      ],
+      "polygonTexels": 56,
+      "erodedTexels": 56,
+      "keptTexels": 56,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#674",
+      "index": 674,
+      "areaHa": 0.32,
+      "source": "photo",
+      "medianSRGB": [
+        64,
+        64,
+        60
+      ],
+      "polygonTexels": 71,
+      "erodedTexels": 71,
+      "keptTexels": 71,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#513",
+      "index": 513,
+      "areaHa": 0.3,
+      "source": "photo",
+      "medianSRGB": [
+        41,
+        49,
+        33
+      ],
+      "polygonTexels": 45,
+      "erodedTexels": 45,
+      "keptTexels": 44,
+      "rejectedPct": 2.2,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#322",
+      "index": 322,
+      "areaHa": 0.24,
+      "source": "fallback",
+      "medianSRGB": [
+        124,
+        109,
+        94
+      ],
+      "polygonTexels": 38,
+      "erodedTexels": 38,
+      "keptTexels": 38,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1354",
+      "index": 1354,
+      "areaHa": 0.23,
+      "source": "fallback",
+      "medianSRGB": [
+        100,
+        79,
+        71
+      ],
+      "polygonTexels": 38,
+      "erodedTexels": 38,
+      "keptTexels": 38,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1407",
+      "index": 1407,
+      "areaHa": 0.22,
+      "source": "fallback",
+      "medianSRGB": [
+        104,
+        84,
+        77
+      ],
+      "polygonTexels": 35,
+      "erodedTexels": 35,
+      "keptTexels": 35,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1386",
+      "index": 1386,
+      "areaHa": 0.21,
+      "source": "fallback",
+      "medianSRGB": [
+        134,
+        111,
+        102
+      ],
+      "polygonTexels": 35,
+      "erodedTexels": 35,
+      "keptTexels": 35,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#510",
+      "index": 510,
+      "areaHa": 0.21,
+      "source": "photo",
+      "medianSRGB": [
+        59,
+        69,
+        46
+      ],
+      "polygonTexels": 54,
+      "erodedTexels": 54,
+      "keptTexels": 54,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1448",
+      "index": 1448,
+      "areaHa": 0.2,
+      "source": "fallback",
+      "medianSRGB": [
+        104,
+        87,
+        79
+      ],
+      "polygonTexels": 36,
+      "erodedTexels": 36,
+      "keptTexels": 36,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#509",
+      "index": 509,
+      "areaHa": 0.18,
+      "source": "photo",
+      "medianSRGB": [
+        62,
+        67,
+        49
+      ],
+      "polygonTexels": 58,
+      "erodedTexels": 58,
+      "keptTexels": 57,
+      "rejectedPct": 1.7,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#508",
+      "index": 508,
+      "areaHa": 0.16,
+      "source": "fallback",
+      "medianSRGB": [
+        109,
+        92,
+        73
+      ],
+      "polygonTexels": 37,
+      "erodedTexels": 37,
+      "keptTexels": 37,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#321",
+      "index": 321,
+      "areaHa": 0.16,
+      "source": "fallback",
+      "medianSRGB": [
+        138,
+        110,
+        96
+      ],
+      "polygonTexels": 31,
+      "erodedTexels": 31,
+      "keptTexels": 31,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#220",
+      "index": 220,
+      "areaHa": 0.16,
+      "source": "fallback",
+      "medianSRGB": [
+        105,
+        99,
+        86
+      ],
+      "polygonTexels": 21,
+      "erodedTexels": 21,
+      "keptTexels": 21,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#1502",
+      "index": 1502,
+      "areaHa": 0.15,
+      "source": "fallback",
+      "medianSRGB": [
+        85,
+        74,
+        67
+      ],
+      "polygonTexels": 33,
+      "erodedTexels": 33,
+      "keptTexels": 33,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#219",
+      "index": 219,
+      "areaHa": 0.14,
+      "source": "fallback",
+      "medianSRGB": [
+        96,
+        99,
+        77
+      ],
+      "polygonTexels": 23,
+      "erodedTexels": 23,
+      "keptTexels": 23,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#160",
+      "index": 160,
+      "areaHa": 0.13,
+      "source": "fallback",
+      "medianSRGB": [
+        86,
+        87,
+        66
+      ],
+      "polygonTexels": 19,
+      "erodedTexels": 19,
+      "keptTexels": 19,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#492",
+      "index": 492,
+      "areaHa": 0.11,
+      "source": "fallback",
+      "medianSRGB": [
+        49,
+        54,
+        37
+      ],
+      "polygonTexels": 22,
+      "erodedTexels": 22,
+      "keptTexels": 22,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#161",
+      "index": 161,
+      "areaHa": 0.1,
+      "source": "fallback",
+      "medianSRGB": [
+        111,
+        102,
+        80
+      ],
+      "polygonTexels": 15,
+      "erodedTexels": 15,
+      "keptTexels": 15,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#511",
+      "index": 511,
+      "areaHa": 0.1,
+      "source": "fallback",
+      "medianSRGB": [
+        43,
+        49,
+        51
+      ],
+      "polygonTexels": 20,
+      "erodedTexels": 20,
+      "keptTexels": 20,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#162",
+      "index": 162,
+      "areaHa": 0.09,
+      "source": "fallback",
+      "medianSRGB": [
+        103,
+        95,
+        74
+      ],
+      "polygonTexels": 15,
+      "erodedTexels": 15,
+      "keptTexels": 15,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#159",
+      "index": 159,
+      "areaHa": 0.08,
+      "source": "fallback",
+      "medianSRGB": [
+        93,
+        94,
+        70
+      ],
+      "polygonTexels": 13,
+      "erodedTexels": 13,
+      "keptTexels": 13,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#323",
+      "index": 323,
+      "areaHa": 0.08,
+      "source": "fallback",
+      "medianSRGB": [
+        186,
+        150,
+        136
+      ],
+      "polygonTexels": 20,
+      "erodedTexels": 20,
+      "keptTexels": 20,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#158",
+      "index": 158,
+      "areaHa": 0.07,
+      "source": "fallback",
+      "medianSRGB": [
+        70,
+        79,
+        57
+      ],
+      "polygonTexels": 13,
+      "erodedTexels": 13,
+      "keptTexels": 13,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#218",
+      "index": 218,
+      "areaHa": 0.07,
+      "source": "fallback",
+      "medianSRGB": [
+        83,
+        92,
+        73
+      ],
+      "polygonTexels": 14,
+      "erodedTexels": 14,
+      "keptTexels": 14,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#512",
+      "index": 512,
+      "areaHa": 0.06,
+      "source": "fallback",
+      "medianSRGB": [
+        128,
+        127,
+        116
+      ],
+      "polygonTexels": 13,
+      "erodedTexels": 13,
+      "keptTexels": 13,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#407",
+      "index": 407,
+      "areaHa": 0.05,
+      "source": "fallback",
+      "medianSRGB": [
+        158,
+        147,
+        144
+      ],
+      "polygonTexels": 15,
+      "erodedTexels": 15,
+      "keptTexels": 15,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#544",
+      "index": 544,
+      "areaHa": 0.05,
+      "source": "fallback",
+      "medianSRGB": [
+        157,
+        136,
+        135
+      ],
+      "polygonTexels": 14,
+      "erodedTexels": 14,
+      "keptTexels": 14,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#542",
+      "index": 542,
+      "areaHa": 0.05,
+      "source": "fallback",
+      "medianSRGB": [
+        153,
+        135,
+        128
+      ],
+      "polygonTexels": 9,
+      "erodedTexels": 9,
+      "keptTexels": 9,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#163",
+      "index": 163,
+      "areaHa": 0.04,
+      "source": "fallback",
+      "medianSRGB": [
+        104,
+        102,
+        81
+      ],
+      "polygonTexels": 8,
+      "erodedTexels": 8,
+      "keptTexels": 8,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#531",
+      "index": 531,
+      "areaHa": 0.03,
+      "source": "fallback",
+      "medianSRGB": [
+        142,
+        117,
+        110
+      ],
+      "polygonTexels": 9,
+      "erodedTexels": 9,
+      "keptTexels": 9,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#224",
+      "index": 224,
+      "areaHa": 0.02,
+      "source": "fallback",
+      "medianSRGB": [
+        66,
+        64,
+        51
+      ],
+      "polygonTexels": 10,
+      "erodedTexels": 10,
+      "keptTexels": 10,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#528",
+      "index": 528,
+      "areaHa": 0.02,
+      "source": "fallback",
+      "medianSRGB": [
+        138,
+        119,
+        105
+      ],
+      "polygonTexels": 12,
+      "erodedTexels": 12,
+      "keptTexels": 12,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#217",
+      "index": 217,
+      "areaHa": 0.02,
+      "source": "fallback",
+      "medianSRGB": [
+        93,
+        92,
+        72
+      ],
+      "polygonTexels": 8,
+      "erodedTexels": 8,
+      "keptTexels": 8,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#543",
+      "index": 543,
+      "areaHa": 0.02,
+      "source": "fallback",
+      "medianSRGB": [
+        159,
+        135,
+        135
+      ],
+      "polygonTexels": 6,
+      "erodedTexels": 6,
+      "keptTexels": 6,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#538",
+      "index": 538,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        117,
+        102,
+        97
+      ],
+      "polygonTexels": 5,
+      "erodedTexels": 5,
+      "keptTexels": 5,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#527",
+      "index": 527,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        142,
+        120,
+        110
+      ],
+      "polygonTexels": 6,
+      "erodedTexels": 6,
+      "keptTexels": 6,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#532",
+      "index": 532,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        114,
+        92,
+        79
+      ],
+      "polygonTexels": 5,
+      "erodedTexels": 5,
+      "keptTexels": 5,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#491",
+      "index": 491,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        84,
+        89,
+        58
+      ],
+      "polygonTexels": 6,
+      "erodedTexels": 6,
+      "keptTexels": 6,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#540",
+      "index": 540,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        154,
+        139,
+        136
+      ],
+      "polygonTexels": 5,
+      "erodedTexels": 5,
+      "keptTexels": 5,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#539",
+      "index": 539,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        124,
+        109,
+        104
+      ],
+      "polygonTexels": 3,
+      "erodedTexels": 3,
+      "keptTexels": 3,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#541",
+      "index": 541,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        159,
+        135,
+        133
+      ],
+      "polygonTexels": 6,
+      "erodedTexels": 6,
+      "keptTexels": 6,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#533",
+      "index": 533,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        167,
+        147,
+        136
+      ],
+      "polygonTexels": 4,
+      "erodedTexels": 4,
+      "keptTexels": 4,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#535",
+      "index": 535,
+      "areaHa": 0.01,
+      "source": "fallback",
+      "medianSRGB": [
+        113,
+        93,
+        84
+      ],
+      "polygonTexels": 2,
+      "erodedTexels": 2,
+      "keptTexels": 2,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#537",
+      "index": 537,
+      "areaHa": 0.0,
+      "source": "fallback",
+      "medianSRGB": [
+        133,
+        120,
+        112
+      ],
+      "polygonTexels": 5,
+      "erodedTexels": 5,
+      "keptTexels": 5,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#530",
+      "index": 530,
+      "areaHa": 0.0,
+      "source": "fallback",
+      "medianSRGB": [
+        154,
+        129,
+        122
+      ],
+      "polygonTexels": 4,
+      "erodedTexels": 4,
+      "keptTexels": 4,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#529",
+      "index": 529,
+      "areaHa": 0.0,
+      "source": "fallback",
+      "medianSRGB": [
+        152,
+        132,
+        123
+      ],
+      "polygonTexels": 4,
+      "erodedTexels": 4,
+      "keptTexels": 4,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#536",
+      "index": 536,
+      "areaHa": 0.0,
+      "source": "fallback",
+      "medianSRGB": [
+        166,
+        146,
+        145
+      ],
+      "polygonTexels": 4,
+      "erodedTexels": 4,
+      "keptTexels": 4,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#534",
+      "index": 534,
+      "areaHa": 0.0,
+      "source": "fallback",
+      "medianSRGB": [
+        126,
+        106,
+        97
+      ],
+      "polygonTexels": 5,
+      "erodedTexels": 5,
+      "keptTexels": 5,
+      "rejectedPct": 0.0,
+      "clarity": 0.5,
+      "reservoir": false,
+      "aByte": 96
+    },
+    {
+      "name": "lake#798",
+      "index": 798,
+      "areaHa": 0.0,
+      "source": "fallback",
+      "medianSRGB": [
+        152,
+        132,
+        123
+      ],
+      "polygonTexels": 4,
+      "erodedTexels": 4,
+      "keptTexels": 4,
       "rejectedPct": 0.0,
       "clarity": 0.5,
       "reservoir": false,

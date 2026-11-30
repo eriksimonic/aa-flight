@@ -28,7 +28,7 @@
  "classes": {
   "living_street": {
    "lengthKm": 174.82,
-   "roadNetCoveragePct": 0.6,
+   "roadNetCoveragePct": 0.8,
    "ways": 1762
   },
   "motorway": {
@@ -38,7 +38,7 @@
   },
   "motorway_link": {
    "lengthKm": 163.985,
-   "roadNetCoveragePct": 13.5,
+   "roadNetCoveragePct": 13.6,
    "ways": 1050
   },
   "pedestrian": {
@@ -53,12 +53,12 @@
   },
   "primary_link": {
    "lengthKm": 28.677,
-   "roadNetCoveragePct": 25.2,
+   "roadNetCoveragePct": 25.6,
    "ways": 416
   },
   "residential": {
    "lengthKm": 6152.959,
-   "roadNetCoveragePct": 0.9,
+   "roadNetCoveragePct": 1.1,
    "ways": 40025
   },
   "secondary": {
@@ -68,22 +68,22 @@
   },
   "secondary_link": {
    "lengthKm": 21.531,
-   "roadNetCoveragePct": 27.8,
+   "roadNetCoveragePct": 28.1,
    "ways": 322
   },
   "service": {
    "lengthKm": 3181.721,
-   "roadNetCoveragePct": 1.4,
+   "roadNetCoveragePct": 1.7,
    "ways": 34110
   },
   "tertiary": {
    "lengthKm": 3394.901,
-   "roadNetCoveragePct": 0.4,
+   "roadNetCoveragePct": 21.9,
    "ways": 9604
   },
   "tertiary_link": {
    "lengthKm": 12.26,
-   "roadNetCoveragePct": 8.9,
+   "roadNetCoveragePct": 17.8,
    "ways": 206
   },
   "trunk": {
@@ -93,12 +93,12 @@
   },
   "trunk_link": {
    "lengthKm": 53.113,
-   "roadNetCoveragePct": 18.6,
+   "roadNetCoveragePct": 19.0,
    "ways": 403
   },
   "unclassified": {
    "lengthKm": 9158.792,
-   "roadNetCoveragePct": 0.4,
+   "roadNetCoveragePct": 12.9,
    "ways": 21845
   }
  },

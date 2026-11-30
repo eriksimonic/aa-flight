@@ -2,7 +2,7 @@
   "version": 1,
   "id": "vipava",
   "name": "Vipava Valley (100x100 km)",
-  "generatedAt": "2026-11-29T23:46:26+00:00",
+  "generatedAt": "2026-11-30T18:56:37+00:00",
   "config": "theaters/vipava.json",
   "outDir": "./media",
   "ok": true,
@@ -12,7 +12,7 @@
       "url": "./media/vipava_places.json",
       "kind": "json",
       "bytes": 188163,
-      "modified": "2026-11-29T23:40:49+00:00",
+      "modified": "2026-11-30T18:49:54+00:00",
       "jsonKeys": 4,
       "stage": "places"
     },
@@ -20,8 +20,8 @@
       "file": "public/media/vipava_osm.json",
       "url": "./media/vipava_osm.json",
       "kind": "osm",
-      "bytes": 3945734,
-      "modified": "2026-11-29T23:41:17+00:00",
+      "bytes": 5124665,
+      "modified": "2026-11-30T18:50:27+00:00",
       "jsonKeys": 4,
       "stage": "osm"
     },
@@ -30,7 +30,7 @@
       "url": "./media/vipava_buildings.bin",
       "kind": "buildingsBin",
       "bytes": 1774456,
-      "modified": "2026-11-29T23:41:17+00:00",
+      "modified": "2026-11-30T18:50:27+00:00",
       "format": "FBLD",
       "records": 88722,
       "stage": "osm"
@@ -39,8 +39,8 @@
       "file": "public/media/vipava_water.json",
       "url": "./media/vipava_water.json",
       "kind": "water",
-      "bytes": 2242961,
-      "modified": "2026-11-29T23:40:49+00:00",
+      "bytes": 5463105,
+      "modified": "2026-11-30T18:50:00+00:00",
       "jsonKeys": 2,
       "stage": "osm"
     },
@@ -48,8 +48,8 @@
       "file": "public/media/vipava_dem.png",
       "url": "./media/vipava_dem.png",
       "kind": "demRegional",
-      "bytes": 19817931,
-      "modified": "2026-11-29T23:44:45+00:00",
+      "bytes": 19874174,
+      "modified": "2026-11-30T18:54:42+00:00",
       "width": 4096,
       "height": 4096,
       "mode": "RGB",
@@ -59,8 +59,8 @@
       "file": "public/media/vipava_dem_hd.png",
       "url": "./media/vipava_dem_hd.png",
       "kind": "demHd",
-      "bytes": 4716285,
-      "modified": "2026-11-29T23:44:34+00:00",
+      "bytes": 4733577,
+      "modified": "2026-11-30T18:54:31+00:00",
       "width": 2048,
       "height": 2048,
       "mode": "RGB",
@@ -70,8 +70,8 @@
       "file": "public/media/vipava_dem_macro.png",
       "url": "./media/vipava_dem_macro.png",
       "kind": "demMacro",
-      "bytes": 1781447,
-      "modified": "2026-11-29T23:42:27+00:00",
+      "bytes": 1781449,
+      "modified": "2026-11-30T18:51:43+00:00",
       "width": 1024,
       "height": 1024,
       "mode": "RGB",
@@ -81,8 +81,8 @@
       "file": "public/media/vipava_meta.json",
       "url": "./media/vipava_meta.json",
       "kind": "terrainMeta",
-      "bytes": 1766,
-      "modified": "2026-11-29T23:41:06+00:00",
+      "bytes": 1916,
+      "modified": "2026-11-30T18:50:13+00:00",
       "jsonKeys": 13,
       "stage": "dem"
     },
@@ -91,7 +91,7 @@
       "url": "./media/vipava_landuse.png",
       "kind": "png",
       "bytes": 762976,
-      "modified": "2026-11-29T23:41:16+00:00",
+      "modified": "2026-11-30T18:50:24+00:00",
       "width": 1536,
       "height": 1536,
       "mode": "RGBA",
@@ -102,7 +102,7 @@
       "url": "./media/vipava_landuse_hd.png",
       "kind": "png",
       "bytes": 942872,
-      "modified": "2026-11-29T23:41:11+00:00",
+      "modified": "2026-11-30T18:50:18+00:00",
       "width": 2048,
       "height": 2048,
       "mode": "RGBA",
@@ -113,7 +113,7 @@
       "url": "./media/vipava_landuse_meta.json",
       "kind": "terrainMeta",
       "bytes": 4909,
-      "modified": "2026-11-29T23:41:16+00:00",
+      "modified": "2026-11-30T18:50:24+00:00",
       "jsonKeys": 10,
       "stage": "landuse"
     },
@@ -122,7 +122,7 @@
       "url": "./media/vipava_ortho_hd.jpg",
       "kind": "orthoHd",
       "bytes": 2716412,
-      "modified": "2026-11-29T23:40:50+00:00",
+      "modified": "2026-11-30T18:49:56+00:00",
       "width": 4096,
       "height": 3072,
       "mode": "RGB",
@@ -133,7 +133,7 @@
       "url": "./media/vipava_ortho.jpg",
       "kind": "orthoRegional",
       "bytes": 1744903,
-      "modified": "2026-11-29T23:40:51+00:00",
+      "modified": "2026-11-30T18:49:56+00:00",
       "width": 3072,
       "height": 3072,
       "mode": "RGB",
@@ -144,7 +144,7 @@
       "url": "./media/vipava_ortho_macro.jpg",
       "kind": "orthoMacro",
       "bytes": 896649,
-      "modified": "2026-11-29T23:40:51+00:00",
+      "modified": "2026-11-30T18:49:57+00:00",
       "width": 2048,
       "height": 2048,
       "mode": "RGB",
@@ -155,7 +155,7 @@
       "url": "./media/vipava_ortho_meta.json",
       "kind": "orthoMeta",
       "bytes": 479,
-      "modified": "2026-11-29T23:40:49+00:00",
+      "modified": "2026-11-30T18:49:55+00:00",
       "jsonKeys": 3,
       "stage": "ortho"
     },
@@ -163,8 +163,8 @@
       "file": "public/media/vipava_sea.png",
       "url": "./media/vipava_sea.png",
       "kind": "sea",
-      "bytes": 242331,
-      "modified": "2026-11-29T23:41:31+00:00",
+      "bytes": 242112,
+      "modified": "2026-11-30T18:50:44+00:00",
       "width": 1536,
       "height": 1536,
       "mode": "RGBA",
@@ -174,8 +174,8 @@
       "file": "public/media/vipava_coast_sdf.png",
       "url": "./media/vipava_coast_sdf.png",
       "kind": "png",
-      "bytes": 1987814,
-      "modified": "2026-11-29T23:42:09+00:00",
+      "bytes": 1987983,
+      "modified": "2026-11-30T18:51:24+00:00",
       "width": 4096,
       "height": 4096,
       "mode": "RGBA",
@@ -185,8 +185,8 @@
       "file": "public/media/vipava_rivers_sdf_hd.png",
       "url": "./media/vipava_rivers_sdf_hd.png",
       "kind": "riverSdfHd",
-      "bytes": 706439,
-      "modified": "2026-11-29T23:43:03+00:00",
+      "bytes": 1936436,
+      "modified": "2026-11-30T18:52:30+00:00",
       "width": 4096,
       "height": 4096,
       "mode": "RGBA",
@@ -196,8 +196,8 @@
       "file": "public/media/vipava_rivers_sdf.png",
       "url": "./media/vipava_rivers_sdf.png",
       "kind": "riverSdfRegional",
-      "bytes": 429876,
-      "modified": "2026-11-29T23:43:05+00:00",
+      "bytes": 1154882,
+      "modified": "2026-11-30T18:52:33+00:00",
       "width": 1536,
       "height": 1536,
       "mode": "RGBA",
@@ -207,8 +207,8 @@
       "file": "public/media/vipava_water_meta.json",
       "url": "./media/vipava_water_meta.json",
       "kind": "waterMeta",
-      "bytes": 4406,
-      "modified": "2026-11-29T23:43:05+00:00",
+      "bytes": 4404,
+      "modified": "2026-11-30T18:52:33+00:00",
       "jsonKeys": 12,
       "stage": "water_sdf"
     },
@@ -216,8 +216,8 @@
       "file": "public/media/vipava_roads_sdf_hd.png",
       "url": "./media/vipava_roads_sdf_hd.png",
       "kind": "roadSdfHd",
-      "bytes": 11402328,
-      "modified": "2026-11-29T23:43:38+00:00",
+      "bytes": 11402385,
+      "modified": "2026-11-30T18:53:06+00:00",
       "width": 4096,
       "height": 4096,
       "mode": "RGBA",
@@ -227,8 +227,8 @@
       "file": "public/media/vipava_roads_sdf.png",
       "url": "./media/vipava_roads_sdf.png",
       "kind": "roadSdfRegional",
-      "bytes": 3486298,
-      "modified": "2026-11-29T23:43:48+00:00",
+      "bytes": 4152097,
+      "modified": "2026-11-30T18:53:17+00:00",
       "width": 4096,
       "height": 4096,
       "mode": "RGBA",
@@ -238,8 +238,8 @@
       "file": "public/media/vipava_city_night.png",
       "url": "./media/vipava_city_night.png",
       "kind": "cityNight",
-      "bytes": 2623674,
-      "modified": "2026-11-29T23:43:54+00:00",
+      "bytes": 5928222,
+      "modified": "2026-11-30T18:53:42+00:00",
       "width": 3072,
       "height": 3072,
       "mode": "RGBA",
@@ -249,8 +249,8 @@
       "file": "public/media/vipava_landscape_meta.json",
       "url": "./media/vipava_landscape_meta.json",
       "kind": "landscapeMeta",
-      "bytes": 6672,
-      "modified": "2026-11-29T23:44:45+00:00",
+      "bytes": 6769,
+      "modified": "2026-11-30T18:54:42+00:00",
       "jsonKeys": 13,
       "stage": "roads_sdf"
     },
@@ -258,8 +258,8 @@
       "file": "public/media/vipava_footprints.bin",
       "url": "./media/vipava_footprints.bin",
       "kind": "bin",
-      "bytes": 12436736,
-      "modified": "2026-11-29T23:46:25+00:00",
+      "bytes": 29274592,
+      "modified": "2026-11-30T18:56:35+00:00",
       "format": "FPRT",
       "stage": "buildings"
     },
@@ -267,8 +267,8 @@
       "file": "public/media/vipava_streets.bin",
       "url": "./media/vipava_streets.bin",
       "kind": "bin",
-      "bytes": 3345776,
-      "modified": "2026-11-29T23:45:23+00:00",
+      "bytes": 8649048,
+      "modified": "2026-11-30T18:55:28+00:00",
       "format": "FSTR",
       "stage": "buildings"
     },
@@ -276,8 +276,8 @@
       "file": "public/media/vipava_lakes.png",
       "url": "./media/vipava_lakes.png",
       "kind": "png",
-      "bytes": 141185,
-      "modified": "2026-11-29T23:41:24+00:00",
+      "bytes": 132232,
+      "modified": "2026-11-30T18:50:36+00:00",
       "width": 4096,
       "height": 3072,
       "mode": "RGBA",
@@ -288,90 +288,90 @@
       "url": "./media/vipava_ortho_tiles.json",
       "kind": "json",
       "bytes": 362,
-      "modified": "2026-11-29T23:41:00+00:00",
+      "modified": "2026-11-30T18:50:14+00:00",
       "jsonKeys": 13,
       "stage": "ortho_tiles"
     }
   ],
   "totals": {
     "files": 28,
-    "bytes": 78351840
+    "bytes": 110882229
   },
   "stages": [
     {
       "id": "places",
       "outputs": 1,
-      "finishedAt": "2026-11-29T23:40:49+00:00"
+      "finishedAt": "2026-11-30T18:49:54+00:00"
     },
     {
       "id": "osm",
       "outputs": 3,
-      "finishedAt": "2026-11-29T23:41:23+00:00"
+      "finishedAt": "2026-11-30T18:50:35+00:00"
     },
     {
       "id": "dem",
       "outputs": 4,
-      "finishedAt": "2026-11-29T23:41:06+00:00"
+      "finishedAt": "2026-11-30T18:50:13+00:00"
     },
     {
       "id": "landuse",
       "outputs": 3,
-      "finishedAt": "2026-11-29T23:41:17+00:00"
+      "finishedAt": "2026-11-30T18:50:25+00:00"
     },
     {
       "id": "ortho",
       "outputs": 4,
-      "finishedAt": "2026-11-29T23:40:51+00:00"
+      "finishedAt": "2026-11-30T18:49:57+00:00"
     },
     {
       "id": "polders",
       "outputs": 1,
-      "finishedAt": "2026-11-29T23:41:28+00:00"
+      "finishedAt": "2026-11-30T18:50:40+00:00"
     },
     {
       "id": "sea",
       "outputs": 1,
-      "finishedAt": "2026-11-29T23:41:31+00:00"
+      "finishedAt": "2026-11-30T18:50:44+00:00"
     },
     {
       "id": "coast",
       "outputs": 3,
-      "finishedAt": "2026-11-29T23:42:27+00:00"
+      "finishedAt": "2026-11-30T18:51:43+00:00"
     },
     {
       "id": "rivers_carve",
       "outputs": 2,
-      "finishedAt": "2026-11-29T23:42:44+00:00"
+      "finishedAt": "2026-11-30T18:52:06+00:00"
     },
     {
       "id": "water_sdf",
       "outputs": 3,
-      "finishedAt": "2026-11-29T23:43:05+00:00"
+      "finishedAt": "2026-11-30T18:52:33+00:00"
     },
     {
       "id": "roads_sdf",
       "outputs": 4,
-      "finishedAt": "2026-11-29T23:44:45+00:00"
+      "finishedAt": "2026-11-30T18:54:43+00:00"
     },
     {
       "id": "buildings",
       "outputs": 2,
-      "finishedAt": "2026-11-29T23:46:26+00:00"
+      "finishedAt": "2026-11-30T18:56:37+00:00"
     },
     {
       "id": "lakes",
       "outputs": 1,
-      "finishedAt": "2026-11-29T23:41:24+00:00"
+      "finishedAt": "2026-11-30T18:50:36+00:00"
     },
     {
       "id": "ortho_tiles",
       "outputs": 1,
-      "finishedAt": "2026-11-29T23:41:00+00:00"
+      "finishedAt": "2026-11-30T18:50:14+00:00"
     },
     {
       "id": "manifest",
       "outputs": 1,
-      "finishedAt": "2026-11-29T23:46:26+00:00"
+      "finishedAt": "2026-11-30T18:56:37+00:00"
     }
   ],
   "validation": {
