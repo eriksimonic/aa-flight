@@ -230,6 +230,7 @@ from bake_roads.city import (
     stamp_buildings,
     stamp_road_lights,
 )
+from bake_roads.settlement_weight import SettlementField, format_stats
 from bake_roads.dem_flatten import (
     Dem,
     flatten_dem,
@@ -497,6 +498,12 @@ def main():
 
     # Regional night map keeps ~49 m texels as the regional square grows.
     city_grid = max(CITY_GRID, min(4096, int(math.ceil(2.0 * half / 48.8 / 256.0)) * 256))
+    # Night emission scales with settlement size (villages dim, cities full).
+    settle = SettlementField(buildings)
+    print(format_stats(settle.stats()))
+    bld_w = settle.building_weights(buildings)
+    ground_w = settle.segment_weights(ground_segments)
+    bridge_w = settle.segment_weights(bridge_segments)
     city_tiers = [("regional", Grid(-half, half, -half, half,
                                     city_grid, city_grid),
                    f"{theatre_id}_city_night.png")]
@@ -514,9 +521,12 @@ def main():
         print(f"[city:{label}] x[{grid.x_min:.0f}..{grid.x_max:.0f}] "
               f"z[{grid.z_min:.0f}..{grid.z_max:.0f}] {grid.w}x{grid.h} "
               f"({grid.sx:.2f} x {grid.sz:.2f} m/px)")
-        stamp_buildings(grid, buildings, bump, urban, night, height_max_m)
-        stamp_road_lights(grid, ground_segments, night, road_mask)
-        stamp_road_lights(grid, bridge_segments, night, None)
+        stamp_buildings(grid, buildings, bump, urban, night, height_max_m,
+                        emit_weights=bld_w)
+        stamp_road_lights(grid, ground_segments, night, road_mask,
+                          seg_weights=ground_w)
+        stamp_road_lights(grid, bridge_segments, night, None,
+                          seg_weights=bridge_w)
         stamp_airports(grid, cfg.get("airports", []), night)
 
         out_path = os.path.join(out_dir, fname)

@@ -24,8 +24,13 @@ from .common import (
 # City bump + urban mask + night lights
 # ---------------------------------------------------------------------------
 
-def stamp_buildings(grid, buildings, bump, urban, night, height_max_m):
-    """Slab-stamp every FBLD footprint into the three float layers."""
+def stamp_buildings(grid, buildings, bump, urban, night, height_max_m,
+                    emit_weights=None):
+    """Slab-stamp every FBLD footprint into the three float layers.
+
+    ``emit_weights`` (optional, aligned with ``buildings``) scales only the
+    night-light emission by settlement size; bump and urban stay unchanged.
+    """
     w, h = grid.w, grid.h
     x0, z0 = grid.x_min, grid.z_min
     inv_sx, inv_sz = 1.0 / grid.sx, 1.0 / grid.sz
@@ -39,7 +44,7 @@ def stamp_buildings(grid, buildings, bump, urban, night, height_max_m):
     inv_glow = 1.0 / BUILDING_GLOW_M
     inv_core = 1.0 / BUILDING_CORE_M
 
-    for x, z, bw, bd, bh, rot in buildings:
+    for bi, (x, z, bw, bd, bh, rot) in enumerate(buildings):
         c = math.cos(rot)
         s = math.sin(rot)
         hw = bw * 0.5
@@ -60,6 +65,10 @@ def stamp_buildings(grid, buildings, bump, urban, night, height_max_m):
         # A taller footprint reads slightly hotter at night.
         core_peak = 0.90 + 0.10 * hnorm
         amb_peak = BUILDING_GLOW_PEAK * (0.75 + 0.25 * hnorm)
+        if emit_weights is not None:
+            ew = emit_weights[bi]
+            core_peak *= ew
+            amb_peak *= ew
 
         for j in range(j0, j1 + 1):
             dz = zs[j] - z
@@ -116,11 +125,12 @@ def stamp_buildings(grid, buildings, bump, urban, night, height_max_m):
           f"{time.time() - t0:.1f}s")
 
 
-def stamp_road_lights(grid, segments, night, road_mask):
+def stamp_road_lights(grid, segments, night, road_mask, seg_weights=None):
     """Continuous warm streetlight ribbons + the A-channel road-density mask.
 
     ``road_mask`` may be None when the pass only adds light (bridge decks are
-    lit at night but their asphalt stays 3D in roadnet.js).
+    lit at night but their asphalt stays 3D in roadnet.js). ``seg_weights``
+    (optional, aligned with ``segments``) scales only the light strength.
     """
     w, h = grid.w, grid.h
     x0, z0 = grid.x_min, grid.z_min
@@ -131,7 +141,7 @@ def stamp_road_lights(grid, segments, night, road_mask):
     inv_core = 1.0 / ROAD_CORE_M
     inv_glow = 1.0 / ROAD_GLOW_M
 
-    for seg in segments:
+    for si, seg in enumerate(segments):
         ax, az, bx, bz, road_w = seg[:5]
         gravel = seg[5] if len(seg) > 5 else 0
         if gravel:
@@ -142,6 +152,8 @@ def stamp_road_lights(grid, segments, night, road_mask):
         # divisor spans the real Slovenian carriageway range (4 m service ..
         # 10 m trunk), not the old 7..22 m import widths.
         strength = 0.62 + 0.30 * clamp((road_w - 4.0) / 6.0, 0.0, 1.0)
+        if seg_weights is not None:
+            strength *= seg_weights[si]
         amb_peak = ROAD_GLOW_PEAK * (0.70 + 0.30 * strength)
         reach = half_w + glow
         if max(ax, bx) < x0 - reach or min(ax, bx) > grid.x_max + reach:
