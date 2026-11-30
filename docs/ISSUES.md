@@ -621,6 +621,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A52 | Night lights read as small squares (bulb min size, far texels) | CLOSED (user: fixed by manual tune, b1e15ae) |
 | I-A53 | Nanos flank does not look like rock formation; test generative textures | IN PROGRESS (tg1b2, gi1) |
 | I-C37 | Texgen persistent HTTP service, model loaded once | PARTIAL (cache shared; tg1c queued) |
+| I-C38 | Sharper near ortho from cached native z15 | IN PROGRESS (ot1) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
@@ -964,3 +965,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: the SDXL weights are downloaded once and shared. A long-running Docker service keeps the model in GPU memory, and workers request textures over HTTP (127.0.0.1:7861) instead of each run reloading the model.
 - Status: PARTIAL. The download is already shared: worktrees symlink the main checkout's `.temp/texgen` (e4ab9f6). The HTTP service is spec'd as tg1c and starts after tg1b lands, because both edit generate.py and the compose file.
 - Gaps: VRAM is shared with the game, so the server unloads the model after it sits idle (default 15 min).
+
+### I-C38 Sharper near ortho: use the native z15 imagery already cached
+- Source: chat 2026-11-30 | "this one is a quick wn if we have 2x res laying inthe bin!" (re: the cached Esri z15 is about 3.3 m/px, but the streamed near-ortho tiles are 8.33 m/px)
+- Where: scripts/bake_ortho_tiles.py, public/media/ortho_tiles/, src/world/terrain/ortho_tiles.js.
+- Expected: nearby terrain uses the ortho at near-native z15 resolution (about 2.5x sharper), with no seams or colour shift and acceptable VRAM.
+- Status: IN PROGRESS (ot1: measures tile-size options A/B/C, rebakes, takes before/after shots at ngm/40i/vec).
+- Gaps: the tiles are tracked in git (63 MB today); a 4x tile count is a repo-size decision for the user.
