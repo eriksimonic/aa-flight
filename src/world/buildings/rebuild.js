@@ -1,5 +1,6 @@
 import { CUSTOM_SETTLEMENT_ID, LARGE_SETTLEMENT_RADIUS, LOD_THRESHOLDS, PLINTH_STONE, ROOF_INDUSTRIAL, ROOF_SLATE, ROOF_TAUPE, ROOF_TERRACOTTA, SHADOW_NEAR_R, STREET_MESH_MARGIN, STREET_MESH_RANGE, STREET_MESH_REBUILD_M, STREET_LAMP_RANGE, STREET_LAMP_SPACING, STREET_LIT_MIN_BUILDINGS, STREET_RANGE, STREET_REBUILD_DIST, _c, _e, _m, _p, _q, _s, buildingKey } from './constants.js';
 import { buildStreetRibbonData } from './street_ribbons.js';
+import { HOUSE_LIGHT_RANGE } from './house_lights.js';
 import { shade } from './util.js';
 import { clamp, hash2 } from '../noise.js';
 import { terrainHeight } from '../terrain.js';
@@ -392,6 +393,7 @@ export class BuildingRebuildMethods {
 
     this.lightMesh.count = ln;
     this._uploadInstances('light', this.lightMesh, ln);
+    this.houseLights?.rebuild(this, camX, camZ, Math.min(rMid, HOUSE_LIGHT_RANGE));
 
     if (this._cratersDirty) this._rebuildCraters();
 

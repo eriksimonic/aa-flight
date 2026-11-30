@@ -23,6 +23,7 @@ import { BuildingRebuildMethods } from './buildings/rebuild.js';
 import { FootprintCity } from './footprint_city/system.js';
 import { applyFootprintMatch, buildFootprintIndex, resetFootprintMatch } from './footprint_city/box_match.js';
 import { applyMixin } from '../core/mixin.js';
+import { HouseLights } from './buildings/house_lights.js';
 
 export { SHADOW_NEAR_R } from './buildings/constants.js';
 export { buildStreetRibbonData } from './buildings/street_ribbons.js';
@@ -363,6 +364,8 @@ float stNoise(vec2 p) {
     this.lightMesh.name = 'streetlights';
     this.lightMesh.visible = false;
     this.scene.add(this.lightMesh);
+    // Per-house porch bulbs + small ground pools (I-A44), anchored to OSM houses.
+    this.houseLights = new HouseLights(this.scene);
 
     this.groundMaterial = new THREE.MeshLambertMaterial({
       map: makeUrbanTexture(),
@@ -539,6 +542,7 @@ float stNoise(vec2 p) {
         this.lightMaterial.color.copy(this._bulbBaseColor).multiplyScalar(0.6 + 0.4 * lightLevel);
       }
       this.lightMesh.visible = lightLevel > 0.02 && this.lightMesh.count > 0;
+      this.houseLights?.setLevel(lightLevel);
       // Road pool follows the same curve (beyond the explicit list: keeps the
       // street glow consistent with the lamp heads).
       if (this._streetNight) this._streetNight.value = lightLevel;
@@ -587,6 +591,7 @@ float stNoise(vec2 p) {
     this.streetTexture?.dispose();
     this.lightMesh.geometry.dispose();
     this.lightMaterial.dispose();
+    this.houseLights?.dispose();
     this.craterMesh.geometry.dispose();
     this.craterMaterial.dispose();
     this.craterTexture?.dispose();

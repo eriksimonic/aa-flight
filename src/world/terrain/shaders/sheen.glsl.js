@@ -112,19 +112,8 @@ export const DETAIL_SHEEN = /* glsl */`
       // glowing discs on lawns. Lights now come only from streets and windows.
     }
 
-    // A1) Low-level fallback where the baked city light map is empty. Some built-up
-    // ground (outskirts, quays, rural hamlets) has land-use urban cover but no
-    // baked light energy, so it stayed black. Here a faint sodium field follows
-    // the land-use built-up fraction and the road edge (streetPool), and only
-    // where the baked glow is ~0. Water (sea, rivers) stays dark: the (1 - terrWaterW)
-    // factor removes it, and open sea has no urban cover so it never lights.
-    if ( uHasLanduse > 0.5 && nightGlow < 0.03 ) {
-      float fbGlowGate = 1.0 - smoothstep( 0.01, 0.06, nightGlow );
-      float fbUrban = smoothstep( 0.05, 0.35, urbW );
-      float fbLand = fbGlowGate * fbUrban * ( 1.0 - terrWaterW );
-      float fbStreet = mix( 0.45, 1.0, streetPool );
-      nightEmis += vec3( 1.0, 0.50, 0.16 ) * ( 0.035 * fbLand * fbStreet );
-    }
+    // (A1 removed, I-A44: its flat land-use fill drew the hard tan ellipses over
+    // small villages. Village light now comes only from the point lamps in C2.)
 
     // A2) Lit street surfaces. From the air a town's light is mostly lit asphalt,
     // pavements and lower facades under the lamps (street luminance is 20-100x
@@ -232,16 +221,8 @@ export const DETAIL_SHEEN = /* glsl */`
     // near 1.0 but cover only a couple of metres, so bloom sees small embers.
     outgoingLight += nightEmis * nightFactor;
 
-    // E) Skyglow: the town's light scattered back up the view ray. Broad and
-    // low-frequency (no per-lamp detail), weighted by the optical depth of the
-    // air between camera and ground, so it is absent in clear air and thickens
-    // with the weather's fog density. Added before fog_fragment, so the fog
-    // attenuates it as well. Only exists under FogExp2.
-#if defined( USE_FOG ) && defined( FOG_EXP2 )
-    float skyTau = 1.0 - exp( -fogDensity * fogDensity * terrDist * terrDist );
-    float skyBase = clamp( nightUrban * 0.6 + nightGlow * 0.4, 0.0, 1.0 );
-    outgoingLight += vec3( 1.0, 0.55, 0.24 ) * ( 0.10 * skyTau * skyBase * nightFactor );
-#endif
+    // (E skyglow removed, I-A44: the broad air term added to the orange ground
+    // fields the user flagged. Town glow now comes from A, A2, A3 and the C/C2 points.)
   }
 
   // 3) Aerial perspective (VI PER-ATMOS): distant ridges drift toward a
