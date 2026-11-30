@@ -16,6 +16,15 @@
 // mode) and it self-installs once window.__falcon exists.
 
 import { CONFIG, WEATHER, WIND, THEATERS, QUALITY } from '../config.js';
+import {
+  snapshotCamera,
+  probeScreen,
+  describePoint,
+  probeContextOf,
+  bearingRange,
+  screenRay,
+  raycastHeight,
+} from './world_probe.js';
 
 export const BRIDGE_URL = 'http://127.0.0.1:5179';
 export const BRIDGE_VERSION = '1.0.0';
@@ -45,7 +54,13 @@ const TOOL_NAMES = [
   'capture_screenshot',
   'set_camera',
   'wait_for_idle',
+  'get_position',
+  'probe_screen',
+  'measure',
 ];
+
+const PRESENCE_INPUT_POST_MS = 2000;
+const INPUT_LISTENER_OPTS = { capture: true, passive: true };
 
 export class BridgeError extends Error {
   constructor(code, message) {
@@ -137,6 +152,15 @@ function setHeadingQuaternion(q, headingDeg) {
 
 function numberOr(value, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function isUnit(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+}
+
+// Case- and diacritic-insensitive key for place-name matching ("Ajdovščina" -> "ajdovscina").
+function foldName(s) {
+  return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -463,6 +487,107 @@ export class McpBridge {
     this._fuelWarned = false;
     this._onVisibility = null;
     this._fetch = typeof options.fetch === 'function' ? options.fetch : globalThis.fetch?.bind(globalThis);
+    // Tab presence (C1): focus / input timestamps reported with every poll.
+    this.presence = { focusAt: 0, inputAt: 0 };
+    this._presenceListeners = [];
+    this._presenceInputPostAt = 0;
+    this._pollCtrl = null; // AbortController of the in-flight long-poll
+  }
+
+  // ------------------------------------------------------------- presence
+  /** Live browser state, or null in Node (no document): legacy poll, no presence params. */
+  _browserState() {
+    if (typeof document === 'undefined' || !document) return null;
+    const loc = typeof window !== 'undefined' ? window.location : null;
+    return {
+      visible: !document.hidden,
+      focus: typeof document.hasFocus === 'function' ? !!document.hasFocus() : false,
+      href: loc ? String(loc.pathname || '') + String(loc.search || '') : '',
+      title: String(document.title || ''),
+    };
+  }
+
+  _commandsPath() {
+    const params = ['wait=' + this.options.pollWaitMs, 'client=' + encodeURIComponent(this.clientId)];
+    const st = this._browserState();
+    if (st) {
+      params.push('visible=' + (st.visible ? 1 : 0));
+      params.push('focus=' + (st.focus ? 1 : 0));
+      params.push('focusAt=' + Math.round(this.presence.focusAt));
+      params.push('inputAt=' + Math.round(this.presence.inputAt));
+      params.push('href=' + encodeURIComponent(st.href));
+    }
+    return '/commands?' + params.join('&');
+  }
+
+  /** Fire-and-forget POST /presence; errors are swallowed (the poll loop owns reconnects). */
+  _postPresence() {
+    const st = this._browserState();
+    if (!st || !this._running) return;
+    this._post('/presence', {
+      client: this.clientId,
+      visible: st.visible,
+      focus: st.focus,
+      focusAt: this.presence.focusAt,
+      inputAt: this.presence.inputAt,
+      href: st.href,
+      title: st.title,
+    }).catch(() => {});
+  }
+
+  /** Abort the in-flight long-poll so the next poll re-registers with fresh params. */
+  _repoll() {
+    if (this._pollCtrl) this._pollCtrl.abort();
+  }
+
+  _onPresenceChange(ev) {
+    if (ev && ev.type === 'focus') this.presence.focusAt = Date.now();
+    this._postPresence();
+    this._repoll();
+  }
+
+  _onInput() {
+    const now = Date.now();
+    this.presence.inputAt = now;
+    if (now - this._presenceInputPostAt >= PRESENCE_INPUT_POST_MS) {
+      this._presenceInputPostAt = now;
+      this._postPresence();
+    }
+  }
+
+  _onPageHide() {
+    if (typeof navigator === 'undefined' || !navigator || typeof navigator.sendBeacon !== 'function') return;
+    attempt(() => navigator.sendBeacon(this.url + '/presence', JSON.stringify({ client: this.clientId, gone: true })));
+  }
+
+  _attachPresence() {
+    const on = (target, type, fn, opts) => {
+      if (!target || typeof target.addEventListener !== 'function') return;
+      target.addEventListener(type, fn, opts);
+      this._presenceListeners.push([target, type, fn, opts]);
+    };
+    const st = this._browserState();
+    this.presence.focusAt = st && st.focus ? Date.now() : 0;
+    if (typeof window !== 'undefined') {
+      const focusFn = (ev) => this._onPresenceChange(ev);
+      on(window, 'focus', focusFn);
+      on(window, 'blur', focusFn);
+      const inputFn = () => this._onInput();
+      on(window, 'keydown', inputFn, INPUT_LISTENER_OPTS);
+      on(window, 'pointerdown', inputFn, INPUT_LISTENER_OPTS);
+      on(window, 'wheel', inputFn, INPUT_LISTENER_OPTS);
+      on(window, 'pagehide', () => this._onPageHide());
+    }
+    if (typeof document !== 'undefined') {
+      on(document, 'visibilitychange', (ev) => this._onPresenceChange(ev));
+    }
+  }
+
+  _detachPresence() {
+    for (const [target, type, fn, opts] of this._presenceListeners) {
+      attempt(() => target.removeEventListener(type, fn, opts));
+    }
+    this._presenceListeners = [];
   }
 
   // ------------------------------------------------------------- lifecycle
@@ -471,6 +596,8 @@ export class McpBridge {
     this._running = true;
     this._controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     this._lastTick = Date.now();
+    // Presence first: the first poll must already carry focusAt / visible.
+    this._attachPresence();
     this._pollPromise = this._pollLoop();
 
     if (this.options.telemetryMs > 0) {
@@ -511,6 +638,7 @@ export class McpBridge {
       document.removeEventListener('visibilitychange', this._onVisibility);
     }
     this._onVisibility = null;
+    this._detachPresence();
     this.connected = false;
     return this;
   }
@@ -537,11 +665,17 @@ export class McpBridge {
     if (controller) this._controllers.add(controller);
     const timer = setTimeout(() => controller && controller.abort(), this.options.requestTimeoutMs);
     if (timer.unref) timer.unref();
+    // An external signal (the poll's re-register abort) aborts our controller too.
+    const { signal: external, ...rest } = init;
+    if (controller && external) {
+      if (external.aborted) controller.abort();
+      else external.addEventListener('abort', () => controller.abort(), { once: true });
+    }
     try {
       return await this._fetch(this.url + path, {
         cache: 'no-store',
-        ...init,
-        signal: controller ? controller.signal : init.signal,
+        ...rest,
+        signal: controller ? controller.signal : external,
       });
     } finally {
       clearTimeout(timer);
@@ -562,11 +696,13 @@ export class McpBridge {
   async _pollLoop() {
     let backoff = 300;
     while (this._running) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      this._pollCtrl = ctrl;
       try {
-        const res = await this._request(
-          '/commands?wait=' + this.options.pollWaitMs + '&client=' + encodeURIComponent(this.clientId),
-          { headers: { Accept: 'application/json' } },
-        );
+        const res = await this._request(this._commandsPath(), {
+          headers: { Accept: 'application/json' },
+          signal: ctrl ? ctrl.signal : undefined,
+        });
         if (!res.ok) throw new Error('bridge HTTP ' + res.status);
         const data = await res.json();
         this.connected = true;
@@ -575,6 +711,8 @@ export class McpBridge {
         const commands = Array.isArray(data && data.commands) ? data.commands : [];
         for (const command of commands) await this._runCommand(command);
       } catch (err) {
+        // Presence-driven re-poll: not a failure, so no backoff and no disconnect.
+        if (ctrl && ctrl.signal.aborted && this._running) continue;
         this.connected = false;
         this.lastError = err;
         if (!this._running) break;
@@ -609,7 +747,7 @@ export class McpBridge {
     if (!this._running || this._telemetryInFlight) return;
     this._telemetryInFlight = true;
     try {
-      await this._post('/telemetry', this.telemetry());
+      await this._post('/telemetry', { ...this.telemetry(), client: this.clientId });
     } catch {
       /* offline: the poll loop owns reconnect/backoff */
     } finally {
@@ -648,6 +786,12 @@ export class McpBridge {
         return this.setCamera(args);
       case 'wait_for_idle':
         return this.waitForIdle(args);
+      case 'get_position':
+        return this.getPosition();
+      case 'probe_screen':
+        return this.probeScreens(args);
+      case 'measure':
+        return this.measure(args);
       default:
         throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     }
@@ -1329,6 +1473,151 @@ export class McpBridge {
       pending: t.pending?.length ?? 0,
       tiles: t.tiles?.size ?? 0,
     };
+  }
+
+  // ------------------------------------------------ world probes (C3)
+  /** Snapshot of the render camera with its matrices refreshed. Throws if there is no camera. */
+  _probeCamera() {
+    const cam = this.app && this.app.camera;
+    if (!cam) throw new BridgeError('UNAVAILABLE', 'No render camera on window.__falcon');
+    attempt(() => cam.updateMatrixWorld());
+    const snap = snapshotCamera(cam);
+    if (!snap) throw new BridgeError('UNAVAILABLE', 'Render camera pose is unavailable');
+    return snap;
+  }
+
+  _viewport() {
+    const canvas = this.app && this.app.canvas;
+    let width = canvas ? finite(canvas.clientWidth, 0) : 0;
+    let height = canvas ? finite(canvas.clientHeight, 0) : 0;
+    if (!(width > 0 && height > 0) && typeof window !== 'undefined') {
+      width = finite(window.innerWidth, 0);
+      height = finite(window.innerHeight, 0);
+    }
+    if (!(width > 0 && height > 0)) return null;
+    return { width: Math.round(width), height: Math.round(height) };
+  }
+
+  /** World point under a normalised screen point, or null for sky / no terrain. */
+  _probeHit(cam, u, v) {
+    const ctx = probeContextOf(this.app, cam);
+    if (!ctx.heightAt) return null;
+    const ray = screenRay(cam, u, v);
+    const hit = raycastHeight(ctx.heightAt, ray.origin, ray.dir);
+    return hit ? { x: hit.point.x, y: hit.point.y, z: hit.point.z } : null;
+  }
+
+  getPosition() {
+    const app = this.app;
+    const cam = this._probeCamera();
+    const ctx = probeContextOf(app, cam);
+    const flight = this.flight();
+    const jetPos = flight ? readVec(flight.position) : null;
+    const tel = this.telemetry();
+    const view = viewOf(app);
+    return {
+      theater: (app && app._activeTheater) || null,
+      jet: jetPos
+        ? {
+            ...describePoint({ ...ctx, jet: null }, jetPos),
+            headingDeg: tel.heading,
+            altFt: tel.altFt,
+            kts: tel.kts,
+          }
+        : null,
+      camera: {
+        ...describePoint({ ...ctx, from: null }, cam.position),
+        heading: view ? view.heading : null,
+        pitch: view ? view.pitch : null,
+        fov: view ? view.fov : null,
+        freeCam: view ? view.freeCam : false,
+      },
+      lookAt: probeScreen(app, cam, 0.5, 0.5),
+      viewport: this._viewport(),
+    };
+  }
+
+  probeScreens(args = {}) {
+    const points = args.points;
+    if (!Array.isArray(points) || points.length < 1 || points.length > 32) {
+      throw new BridgeError('INVALID_ARGUMENT', 'points must be an array of 1..32 {u, v} items');
+    }
+    for (const p of points) {
+      if (!p || typeof p !== 'object' || !isUnit(p.u) || !isUnit(p.v)) {
+        throw new BridgeError('INVALID_ARGUMENT', 'each point needs u and v numbers in 0..1');
+      }
+    }
+    const cam = this._probeCamera();
+    return {
+      camera: viewOf(this.app),
+      viewport: this._viewport(),
+      points: points.map((p) => probeScreen(this.app, cam, p.u, p.v)),
+    };
+  }
+
+  measure(args = {}) {
+    if (!args || args.from === undefined || args.to === undefined) {
+      throw new BridgeError('INVALID_ARGUMENT', 'measure requires from and to');
+    }
+    const cam = this._probeCamera();
+    const ctx = { ...probeContextOf(this.app, cam), from: null, jet: null };
+    const a = this._resolveRef(args.from, cam, ctx, 'from');
+    const b = this._resolveRef(args.to, cam, ctx, 'to');
+    const br = bearingRange(a, b);
+    return {
+      from: describePoint(ctx, a),
+      to: describePoint(ctx, b),
+      distM: round(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z), 1),
+      rangeM: br.rangeM,
+      bearingDeg: br.bearingDeg,
+      dyM: round(b.y - a.y, 1),
+    };
+  }
+
+  /** Resolve a measure reference to a raw world point {x, y, z}. */
+  _resolveRef(ref, cam, ctx, label) {
+    const fail = (msg) => new BridgeError('INVALID_ARGUMENT', label + ': ' + msg);
+    const groundOr0 = (x, z) => {
+      const g = ctx.heightAt ? finite(ctx.heightAt(x, z), null) : null;
+      return g === null ? 0 : g;
+    };
+    if (typeof ref === 'string') {
+      if (ref === 'jet') {
+        const p = readVec(this.flight() && this.flight().position);
+        if (!p) throw new BridgeError('UNAVAILABLE', 'No flight model on window.__falcon');
+        return p;
+      }
+      if (ref === 'camera') return { x: cam.position.x, y: cam.position.y, z: cam.position.z };
+      if (ref === 'look') {
+        const p = this._probeHit(cam, 0.5, 0.5);
+        if (!p) throw new BridgeError('NO_HIT', label + ': screen centre is sky (no terrain hit)');
+        return p;
+      }
+      throw fail('unknown ref "' + ref + '"');
+    }
+    if (!ref || typeof ref !== 'object' || Array.isArray(ref)) throw fail('must be a string or object');
+    if (ref.place !== undefined) {
+      if (typeof ref.place !== 'string') throw fail('place must be a string');
+      const want = foldName(ref.place);
+      const places = (this.app && Array.isArray(this.app._vipavaPlaces)) ? this.app._vipavaPlaces : [];
+      const place = places.find((p) => p && foldName(p.name) === want);
+      if (!place || !Number.isFinite(place.x) || !Number.isFinite(place.z)) {
+        throw fail('unknown place "' + ref.place + '"');
+      }
+      return { x: place.x, y: groundOr0(place.x, place.z), z: place.z };
+    }
+    if (ref.u !== undefined || ref.v !== undefined) {
+      if (!isUnit(ref.u) || !isUnit(ref.v)) throw fail('u and v must be numbers in 0..1');
+      const p = this._probeHit(cam, ref.u, ref.v);
+      if (!p) throw new BridgeError('NO_HIT', label + ': screen point is sky (no terrain hit)');
+      return p;
+    }
+    const x = finite(ref.x, null);
+    const z = finite(ref.z, null);
+    if (x === null || z === null) throw fail('needs {place}, {u, v} or {x, z, y?}');
+    const y = ref.y === undefined || ref.y === null ? groundOr0(x, z) : finite(ref.y, null);
+    if (y === null) throw fail('y must be a number');
+    return { x, y, z };
   }
 
   // ------------------------------------------------ capture_screenshot
