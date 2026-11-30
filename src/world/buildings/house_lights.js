@@ -16,6 +16,7 @@
 // distance keep-fraction (no flicker), additive on top of the baked far
 // light sprites.
 import * as THREE from 'three';
+import { defineTunable, getTunable, onTunable } from '../../core/tunables.js';
 import { hash2 } from '../noise.js';
 import { terrainHeight } from '../terrain.js';
 import { buildingKey } from './constants.js';
@@ -37,6 +38,46 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _n = new THREE.Vector3();
+// Live tuning knobs (I-C34): bulb profile, halo, handover and far layer.
+// Defaults equal the former constants. [id, uniform, component, spec]
+const G_BULB = 'Night · 3D bulbs';
+const G_FAR3 = 'Night · 3D far points';
+const BULB_KNOBS = [
+  ['night.bulb.coreMinM', 'uBulbCore', 'x', { group: G_BULB, label: 'Bulb min radius (m)', default: 0.45, min: 0.05, max: 4, step: 0.05 }],
+  ['night.bulb.corePx', 'uBulbCore', 'y', { group: G_BULB, label: 'Bulb min size (px)', default: 1.5, min: 0.3, max: 6, step: 0.1 }],
+  ['night.bulb.corePeak', 'uBulbCore', 'z', { group: G_BULB, label: 'Bulb core brightness', default: 2.8, min: 0, max: 10, step: 0.05 }],
+  ['night.bulb.coreSharp', 'uBulbCore', 'w', { group: G_BULB, label: 'Bulb core sharpness', default: 2.2, min: 0.2, max: 10, step: 0.1 }],
+  ['night.bulb.halo', 'uBulbHalo', 'x', { group: G_BULB, label: 'Bulb halo (diffusion) strength', default: 0.22, min: 0, max: 2, step: 0.01 }],
+  ['night.bulb.haloFalloff', 'uBulbHalo', 'y', { group: G_BULB, label: 'Bulb halo falloff (low = wide)', default: 0.9, min: 0.1, max: 4, step: 0.05 }],
+  ['night.bulb.span', 'uBulbHalo', 'z', { group: G_BULB, label: 'Halo extent (core radii)', default: 3, min: 1.5, max: 12, step: 0.25 }],
+  ['night.bulb.gain', 'uBulbHalo', 'w', { group: G_BULB, label: 'Near bulbs overall gain', default: 1, min: 0, max: 4, step: 0.05 }],
+  ['night.bulb.poolGain', 'uBulbHand', 'z', { group: G_BULB, label: 'Ground light pools', default: 0.3, min: 0, max: 2, step: 0.01 }],
+  ['night.bulb.handoverStart', 'uBulbHand', 'x', { group: G_FAR3, label: 'Near->far handover start (m)', default: 3500, min: 3500, max: 4400, step: 50 }],
+  ['night.bulb.handoverEnd', 'uBulbHand', 'y', { group: G_FAR3, label: 'Near->far handover end (m)', default: 4500, min: 3600, max: 4500, step: 50 }],
+  ['night.far3d.falloff', 'uBulbFar', 'x', { group: G_FAR3, label: 'Density falloff exponent', default: 2.2, min: 0, max: 5, step: 0.05 }],
+  ['night.far3d.fadeStart', 'uBulbFar', 'y', { group: G_FAR3, label: 'Fade-out start (m)', default: 17000, min: 5000, max: 40000, step: 500 }],
+  ['night.far3d.fadeEnd', 'uBulbFar', 'z', { group: G_FAR3, label: 'Fade-out end (m)', default: 20000, min: 5500, max: 45000, step: 500 }],
+  ['night.far3d.gain', 'uBulbFar', 'w', { group: G_FAR3, label: 'Far points brightness', default: 0.65, min: 0, max: 4, step: 0.05 }],
+];
+for (const [id, , , spec] of BULB_KNOBS) defineTunable(id, spec);
+// One shared set of uniform objects for all three materials.
+const BULB_UNIFORMS = {
+  uBulbCore: { value: new THREE.Vector4() },
+  uBulbHalo: { value: new THREE.Vector4() },
+  uBulbHand: { value: new THREE.Vector4() },
+  uBulbFar: { value: new THREE.Vector4() },
+};
+for (const [id, name, comp] of BULB_KNOBS) {
+  BULB_UNIFORMS[name].value[comp] = getTunable(id);
+  onTunable(id, (v) => { BULB_UNIFORMS[name].value[comp] = v; });
+}
+const BULB_PARS = /* glsl */`
+      uniform vec4 uBulbCore;  // core min m, core min px, core peak, core sharpness
+      uniform vec4 uBulbHalo;  // halo strength, halo falloff, quad span (core radii), near gain
+      uniform vec4 uBulbHand;  // handover start m, handover end m, pool gain, -
+      uniform vec4 uBulbFar;   // far density exponent, fade-out start m, fade-out end m, far gain
+`;
+
 const _up = new THREE.Vector3(0, 0, 1);
 const _v2 = new THREE.Vector2();
 
@@ -44,7 +85,7 @@ const _v2 = new THREE.Vector2();
 function makeHouseLightMaterial(mode) {
   const pool = mode === 'pool';
   const far = mode === 'far';
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     fog: true,
     transparent: true,
     depthWrite: false,
@@ -58,7 +99,7 @@ function makeHouseLightMaterial(mode) {
       },
     ]),
     vertexShader: /* glsl */`
-      uniform float uViewH;
+      uniform float uViewH;${BULB_PARS}
       varying vec2 vUv;
       varying vec3 vTint;
       varying float vFade;
@@ -77,7 +118,7 @@ function makeHouseLightMaterial(mode) {
         vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vec3 toCam = cameraPosition - wp.xyz;
         float dist = length(toCam);
-        vFade = 1.0 - smoothstep(3500.0, 4500.0, dist);
+        vFade = 1.0 - smoothstep(uBulbHand.x, uBulbHand.y, dist);
         wp.xyz += toCam * (min(0.6 + 0.004 * dist, 0.5 * dist) / max(dist, 1e-3));
         vec4 mvPosition = viewMatrix * wp;
         ` : /* glsl */`
@@ -87,35 +128,36 @@ function makeHouseLightMaterial(mode) {
         vec4 mvC = viewMatrix * vec4(centre, 1.0);
         float dist = max(-mvC.z, 1.0);
         float pxM = dist * 2.0 / (projectionMatrix[1][1] * uViewH);
-        float coreR = max(0.45, 1.5 * pxM);
+        float coreR = max(uBulbCore.x, uBulbCore.y * pxM);
         ${far ? /* glsl */`
         // Horizon layer: fades in where the near layer fades out, out by
         // 17-20 km. Each light keeps a fixed hash h (matrix [0][0] - 1) and
         // shows while the keep fraction (3.5 km / d)^2.2 exceeds it, so the
         // density falls off smoothly and no light ever flickers.
         float h = instanceMatrix[0][0] - 1.0;
-        float keep = min(1.0, pow(3500.0 / dist, 2.2));
-        vFade = smoothstep(3500.0, 4500.0, dist) * (1.0 - smoothstep(17000.0, 20000.0, dist))
-          * smoothstep(h, h + 0.08, keep) * 0.65;
+        float keep = min(1.0, pow(3500.0 / dist, uBulbFar.x));
+        vFade = smoothstep(uBulbHand.x, uBulbHand.y, dist)
+          * (1.0 - smoothstep(uBulbFar.y, max(uBulbFar.z, uBulbFar.y + 1.0), dist))
+          * smoothstep(h, h + 0.08, keep) * uBulbFar.w;
         mvC.xyz *= 1.0 - min(1.5 + 0.003 * dist, 0.5 * dist) / dist;
         ` : /* glsl */`
         // Fade out before the rebuild range edge (the far layer takes over).
         // Kind 2 (matrix [1][1]) = lamp station on a lit street: the real
         // lamp heads and road pools cover the first 1.1 km, so fade in after.
         float kind = instanceMatrix[1][1];
-        vFade = (1.0 - smoothstep(3500.0, 4500.0, dist))
+        vFade = (1.0 - smoothstep(uBulbHand.x, uBulbHand.y, dist)) * uBulbHalo.w
           * (kind > 1.5 ? smoothstep(900.0, 1100.0, dist) : 1.0);
         // Pull towards the camera so the bulb is never buried in its own wall.
         mvC.xyz *= 1.0 - min(1.5 + 0.002 * dist, 0.5 * dist) / dist;
         `}
-        vec4 mvPosition = mvC + vec4(position.xy * coreR * 3.0, 0.0, 0.0);
+        vec4 mvPosition = mvC + vec4(position.xy * coreR * uBulbHalo.z, 0.0, 0.0);
         `}
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }
     `,
     fragmentShader: /* glsl */`
-      uniform float uLevel;
+      uniform float uLevel;${BULB_PARS}
       varying vec2 vUv;
       varying vec3 vTint;
       varying float vFade;
@@ -126,12 +168,12 @@ function makeHouseLightMaterial(mode) {
         if (r >= 1.0) discard;
         ${pool ? /* glsl */`
         float t = 1.0 - r * r;
-        float I = 0.30 * t * t;
+        float I = uBulbHand.z * t * t;
         ` : /* glsl */`
-        float rc = r * 3.0;                        // in core radii
+        float rc = r * uBulbHalo.z;                // in core radii
         // Smaller hard core, wider diffuse halo (haze), similar peak.
-        float core = 2.8 * exp(-rc * rc * 2.2);
-        float halo = 0.22 * exp(-rc * 0.9);
+        float core = uBulbCore.z * exp(-rc * rc * uBulbCore.w);
+        float halo = uBulbHalo.x * exp(-rc * uBulbHalo.y);
         float I = (core + halo) * smoothstep(1.0, 0.8, r);
         `}
         I *= uLevel * vFade;
@@ -148,6 +190,8 @@ function makeHouseLightMaterial(mode) {
       }
     `,
   });
+  Object.assign(mat.uniforms, BULB_UNIFORMS);
+  return mat;
 }
 
 function makeMesh(scene, geo, mat, cap, name, order) {
@@ -192,6 +236,7 @@ export class HouseLights {
     this._nearMissing = false;
     this._farNew = 0;
     this._farDirty = false;
+    onTunable('night.far3d.falloff', () => { this._farDirty = true; });
     this._cache = new WeakMap();
     this._cacheVer = -1;
     this._places = null;
@@ -341,7 +386,7 @@ export class HouseLights {
         if (!cell) continue;
         const fa = cell.far;
         const dEff = Math.max(c.dmin - FIELD_CELL, 1);
-        const keep = Math.min(1, Math.pow(FAR_INNER / dEff, 2.2));
+        const keep = Math.min(1, Math.pow(FAR_INNER / dEff, getTunable('night.far3d.falloff')));
         for (let o = 0; o < fa.length && n < FAR_CAP; o += FAR) {
           const h = fa[o + 6];
           if (h >= keep) continue;
