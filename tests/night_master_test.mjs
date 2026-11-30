@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { getTunable, setTunable, clearOverride } from '../src/core/tunables.js';
+import { getTunable, setTunable, clearOverride, defaultValues } from '../src/core/tunables.js';
 import { NIGHT_MASTER } from '../src/world/night_master.js';
 
 let passed = 0;
@@ -18,9 +18,12 @@ function check(name, fn) {
   }
 }
 
-check('default master is 1 (unchanged image)', () => {
-  assert.equal(getTunable('night.lights.master'), 1);
-  assert.equal(NIGHT_MASTER.value, 1);
+// The registered default is 1 (image unchanged); the effective value is the user's saved
+// tuning from src/config/tunables.json, which NIGHT_MASTER must mirror.
+const SAVED = getTunable('night.lights.master');
+check('default master is 1 (unchanged image); NIGHT_MASTER starts at the saved value', () => {
+  assert.equal(defaultValues()['night.lights.master'], 1);
+  assert.equal(NIGHT_MASTER.value, SAVED);
 });
 
 check('NIGHT_MASTER follows live overrides and clamps to 0..3', () => {
@@ -31,7 +34,7 @@ check('NIGHT_MASTER follows live overrides and clamps to 0..3', () => {
   setTunable('night.lights.master', -1);
   assert.equal(NIGHT_MASTER.value, 0);
   clearOverride('night.lights.master');
-  assert.equal(NIGHT_MASTER.value, 1);
+  assert.equal(NIGHT_MASTER.value, SAVED);
 });
 
 const SHADER_FILES = [
