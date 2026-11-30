@@ -455,6 +455,14 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Evidence: annotated.png shows a lit Trieste spread with a bluish building cast, patchy darker gaps, and a road light line toward Domio.
 - Gaps: not diagnosed.
 
+### I-A47 Sežana at night: baked far dots too dim next to the real house lights
+- Source: annotation 20261130-220534-e6i (2026-11-30 22:05) | "liek ths one the bake in the dots are to dim and the ral light are good"
+- Where: night, free cam -300,1886,24542 hdg 344 pitch -15 fov 60. Mark 1: Sežana centre (-1479,369,20080), 4.86 km, lit by the baked far texture. Mark 2: south Sežana (-915,378,20725), 4.15 km, lit by the real HouseLights.
+- Expected: the real house lights (2) are good. The baked dots in the far texture (1) are too dim and should be brightened to match the real lights, so the handover is not visible.
+- Status: IN PROGRESS. Same goal as I-A45 (c); worker nd1 (far-texture dots). View `ann_e6i` added to `.temp/tasks/nh_views.json`.
+- Evidence: annotated.png shows the Sežana core as a dim orange smear, while the nearer houses show crisp bright points.
+- Gaps: whole fix.
+
 ### I-C30 Texture Lab: inspect/assess generated textures before big bakes
 - Source: chat 2026-11-30 | "where I can inspect them, i think we need to create a tool so we can asses the textures before we do big bakes."
 - Where: dev-only page (Vite dev server) over `.temp/texgen/out/**`; in-game Free Cam preview
@@ -541,6 +549,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A44 | Village night lights = wide flat orange ellipses (2b1, repeat of I-A29) | CLOSED (49248ea, verified nl1_main_night/day) |
 | I-A45 | Koper night lights: 1-3 good (smaller dot + diffusion), 4-7 unlit villages, distant needs depth (04z) | IN PROGRESS (nh1, nd1) |
 | I-A46 | Trieste/Domio dusk: dark spots in city lights, "do not look too bad" (kuj) | IN PROGRESS (nd1, minor) |
+| I-A47 | Sežana night: baked far dots too dim vs real house lights (e6i) | IN PROGRESS (nd1) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
 </content>
 
