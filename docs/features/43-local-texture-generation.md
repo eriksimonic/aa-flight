@@ -230,6 +230,44 @@ container.
 - **Moderate CFG works best.** 5.5–7.0 keeps colours natural. Higher values produce oversaturated
   results and hard edges.
 
+## Enhancing real imagery (img2img) and free prompts
+
+Two extra modes sit beside the preset txt2img runs.
+
+- **Free prompt:** `scripts/texgen.sh --prompt "<text>" --name <label> --seeds 2`. Runs
+  txt2img with your own positive prompt (the style suffix and negative prompt still apply).
+  `--preset` and `--prompt` are mutually exclusive.
+- **Enhance a real crop (img2img):** `scripts/texgen.sh --from-image /in/<crop>.png --prompt "<text>" --strength 0.25,0.4 --seeds 2`.
+  The input is a square PNG placed in `TEXGEN_IN` (default `.temp/texgen/in`, mounted read-only at
+  `/in`). `--strength` is a comma list in 0.05–0.95 (default 0.35). Low values keep the real
+  structure; high values follow the prompt more. Each run writes `source.png` alongside the outputs.
+
+**Cutting a crop from the real ortho:** `scripts/texgen_crop.py` stitches the native ortho tiles
+(`public/media/ortho_tiles`, 8.33 m/px) into a square at a world position, with
+`--x/--z` or `--place <name>` (from `vipava_places.json`), `--size-m` and `--px`. It writes a PNG and
+a `.json` sidecar (tiles used, native m/px, upscale factor). It is PIL-only and uses the tiles, not
+the HD JPG (about 9.8 m/px), so it keeps more detail. Check the mapping with a known town first:
+`--place Ljubljana --size-m 1500` shows the city grid and the river loop.
+
+**Defaults for img2img:**
+
+- Tiling is **off** by default (`--tile` turns it on). Seamless wrap is for tileable txt2img
+  textures; a real crop is not meant to tile.
+- **Colour match** is on by default. It transfers the Lab mean and standard deviation of the source
+  crop onto the output (`--no-color-match` turns it off), so the generated colours stay close to
+  the real imagery.
+- The sidecar records `mode`, `source_image`, `strength`, `effective_steps` (`int(steps*strength)`)
+  and `color_match`.
+
+**Presets added:** `karst_limestone_outcrop` (bare pale limestone with bedding joints) and
+`karst_scree_slope` (loose angular rock fragments with sparse shrub tufts). Both use cfg 6.5.
+
+**Resolution limit:** the native ortho is 8.33 m/px. A 150 m crop is only about 18 px, which is
+upscaled about 57× to 1024 px. img2img then invents most of the detail. A 600 m crop is about 72 px
+(about 10× upscale). Larger crops carry more real structure but cover more ground than one
+texture. Expect the enhance mode to mostly re-texture the colour and layout, not add accurate
+rock detail. Plan the strength accordingly (higher strength needed for small crops).
+
 ## Integration — see tg2
 
 **Pending.** The generated textures are not yet baked into the terrain detail layer. The planned

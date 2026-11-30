@@ -26,3 +26,12 @@ services:
         source: ./presets.json
         target: /app/presets.json
         read_only: true
+      - type: bind
+        source: ./generate.py
+        target: /app/generate.py
+        read_only: true
+      # Input images for img2img (--from-image). Created by scripts/texgen.sh.
+      - type: bind
+        source: ${TEXGEN_IN:-../../.temp/texgen/in}
+        target: /in
+        read_only: true

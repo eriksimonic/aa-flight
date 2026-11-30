@@ -9,6 +9,7 @@
 # Env overrides:
 #   TEXGEN_HF_CACHE  Hugging Face cache dir   (default <repo>/.temp/texgen/hf_cache)
 #   TEXGEN_OUT       output root              (default <repo>/.temp/texgen/out)
+#   TEXGEN_IN        img2img input dir (/in)  (default <repo>/.temp/texgen/in)
 #   TEXGEN_REBUILD=1 force `docker compose build` even if the image exists
 set -euo pipefail
 
@@ -17,11 +18,12 @@ COMPOSE_FILE="$ROOT/tools/texgen/docker-compose.yml"
 
 export TEXGEN_HF_CACHE="${TEXGEN_HF_CACHE:-$ROOT/.temp/texgen/hf_cache}"
 export TEXGEN_OUT="${TEXGEN_OUT:-$ROOT/.temp/texgen/out}"
+export TEXGEN_IN="${TEXGEN_IN:-$ROOT/.temp/texgen/in}"
 export HOST_UID="$(id -u)"
 export HOST_GID="$(id -g)"
 
 # Create bind-mount sources ourselves: if Docker creates them it makes them root-owned.
-mkdir -p "$TEXGEN_HF_CACHE" "$TEXGEN_OUT"
+mkdir -p "$TEXGEN_HF_CACHE" "$TEXGEN_OUT" "$TEXGEN_IN"
 
 if [[ "${TEXGEN_REBUILD:-0}" == "1" ]] || ! docker image inspect falcon-texgen:latest >/dev/null 2>&1; then
   echo "[texgen] building image falcon-texgen:latest (first build downloads ~5 GB base image)" >&2

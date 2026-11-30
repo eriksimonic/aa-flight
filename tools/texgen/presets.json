@@ -36,6 +36,14 @@
       "positive": "dry karst grassland, sparse yellowish-brown grass over pale grey limestone outcrops and fractured rock slabs, covering 20 m x 20 m",
       "cfg": 6.5
     },
+    "karst_limestone_outcrop": {
+      "positive": "bare pale grey limestone karst outcrop, fractured rock slabs with sharp bedding joints and solution pits, sparse lichen patches and small grass tufts in the cracks, covering 20 m x 20 m",
+      "cfg": 6.5
+    },
+    "karst_scree_slope": {
+      "positive": "karst scree slope, loose angular grey limestone rock fragments and gravel of mixed sizes with sparse dry shrub tufts between the stones, covering 20 m x 20 m",
+      "cfg": 6.5
+    },
     "scrub_maquis": {
       "positive": "dense Mediterranean scrub maquis, dark olive-green shrubs and low bushes with patches of bare grey rock, covering 20 m x 20 m"
     },
