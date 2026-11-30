@@ -13,6 +13,7 @@ uniform vec2 uTerrStrata;   // x period (m), y contrast
 uniform float uTerrSheen;
 uniform vec3 uTerrSunDir;
 uniform float uTerrLightOn;   // sky.lightLevel: emissive city/street lights (0 day .. 1 night)
+uniform float uNightMaster;   // "All night lights" master (night_master.js): scales emission only
 uniform vec3 uTerrSunColor;
 uniform float uTerrTime;
 uniform vec3 uTerrSkyColor;

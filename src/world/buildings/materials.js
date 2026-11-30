@@ -2,6 +2,7 @@
 // (split from buildings.js; pure move).
 
 import * as THREE from 'three';
+import { NIGHT_MASTER } from '../night_master.js';
 
 // ---------------------------------------------------------------------------
 // Materials & procedural roof geometries
@@ -59,7 +60,7 @@ export const AERIAL_HAZE_GLSL = /* glsl */`
 `;
 
 export function makeBuildingMaterial() {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     fog: true,
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
@@ -122,6 +123,7 @@ export function makeBuildingMaterial() {
       uniform vec3 uSunDir, uSunColor, uAmbient;
       uniform vec3 uSkyColor;
       uniform float uNight, uCullDist, uTime;
+      uniform float uNightMaster; // all-lights master brightness (emission only)
       uniform float uLightOn;   // emissive lights: sky.lightLevel (off by dawn)
       varying vec3 vWorld;
       varying vec3 vN;
@@ -288,7 +290,7 @@ export function makeBuildingMaterial() {
           // (was 28%, which left blocks black at 5-20 km). Near windows stay sharp.
           lit *= mix(1.0, 0.60, nyqLit);
           // Fade with the shared sky.lightLevel (off by dawn); night is unchanged.
-          lit *= uLightOn;
+          lit *= uLightOn * uNightMaster;
           col += winColor * lit * uNight * 1.15 * brightness;
           // Softer transition out of every lit room: a dim halo bleeds just past
           // the crisp cutout (light does not stop dead at the frame) and a faint
@@ -404,6 +406,8 @@ export function makeBuildingMaterial() {
       }
     `,
   });
+  mat.uniforms.uNightMaster = NIGHT_MASTER; // after merge: UniformsUtils clones objects
+  return mat;
 }
 
 // Weathered Karst limestone / retaining-wall foundation plinths (no windows).

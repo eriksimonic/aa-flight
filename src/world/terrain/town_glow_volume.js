@@ -12,6 +12,7 @@
 // and terrain glow carry the scene). Node-safe: no WebGL at import time.
 import * as THREE from 'three';
 import { terrainHeight } from '../terrain.js';
+import { NIGHT_MASTER } from '../night_master.js';
 
 const MAX_TOWNS = 32;
 const TOP_M = 650;       // box height above the town ground
@@ -42,6 +43,7 @@ const FRAG = /* glsl */`
   uniform sampler2D uCity;
   uniform vec4 uCityBounds;
   uniform float uNight, uHaze, uTime;
+  uniform float uNightMaster; // all-lights master brightness (emission only)
   varying vec3 vWorld;
   varying vec3 vBoxC;
   varying vec3 vBoxH;
@@ -93,7 +95,7 @@ const FRAG = /* glsl */`
     // paths become a dome instead of a flat white slab.
     float k = 1.2e-4 * mix(0.55, 2.4, uHaze) * vTown.y;
     float glow = 1.0 - exp(-acc * k * 3.0);
-    vec3 col = vec3(1.0, 0.56, 0.24) * glow * 0.55 * uNight * camOut;
+    vec3 col = vec3(1.0, 0.56, 0.24) * glow * 0.55 * uNight * uNightMaster * camOut;
     gl_FragColor = vec4(col, 1.0);
     // Fog stays off on this additive material (fog: false), so the chunk compiles
     // empty; kept for the src/world ShaderMaterial contract.
@@ -160,6 +162,7 @@ export class TownGlowVolume {
       uNight: { value: 0 },
       uHaze: { value: 0 },
       uTime: { value: 0 },
+      uNightMaster: NIGHT_MASTER,
     };
   }
 

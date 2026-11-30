@@ -74,7 +74,8 @@ export const DETAIL_SHEEN = /* glsl */`
   // bulbs, so lamps, glow and traffic switch off with the sky at dawn.
   // Added to outgoingLight before fog/tonemapping/colorspace so it sits in the
   // same linear HDR buffer.
-  float nightFactor = uTerrLightOn;
+  // uNightMaster scales every emission term below (and only those).
+  float nightFactor = uTerrLightOn * uNightMaster;
   if ( nightFactor > 0.01 ) {
     vec3 nightEmis = vec3( 0.0 );
     float pxL = max( pxM, 0.02 );

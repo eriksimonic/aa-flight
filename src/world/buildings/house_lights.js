@@ -18,6 +18,7 @@
 // light sprites.
 import * as THREE from 'three';
 import { defineTunable, getTunable, onTunable } from '../../core/tunables.js';
+import { NIGHT_MASTER } from '../night_master.js';
 import { hash2 } from '../noise.js';
 import { terrainHeight } from '../terrain.js';
 import { buildingKey } from './constants.js';
@@ -69,6 +70,7 @@ const BULB_UNIFORMS = {
   uBulbHalo: { value: new THREE.Vector4() },
   uBulbHand: { value: new THREE.Vector4() },
   uBulbFar: { value: new THREE.Vector4() },
+  uNightMaster: NIGHT_MASTER, // shared "All night lights" master (night_master.js)
 };
 for (const [id, name, comp] of BULB_KNOBS) {
   BULB_UNIFORMS[name].value[comp] = getTunable(id);
@@ -79,6 +81,7 @@ const BULB_PARS = /* glsl */`
       uniform vec4 uBulbHalo;  // halo strength, halo falloff, quad span (core radii), near gain
       uniform vec4 uBulbHand;  // handover start m, handover end m, pool gain, -
       uniform vec4 uBulbFar;   // far density exponent, fade-out start m, fade-out end m, far gain
+      uniform float uNightMaster; // all-lights master brightness (emission only)
 `;
 
 const _up = new THREE.Vector3(0, 0, 1);
@@ -179,7 +182,7 @@ function makeHouseLightMaterial(mode) {
         float halo = uBulbHalo.x * exp(-rc * uBulbHalo.y);
         float I = (core + halo) * smoothstep(1.0, 0.8, r);
         `}
-        I *= uLevel * vFade;
+        I *= uLevel * vFade * uNightMaster;
         if (I < 0.002) discard;
         gl_FragColor = vec4(vTint * I, 1.0);
         #include <fog_fragment>

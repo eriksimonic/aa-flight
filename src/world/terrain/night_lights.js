@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { SEA_LEVEL, terrainHeight } from '../terrain.js';
+import { NIGHT_MASTER } from '../night_master.js';
 
 // Deterministic 32-bit PRNG: the same OSM extract always yields the same
 // light layout, on every machine and every reload.
@@ -373,6 +374,7 @@ export function buildUrbanNightLights(zones, maxLights = 10000, buildings = null
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uNight: { value: 0 },
+      uNightMaster: NIGHT_MASTER,
       uSizeScale: { value: 900 },
       // Weather haze (0 clear .. 1 storm) and the sky clock; the sky replaces
       // these with its own shared uniform objects via bindNightSky().
@@ -431,6 +433,7 @@ export function buildUrbanNightLights(zones, maxLights = 10000, buildings = null
       varying float vPx;
       varying float vKind;
       uniform float uNight;
+      uniform float uNightMaster; // all-lights master brightness (emission only)
       uniform float uHaze;
       #include <common>
       #include <fog_pars_fragment>
@@ -458,7 +461,7 @@ export function buildUrbanNightLights(zones, maxLights = 10000, buildings = null
                      + exp( -abs( pc.y ) * 30.0 ) * exp( -abs( pc.x ) * 4.5 );
         float starK = vKind * smoothstep( 14.0, 30.0, vPx ) * ( 0.5 + 0.5 * uHaze );
         glow += vCol * streak * starK * 0.22 * exp( -r * 3.0 );
-        vec3 lit = glow * ( vA * uNight );
+        vec3 lit = glow * ( vA * uNight * uNightMaster );
         if ( max( lit.r, max( lit.g, lit.b ) ) <= 0.001 ) discard;
         gl_FragColor = vec4( lit, 1.0 );
         #include <fog_fragment>
