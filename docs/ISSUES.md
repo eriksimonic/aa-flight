@@ -428,6 +428,19 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 - Evidence: first texgen output `.temp/texgen/out/20261130-191414_wheat_field_ripe/contact_sheet.png` (2 seeds)
 - Gaps: —
 
+### I-C31 Workers capture previews in the user's main Chrome (headless unreliable)
+- Source: chat 2026-11-30 | "the wrokers should use the main chrome for preview as hedels does not wok always, how this would work ave current state do what needs to be done and restore state, I do not mind main window incursion when the worker des captures I or anoher worker cant work with the server, so it needs to stay fixed."
+- Where: scripts/shot.mjs, mcp/vite_plugin.mjs (tab routing), src/core/mcp_bridge.js
+- Expected:
+  - `shot.mjs --live` renders in the user's running Chrome. The user's Chrome has no CDP port, so it is driven through bridge 5179.
+  - It opens its OWN `?agentshot=` window, so the user's game tab state is never touched.
+  - A global lock means one capturer at a time; others wait.
+  - Images come out at a fixed resolution.
+  - The window closes afterwards and the bridge's active-tab routing stays on the user's tab.
+- Status: OPEN, ls1 (Haiku) running
+- Evidence: —
+- Gaps: no DOM/page capture in live mode (texlab panel shots stay headless)
+
 ---
 
 ## Summary
@@ -476,6 +489,7 @@ Status counts: 14 LANDED-UNVERIFIED, 15 OPEN, 1 IN-PROGRESS, 0 CLOSED (no entry 
 | I-A40 | Sea turquoise not satellite-derived; square islets, blocky marsh water, jagged spit | OPEN (sea4 landed+verified 7b483ba: colour, islets and marsh fixed; gaps: blotchy near-shore patches, slate-blue lagoon ponds → sea5b Opus running) |
 | I-A41 | Near roads flat black strips, joint wedges | CLOSED — d20ce68, wedges gone + grey asphalt in the hh9 view (gaps: slightly dark, 3-way junction ends) |
 | I-A42 | Fields blurry/moiré — local image-gen textures (Docker) | OPEN (moiré e3754ff landed-unverified; texgen generating) |
+| I-C31 | Live captures in the user's Chrome (shot.mjs --live) | OPEN (ls1 running) |
 | I-C30 | Texture Lab: assess texgen tiles before bakes | OPEN (gallery verified 66e6b4d; in-game preview fe6df01 landed but masks wrong → tx3 out of turns → tx3b Opus running) |
 | I-C29 | Free Cam LAYERS panel + deterministic freeze | CLOSED — 39d4e6d, frozen runs diff 0.000 (minor gap: no camera motion while frozen) |
 | I-A43 | Clouds: shake + white radial streaks/smear in/near clouds (w9j, 07e) | OPEN (deferred by user, "for later work") |
