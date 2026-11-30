@@ -61,6 +61,19 @@ itself, as before (Feature 11). Extra tools: `get_position`, `probe_screen`, `me
    Undo (Ctrl+Z), Clear. Click a number badge to (re)label it.
 3. Type what is wrong in the note box → **Ctrl+Enter** / Send. **Esc** cancels.
 
+Every mark shows its distance from the camera (e.g. `1.61 km`, `840 m`) with the ground
+elevation under it (`elev 412 m`), or `∞ / sky` when there is no terrain hit. The label is
+live during arrow/box/pen drags and is also painted into `annotated.png`. It uses the same
+anchor and probe as `note.json`, so it matches `note.md`: pin = the point, arrow = the head,
+box = the centre, pen = the stroke point nearest its centroid.
+
+**Drafts persist.** The unsent draft (frozen frame, marks, per-mark text, note, colour, camera
+pose) is saved to IndexedDB (`falcon-annotator` / `drafts`, debounced 300 ms). After a reload,
+HMR or crash, a banner "Unsent annotation restored — F8 to continue" appears; F8 resumes the
+frozen frame and marks exactly, without a new capture. **Discard** (toolbar or banner) deletes
+the draft. A successful send deletes it; a failed send keeps it and shows the error. Esc/Cancel
+keeps a non-empty draft.
+
 Dev-only: active under `npm run dev` or with `?annotate=1`.
 
 Each submission is saved to `.temp/annotations/<id>/`:
@@ -96,5 +109,6 @@ Compare two runs with `node scripts/dev/falcon.mjs regress-diff A B`, which writ
 | `mcp/annotations.mjs` | annotation storage + `/__dev/annotation` dev middleware |
 | `src/core/mcp_bridge.js` | browser client: presence reporting, `get_position` / `probe_screen` / `measure` |
 | `src/core/world_probe.js` | camera snapshot, screen ray → terrain hit, distance/bearing/lat-lon/nearest town |
-| `src/ui/annotator.js` | F8 overlay |
+| `src/ui/annotator.js` | F8 overlay, distance labels, IndexedDB draft persistence (pure helpers Node-testable) |
+| `tests/annotator_draft_test.mjs` | distance labels, anchors, draft round trip, paint readout |
 | `scripts/dev/falcon.mjs`, `annot_wait.mjs`, `annot_hook.mjs` | agent CLI, watcher, prompt hook |
