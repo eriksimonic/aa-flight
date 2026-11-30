@@ -405,6 +405,9 @@ export class BuildingSystem {
     if (this.footprintCity?.material) {
       this.footprintCity.material.uniforms.uTime.value += step;
     }
+    if (this.footprintCity?.farMaterial) {
+      this.footprintCity.farMaterial.uniforms.uTime.value += step;
+    }
 
     // Smouldering ruins age first, so a building that finishes collapsing in
     // this very step starts its 75 s burn at t = 0 instead of being aged away.
@@ -469,7 +472,8 @@ export class BuildingSystem {
       const moonElev = sky.moonDir ? sky.moonDir.y : 0.4;
       const tMoon = clamp((moonElev + 0.05) / 0.30, 0, 1);
       const moonVis = night * (1 - sunVis) * (tMoon * tMoon * (3 - 2 * tMoon));
-      for (const mat of [this.material, this.plinthMaterial, this.roofMaterial, this.footprintCity?.material]) {
+      for (const mat of [this.material, this.plinthMaterial, this.roofMaterial,
+        this.footprintCity?.material, this.footprintCity?.farMaterial]) {
         if (!mat) continue;
         if (sunVis > 0.005) {
           mat.uniforms.uSunDir.value.copy(sky.sunDir);

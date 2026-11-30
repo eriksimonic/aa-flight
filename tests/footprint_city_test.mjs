@@ -20,6 +20,8 @@ import {
 import { planRoof, FLAT_PARAPET_M } from '../src/world/footprint_city/roof_rules.js';
 import { FootprintCity, FP_NEAR, FP_FAR, FP_FAR_FADE_M, isLandmarkRecord } from '../src/world/footprint_city/system.js';
 import { pointInPolygon, distanceToBoundary } from '../src/world/footprint_city/poly.js';
+import { BuildingSystem } from '../src/world/buildings.js';
+import { QUALITY } from '../src/config.js';
 
 const failures = [];
 let checks = 0;
@@ -423,6 +425,42 @@ function encodeFprt(tiles) {
   check(!fc.farTiles.has('56,40'), 'far entry kept after tile moved into the near ring');
   check(!scene.getObjectByName('footprints-far-56,40'), 'far mesh not removed on near handoff');
   fc.dispose();
+}
+
+{
+  // 8. The far-LOD footprint material (farMaterial) must be driven by the same
+  // sky uniforms as the near material, or distant blocks render as midday at night.
+  const stubScene = { add() {}, remove() {} };
+  const bs = new BuildingSystem(stubScene, QUALITY.medium);
+  const fc = bs.footprintCity;
+  check(!!fc && !!fc.farMaterial && !!fc.material, 'BuildingSystem has no footprint near/far materials');
+  const camera = { position: new THREE.Vector3(0, 200, 0) };
+  const sameUniforms = (tag) => {
+    const near = fc.material.uniforms, far = fc.farMaterial.uniforms;
+    check(far.uNight.value === near.uNight.value, `${tag}: uNight far ${far.uNight.value} != near ${near.uNight.value}`);
+    check(far.uLightOn.value === near.uLightOn.value, `${tag}: uLightOn far ${far.uLightOn.value} != near ${near.uLightOn.value}`);
+    check(far.uSunColor.value.equals(near.uSunColor.value), `${tag}: uSunColor differs between far and near`);
+    check(far.uSunDir.value.equals(near.uSunDir.value), `${tag}: uSunDir differs between far and near`);
+    check(far.uAmbient.value.equals(near.uAmbient.value), `${tag}: uAmbient differs between far and near`);
+    check(far.uSkyColor.value.equals(near.uSkyColor.value), `${tag}: uSkyColor differs between far and near`);
+  };
+  const nightSky = {
+    sunDir: new THREE.Vector3(0.3, -0.2, 0.2).normalize(), sunElevation: -0.2,
+    sunColor: new THREE.Color(0xfff2d8), moonDir: new THREE.Vector3(0.2, 0.7, 0.6).normalize(),
+    skyColor: new THREE.Color(0x0a1020), night: 1, lightLevel: 1,
+  };
+  bs.update(0.016, camera, nightSky);
+  check(fc.farMaterial.uniforms.uNight.value === 1, 'night: farMaterial uNight not driven');
+  sameUniforms('night');
+  const daySky = {
+    sunDir: new THREE.Vector3(0.3, 0.8, 0.2).normalize(), sunElevation: 0.6,
+    sunColor: new THREE.Color(0xfff2d8), moonDir: new THREE.Vector3(0.2, -0.7, 0.6).normalize(),
+    skyColor: new THREE.Color(0x8fb4c8), night: 0, lightLevel: 0,
+  };
+  bs.update(0.016, camera, daySky);
+  check(fc.farMaterial.uniforms.uNight.value === 0, 'day: farMaterial uNight not driven');
+  sameUniforms('day');
+  bs.dispose?.();
 }
 
 if (failures.length) {
