@@ -912,12 +912,13 @@ try {
   // -------------------------------------------------------------- tools/list
   const list = await rpc('tools/list', {});
   const tools = list.result && list.result.tools;
-  ok(Array.isArray(tools) && tools.length === 19, 'tools/list returns 19 tools', String(tools && tools.length));
+  ok(Array.isArray(tools) && tools.length === 23, 'tools/list returns 23 tools', String(tools && tools.length));
   const expected = [
     'get_telemetry', 'set_flight_state', 'set_controls', 'combat_action',
     'set_environment', 'start_mission', 'send_radio', 'capture_screenshot',
     'set_camera', 'wait_for_idle', 'get_position', 'probe_screen', 'measure', 'list_tabs',
     'layers', 'set_layers', 'texlab_preview', 'set_render_size', 'close_tab',
+    'tune_list', 'tune_get', 'tune_set', 'tune_save',
   ];
   ok(deepEqual(tools.map((t) => t.name).sort(), [...expected].sort()), 'tool names match the feature contract');
   for (const tool of tools) {
@@ -1560,7 +1561,7 @@ const TEXT_PLAIN = { 'Content-Type': 'text/plain;charset=UTF-8' };
     await waitFor(() => /proxy mode -> http:\/\/127\.0\.0\.1:\d+/.test(childStderr), 8000, 'proxy mode log');
     ok(!/browser bridge listening/.test(childStderr), 'proxy mode does not open a second bridge');
     const list = await call(1, 'tools/list', {});
-    ok(list.result && list.result.tools.length === 19, 'proxy mode serves tools/list locally');
+    ok(list.result && list.result.tools.length === 23, 'proxy mode serves tools/list locally');
     const reply = await call(2, 'tools/call', { name: 'set_environment', arguments: { weather: 'clear' } });
     ok(reply.result && reply.result.isError === false && reply.result.structuredContent.via === 'proxy',
       'proxy mode forwards tools/call to the owning bridge', JSON.stringify(reply.result));

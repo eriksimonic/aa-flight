@@ -125,6 +125,20 @@ function loadViews(path) {
     if (v.texlab?.panel !== undefined && typeof v.texlab.panel !== 'boolean') {
       throw new Error(`${path}: view ${v.name} texlab.panel must be a boolean`);
     }
+    // Optional live-tunable state (docs/features/44-live-tuning-panel.md):
+    // tune: {values: {id: number}, clear: bool, ab: bool, panel: bool}, applied via bridge tune_set.
+    if (v.tune !== undefined) {
+      const t = v.tune;
+      if (t === null || typeof t !== 'object' || Array.isArray(t)) throw new Error(`${path}: view ${v.name} tune must be an object`);
+      const allowed = new Set(['values', 'clear', 'ab', 'panel']);
+      for (const k of Object.keys(t)) if (!allowed.has(k)) throw new Error(`${path}: view ${v.name} tune has unknown key ${k}`);
+      if (t.values !== undefined && (t.values === null || typeof t.values !== 'object' || Array.isArray(t.values))) {
+        throw new Error(`${path}: view ${v.name} tune.values must be an object of {id: number}`);
+      }
+      for (const k of ['clear', 'ab', 'panel']) {
+        if (t[k] !== undefined && typeof t[k] !== 'boolean') throw new Error(`${path}: view ${v.name} tune.${k} must be a boolean`);
+      }
+    }
   }
   return data;
 }
@@ -453,6 +467,9 @@ async function runViews(driver, views, outDir, width, height, url, globalQuality
       // idle: freezing earlier skips the sim tick that applies set_environment's hour,
       // which left some frames at night (observed race). Absent = untouched.
       if (v.layers !== undefined) await call('set_layers', { layers: v.layers });
+      // Optional live tunables (tune_set): values as session overrides, clear drops overrides
+      // first, ab shows saved values, panel opens/closes the tune panel. Absent = untouched.
+      if (v.tune !== undefined && Object.keys(v.tune).length) await call('tune_set', v.tune);
       // Optional Texture Lab preview (I-C30): applied via the bridge. `panel` opens/closes
       // the TEXLAB panel (bridge arg, any camera mode); panel:true also forces a page capture,
       // since the panel is DOM and the default canvas+HUD capture would not contain it.

@@ -7,7 +7,7 @@ export const CONFIG = {
     near: 0.3,
     far: 160000, // 160 km: the horizon mountain ring reaches 135 km
     fogDensity: 0.000016,
-    exposure: 1.18,
+    exposure: 1.18, // default; live value via getTunable('render.exposure')
   },
 
   world: {

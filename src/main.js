@@ -655,4 +655,6 @@ window.addEventListener('DOMContentLoaded', () => {
   window.__falcon = app;
   attachMcpBridge(app);
   if (import.meta.env?.DEV || /[?&]annotate=1/.test(location.search)) attachAnnotator(app);
+  // Dev-only live tuning panel (Ctrl+Shift+K); dynamic import keeps it out of the production bundle.
+  if (import.meta.env?.DEV) import('./ui/tune_panel.js').then((m) => m.mountTunePanel(app));
 });

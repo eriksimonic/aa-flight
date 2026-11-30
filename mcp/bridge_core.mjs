@@ -439,6 +439,58 @@ export const TOOLS = [
     description: 'Close the tab. Only honoured in a ?agentshot= tab; the response is sent before the close.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  {
+    name: 'tune_list',
+    title: 'List live tunables',
+    description:
+      'Every live tunable (docs/features/44-live-tuning-panel.md): id, group, label, default, min, max, step, value (effective), ' +
+      'saved, overridden, plus abSaved and panelOpen. Dev builds only.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'tune_get',
+    title: 'Get one live tunable',
+    description: 'One tunable by id (same fields as tune_list).',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'Tunable id, e.g. "render.exposure".' } },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'tune_set',
+    title: 'Set live tunables (session only)',
+    description:
+      'Session overrides, never written to disk (use tune_save). Order: clear, values, id+value, ab, panel. ' +
+      'Values are clamped to each tunable\'s min/max; unknown ids are rejected with nothing applied.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        clear: { type: 'boolean', description: 'Drop every session override first.' },
+        values: {
+          type: 'object',
+          additionalProperties: { type: 'number' },
+          description: 'Map of tunable id to value.',
+        },
+        id: { type: 'string' },
+        value: { type: 'number' },
+        ab: { type: 'boolean', description: 'true = show saved values (A/B).' },
+        panel: { type: 'boolean', description: 'Open or close the tuning panel.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'tune_save',
+    title: 'Save live tunables to file',
+    description:
+      'Write every current value to src/config/tunables.json through the Vite dev endpoint (values equal to their default are omitted). ' +
+      'Refused while A/B is on.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
 ];
 
 export const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));

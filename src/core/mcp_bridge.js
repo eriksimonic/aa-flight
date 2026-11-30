@@ -27,6 +27,9 @@ import {
 } from './world_probe.js';
 import { sunTimes, moonIllumination, DEFAULT_GEO } from '../sim/astro.js';
 import { setTexLabPreview, texLabState } from '../app/texlab_preview.js';
+import {
+  listTunables, setTunable, applyValues, clearOverride, setAbSaved, isAbSaved, saveToDisk,
+} from './tunables.js';
 
 export const BRIDGE_URL = 'http://127.0.0.1:5179';
 export const BRIDGE_VERSION = '1.0.0';
@@ -64,6 +67,10 @@ const TOOL_NAMES = [
  'texlab_preview',
  'set_render_size',
  'close_tab',
+ 'tune_list',
+ 'tune_get',
+ 'tune_set',
+ 'tune_save',
 ];
 
 const PRESENCE_INPUT_POST_MS = 2000;
@@ -869,6 +876,66 @@ export class McpBridge {
     return { ...texLabState(), panelOpen: ui?.isOpen ? ui.isOpen() : null };
   }
 
+  /** tune_list: every tunable with value/saved/default, plus A/B and panel state. */
+  tuneSummary() {
+    return {
+      tunables: listTunables(),
+      abSaved: isAbSaved(),
+      panelOpen: globalThis.__tunePanel ? globalThis.__tunePanel.isOpen() : null,
+    };
+  }
+
+  /** tune_get: { id } -> one tunable. */
+  tuneGet(args) {
+    if (typeof args.id !== 'string') throw new BridgeError('INVALID_ARGUMENT', 'id must be a string');
+    const t = listTunables().find((x) => x.id === args.id);
+    if (!t) throw new BridgeError('INVALID_ARGUMENT', 'unknown tunable: ' + args.id);
+    return t;
+  }
+
+  /**
+   * tune_set: session-only. Optional, applied in this order:
+   *   clear: true            drop all session overrides
+   *   values: { id: number } apply overrides (validated first, clamped to min/max)
+   *   id + value             single override
+   *   ab: boolean            A/B (show saved values)
+   *   panel: boolean         open/close the tuning panel
+   * Never writes the file; use tune_save for that.
+   */
+  tuneSet(args) {
+    const { clear, values, id, value, ab, panel } = args;
+    if (clear !== undefined && typeof clear !== 'boolean') throw new BridgeError('INVALID_ARGUMENT', 'clear must be a boolean');
+    if (ab !== undefined && typeof ab !== 'boolean') throw new BridgeError('INVALID_ARGUMENT', 'ab must be a boolean');
+    if (panel !== undefined && typeof panel !== 'boolean') throw new BridgeError('INVALID_ARGUMENT', 'panel must be a boolean');
+    if (values !== undefined && (values === null || typeof values !== 'object' || Array.isArray(values))) {
+      throw new BridgeError('INVALID_ARGUMENT', 'values must be an object of id -> number');
+    }
+    if ((id === undefined) !== (value === undefined)) throw new BridgeError('INVALID_ARGUMENT', 'id and value go together');
+    try {
+      if (clear) clearOverride();
+      if (values) applyValues(values);
+      if (id !== undefined) {
+        if (typeof id !== 'string') throw new TypeError('id must be a string');
+        setTunable(id, Number(value));
+      }
+      if (ab !== undefined) setAbSaved(ab);
+    } catch (err) {
+      throw new BridgeError('INVALID_ARGUMENT', err.message);
+    }
+    if (panel !== undefined) globalThis.__tunePanel?.setOpen(panel);
+    return this.tuneSummary();
+  }
+
+  /** tune_save: writes every current value to src/config/tunables.json (dev endpoint). */
+  async tuneSave() {
+    try {
+      const json = await saveToDisk();
+      return { ok: true, file: json.file, count: json.count, values: json.values };
+    } catch (err) {
+      throw new BridgeError('SAVE_FAILED', err.message);
+    }
+  }
+
   async execute(tool, args = {}) {
     if (!TOOL_NAMES.includes(tool)) throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     if (args === null || typeof args !== 'object' || Array.isArray(args)) {
@@ -911,6 +978,14 @@ export class McpBridge {
         return this.setRenderSize(args);
       case 'close_tab':
         return this.closeTab();
+      case 'tune_list':
+        return this.tuneSummary();
+      case 'tune_get':
+        return this.tuneGet(args);
+      case 'tune_set':
+        return this.tuneSet(args);
+      case 'tune_save':
+        return this.tuneSave();
       default:
         throw new BridgeError('UNKNOWN_TOOL', 'Unknown tool: ' + tool);
     }

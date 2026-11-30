@@ -86,6 +86,8 @@ active tab is unaffected. Captures are serialised by a lock in the main checkout
 parallel workers queue rather than collide. Live runs skip page-JS steps (`eval`, `probe`, texlab panel);
 see `scripts/shots/README.md` "Live mode". The user accepts brief main-window incursion for captures.
 
+**Look parameters are tunables.** Any value that changes how the world looks (exposure, fog, tints, light levels, shader constants) must be registered with `defineTunable` in `src/core/tunables.js` and read through `getTunable` or `bindUniform`, not hard-coded. The user picks the values live in the tune panel (Ctrl+Shift+K) and presses Save, which writes `src/config/tunables.json`. Do not tune look values by guessing constants; expose them and let the user choose. See `docs/features/44-live-tuning-panel.md`.
+
 ### 1d. Live dev bridge & user annotations (`docs/features/42-dev-agent-bridge-and-annotator.md`)
 
 While the user runs `npm run dev`, the Vite server hosts the game bridge on `127.0.0.1:5179`

@@ -6,6 +6,12 @@ import {
   DEFAULT_GEO, localClockToMs, sunPosition, moonPosition, moonIllumination, toWorldDir,
 } from './astro.js';
 import { StarField, loadStars } from './stars.js';
+import { defineTunable, getTunable } from '../core/tunables.js';
+
+// Demo tunable: tone-mapping exposure (1.18 = historical CONFIG.render.exposure).
+defineTunable('render.exposure', {
+  group: 'render', label: 'Exposure', default: 1.18, min: 0.4, max: 2.5, step: 0.01,
+});
 
 // Baked Yale Bright Star Catalogue (scripts/bake_stars.py), served from public/.
 const STARS_URL = './media/stars.bin';
@@ -505,7 +511,7 @@ export class SkySystem {
 
     // bloom-free exposure adaptation
     if (this.renderer) {
-      this.renderer.toneMappingExposure = CONFIG.render.exposure * (0.95 + 0.22 * dayT);
+      this.renderer.toneMappingExposure = getTunable('render.exposure') * (0.95 + 0.22 * dayT);
     }
 
     _result.night = this.night;
