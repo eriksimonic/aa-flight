@@ -1,5 +1,6 @@
 import { dayPartHours, formatHourClock, parseDateString } from '../sim/time.js';
 import { CONFIG, THEATERS } from '../config.js';
+import { ToastStack } from './toasts.js';
 import {
   DEFAULT_GEO, formatDayLabel, localClockToMs, moonIllumination, sunTimes,
 } from '../sim/astro.js';
@@ -236,8 +237,7 @@ export class UI {
     this.freeCamSpawn?.addEventListener('click', () => this.cb.onFreeCamSpawn?.());
     this.freeCamExit?.addEventListener('click', () => this.cb.onFreeCamExit?.());
 
-    this._toastTimer = null;
-    this._toastQueue = [];
+    this.toasts = new ToastStack(this.toastEl);
     this._atcTimer = 0;
   }
 
@@ -493,19 +493,9 @@ export class UI {
     if (this.freeCamInfo) this.freeCamInfo.textContent = text;
   }
 
-  toast(text, ms = 2200) {
-    const item = document.createElement('div');
-    item.className = 'item';
-    item.textContent = text;
-    this.toastEl.appendChild(item);
-    this.toastEl.classList.add('show');
-    clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => {
-      this.toastEl.classList.remove('show');
-      setTimeout(() => {
-        while (this.toastEl.firstChild) this.toastEl.removeChild(this.toastEl.firstChild);
-      }, 300);
-    }, ms);
+  /** Transient on-screen message; at most TOAST_MAX visible (see toasts.js). */
+  toast(text, ms) {
+    return this.toasts.push(text, { ms });
   }
 
   setATC(html) {

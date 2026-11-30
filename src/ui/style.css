@@ -319,7 +319,9 @@ kbd {
   color: #d7ffe5; background: rgba(4, 12, 8, 0.72);
   border: 1px solid rgba(141,255,180,0.28); padding: 9px 16px;
   box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+  transition: opacity 0.2s ease;
 }
+#toast .item.out { opacity: 0; }
 
 /* --------------------------------------------------- photo & freecam bars */
 #photo-bar,
