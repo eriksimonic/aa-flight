@@ -895,6 +895,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | OPEN (catalog batch 20261201; no go yet) |
 | I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | OPEN (catalog batch 20261201; no go yet) |
 | I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | OPEN (catalog batch 20261201; no go yet) |
+| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | OPEN (catalog batch 20261201; no go yet; note cut off) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1187,4 +1188,13 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: the radome, forebody and chin intake lip meet cleanly; the splitter/upper lip stays within the intake width and tucks under the forebody; no gaps between them.
 - Related: I-C50/I-C54 (forebody fit), I-C51.
 - Status: OPEN (catalog batch 20261201; no go yet).
+
+### I-C56 Hangar F-16: nozzle too big
+- Source: annotation 20261201-183504-51y (hangar.html, camera -5,2,13 hdg 20 pitch -4 fov 38: behind-left, low, looking forward at the tail).
+- User said: "to big and " (note ends mid-sentence; ask the user for the rest before fixing)
+- Marks:
+  1. pin on the rim of the exhaust nozzle. PART nozzleCollar (local x -0.47 y 0.28 z 6.79).
+- Seen in the shot: the nozzle collar + petals are wider than the aft fuselage around them and stick out as an oversized ring; inside, a flat bright orange disc with a few dark spokes (afterburner/flame-holder look even with the engine at idle in the hangar).
+- Expected: nozzle diameter matched to the aft-fuselage taper (collar flush with the skin, petals slightly smaller); the rest of the note may add more.
+- Status: OPEN (catalog batch 20261201; no go yet; note truncated).
 
