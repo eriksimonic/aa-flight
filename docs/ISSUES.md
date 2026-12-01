@@ -886,6 +886,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C44 | Plane selector with hangar preview (one aircraft now, ready for more) | LANDED-UNVERIFIED (b5c912f hg1, 34f9b82 mm2); hangar look never seen by anyone yet |
 | I-C45 | Annotation reader as a tool, not ad-hoc scripts | LANDED-UNVERIFIED (annot_show.mjs + note.md UI element lines) |
 | I-C46 | Workers in tmux: watchable, messageable, easier to manage | LANDED-UNVERIFIED (worker.sh + worker_hook.mjs; smoke-tested start/tell/wait/ls) |
+| I-C47 | Menu can be condensed | OPEN (no go yet) |
+| I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | OPEN (next focus, no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1101,3 +1103,12 @@ Timestamps below are the transcript times (UTC, as recorded).
   3. `src/core/mcp_bridge.js` FUEL_CAPACITY_LB = 7160 ignores tank capacity;
   4. missions do not warn when the stores they need are missing (SEAD/strike need A/G, CAP needs AIM-9);
   5. menu not checked at 1000–1100 px; pills and keys not clicked in a browser.
+
+### I-C47 Menu can be condensed
+- Source: chat 2026-12-01 | "menu can be condensed."
+- Status: OPEN (no go yet; details to come, ideally as an F8 annotation on the menu).
+
+### I-C48 Plane work in the hangar: rotate freely + annotate
+- Source: chat 2026-12-01 | "next thign I want to work on the plane, we have a hangard setup so I can comment and anotate and rotate the plane as I wish"
+- Expected: a hangar mode (menu hangar preview, or hangar.html) where the user can orbit/zoom the F-16 freely and press F8 to annotate the model, with marks that resolve to plane parts. Note: drag-orbit was skipped in hg1. hangar.html has OrbitControls but no F8 annotator/bridge.
+- Status: OPEN (next focus, no go yet).
