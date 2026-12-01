@@ -910,7 +910,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C68 | Gun firing shakes the camera far too hard | LANDED-UNVERIFIED (98f77bc + gun-impact fix) |
 | I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1 landed 85f3f7d; ci2 layout pass, Fable) |
 | I-C70 | Afterburner camera shake too strong, no tunable | LANDED-UNVERIFIED (32fd1b5) |
-| I-C71 | Overspeed/transonic air turbulence (vapor) passes through the canopy and the airframe, needs better detail + design | OPEN (catalog; no go yet) |
+| I-C71 | Overspeed/transonic air turbulence (vapor) passes through the canopy and the airframe, needs better detail + design | IN-PROGRESS (vp1, Sonnet; escalate to Fable if it fails) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1451,3 +1451,4 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Candidates: `src/sim/vfx/vapor_mach.js` (wingtip/LERX vapor ribbons, transonic Mach cone/shock), drawn without depth against the cockpit/airframe; ribbon emitters at WINGTIP_LOCAL (+-4.96, 0.04, 2.95) are also 0.75 m off the new rail tail (af_geo note). Possibly also postfx Mach streaks/speed lines in the cockpit view.
 - Worker direction from the user: Sonnet first, escalate to Fable if it fails. Plan (no go yet): live repro at transonic speed, depth-test/occlude vapor against the airframe and canopy (or fade it in the cockpit view), better ribbon shape/detail, emitters re-aligned to the new wingtip rails.
 - User: "the effect can be added to the hangar view." Plan: hangar.html gets an effect preview (URL param + panel toggle, e.g. vapor=1 / mach=1) that runs the vapor ribbons and Mach cone on the hangar jet with a simulated speed/AoA/G, so the worker can repro and shoot it without flying and the user can review it there.
+- Go: "go". vp1 (Sonnet, .temp/tasks/vp1.md): hangar effect preview first, repro, then occlusion + detail/design.
