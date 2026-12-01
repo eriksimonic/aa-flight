@@ -53,6 +53,8 @@ import { AppPersistenceMethods } from './app/persistence.js';
 import { AppCameraModeMethods } from './app/camera_modes.js';
 import { AppSessionMethods } from './app/flight_session.js';
 import { AppLoopMethods } from './app/flight_loop.js';
+import { AppLoadoutMethods } from './app/loadout.js';
+import { AppHangarMenuMethods } from './app/hangar_menu.js';
 
 class App {
   constructor() {
@@ -581,6 +583,9 @@ class App {
         this._syncAircraftModel();
       }
 
+      // I-C42 / I-C44: pilot loadout and plane selection (src/app/loadout.js, hangar_menu.js).
+      this._initLoadout();
+      this._initHangarMenu();
       this.ui.setBootProgress(1, 'READY');
       await new Promise((r) => setTimeout(r, 260));
       this.ui.hideBoot();
@@ -653,6 +658,8 @@ applyMixin(App, AppPersistenceMethods);
 applyMixin(App, AppCameraModeMethods);
 applyMixin(App, AppSessionMethods);
 applyMixin(App, AppLoopMethods);
+applyMixin(App, AppLoadoutMethods);
+applyMixin(App, AppHangarMenuMethods);
 
 
 window.addEventListener('DOMContentLoaded', () => {
