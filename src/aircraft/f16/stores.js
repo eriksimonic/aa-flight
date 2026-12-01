@@ -13,7 +13,7 @@
 // combat load and no tanks.
 import * as THREE from 'three';
 import { createAirfoilSurface, loftRings, mergeParts, part } from './geometry.js';
-import { STATIONS, TER_SLOTS, MK82_Z, BFFG_Y, BFFG_Z } from './stations.js';
+import { STATIONS, TER_SLOTS, MK82_Z, BFFG_Y, BFFG_Z, BFFG_SHIFT } from './stations.js';
 
 const TAU = Math.PI * 2;
 
@@ -74,8 +74,10 @@ function buildAim9x(S) {
   parts.push({ geo: band(r * 1.012, 0.58, 0.66, 18), mat: S.yellow }); // live warhead
   parts.push({ geo: band(r * 1.012, 1.02, 1.10, 18), mat: S.brown }); // live rocket motor
   parts.push({ geo: band(r * 1.004, 2.96, 3.02, 18), mat: S.nozzle });
-  finCross(parts, finGeo(r * 0.9, 0.05, 0.30, 0.62, 0.50, 0.62, 0.006), S.missile);
-  finCross(parts, finGeo(r * 0.9, 0.162, 2.66, 3.00, 2.84, 2.98, 0.007), S.missile);
+  // Canards and tail fins use the double-sided fin material so they read solid
+  // from every angle (I-C61: single-sided fins vanished when seen from behind).
+  finCross(parts, finGeo(r * 0.9, 0.05, 0.30, 0.62, 0.50, 0.62, 0.006), S.missileFin);
+  finCross(parts, finGeo(r * 0.9, 0.162, 2.66, 3.00, 2.84, 2.98, 0.007), S.missileFin);
   // Launch hangers on the top (toward the rail).
   const lug = new THREE.BoxGeometry(0.03, 0.03, 0.08);
   for (const z of [0.9, 1.7, 2.5]) parts.push(part(lug, S.missile, 0, r + 0.01, z));
@@ -177,6 +179,7 @@ function storeMaterials() {
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
   return {
     missile: std(0xc3c8cc, 0.42, 0.25),
+    missileFin: std(0xc3c8cc, 0.42, 0.25, { side: THREE.DoubleSide }),
     seeker: std(0x1a2230, 0.05, 0.9, { emissive: 0x05080c }),
     yellow: std(0xd6a22c, 0.55, 0.1),
     brown: std(0x6b4a2a, 0.6, 0.1),
@@ -348,7 +351,8 @@ export function buildStores(group, M) {
       tipLE: [0, -0.40, 0.45], tipTE: [0, -0.40, 2.00],
       rootThick: 0.09, tipThick: 0.08, normalAxis: 'x', camber: 0,
     }), bodyMat);
-    pylon.position.set(side * STATIONS.bffgX, 0, 0);
+    // The pylon moves forward with its round (I-C59).
+    pylon.position.set(side * STATIONS.bffgX, 0, -BFFG_SHIFT);
     pylon.name = 'pylon_bffg_' + sfx;
     rack.add(pylon);
     const round = place(bffgGeo, side * STATIONS.bffgX, BFFG_Y, BFFG_Z);
