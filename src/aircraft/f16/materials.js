@@ -1,25 +1,219 @@
 // Shared exterior materials for the F-16C (one instance per finish).
 import * as THREE from 'three';
 import { defineTunable, bindUniform } from '../../core/tunables.js';
-import { createAirframeTexture, createWingTexture } from './textures.js';
+import { HAS_DOM, SKIN_BOUNDS, createSkinPlanTexture, createSkinSideTexture } from './textures.js';
+
+// ---------------------------------------------------------------------------
+// Projected airframe skin (I-C60)
+// ---------------------------------------------------------------------------
+// The painted skin materials (body, wings, spine) do not use the meshes' UVs.
+// Each fragment looks up three code-drawn layout sheets by its REST position
+// in jet space (plan view for up-facing skin, plan view for the underside,
+// side elevation for the flanks and the fin), then a tileable gen-AI detail
+// tile adds plate tonal variation (R), airflow grime streaks (G) and
+// bare-aluminium chips (B). The rest position / normal are baked once per
+// geometry into `afRestP` / `afRestN`, so the paint stays glued to control
+// surfaces when they deflect.
+
+/** Live skin-look knobs (shared uniforms; change `.value` to tune). */
+export const F16_SKIN = {
+  /** x plate tone, y streaks, z bare-metal chips, w fine speckle. */
+  amount: { value: new THREE.Vector4(0.25, 0.24, 0.5, 0.3) },
+  /** Tile size in metres: x tone, y streak width, z streak length, w chips. */
+  tile: { value: new THREE.Vector4(3.1, 1.9, 5.2, 1.25) },
+};
+
+// Live tunables (group "skin"): one slider per vector component.
+const G_SKIN = 'skin';
+for (const [id, vec, comp, spec] of [
+  ['skin.tone', F16_SKIN.amount, 'x', { label: 'Plate tone variation', default: 0.25, min: 0, max: 1, step: 0.01 }],
+  ['skin.streaks', F16_SKIN.amount, 'y', { label: 'Grime streaks', default: 0.24, min: 0, max: 1, step: 0.01 }],
+  ['skin.chips', F16_SKIN.amount, 'z', { label: 'Bare-metal chips', default: 0.5, min: 0, max: 1, step: 0.01 }],
+  ['skin.speckle', F16_SKIN.amount, 'w', { label: 'Fine speckle', default: 0.3, min: 0, max: 1, step: 0.01 }],
+  ['skin.toneTile', F16_SKIN.tile, 'x', { label: 'Tone tile (m)', default: 3.1, min: 0.5, max: 10, step: 0.05 }],
+  ['skin.streakWidth', F16_SKIN.tile, 'y', { label: 'Streak tile width (m)', default: 1.9, min: 0.3, max: 8, step: 0.05 }],
+  ['skin.streakLength', F16_SKIN.tile, 'z', { label: 'Streak tile length (m)', default: 5.2, min: 0.5, max: 15, step: 0.05 }],
+  ['skin.chipTile', F16_SKIN.tile, 'w', { label: 'Chip / speckle tile (m)', default: 1.25, min: 0.2, max: 6, step: 0.05 }],
+]) {
+  defineTunable(id, { group: G_SKIN, ...spec });
+  // bindUniform writes `.value`; route it into the vector component.
+  bindUniform(id, { set value(v) { vec.value[comp] = v; } });
+}
+
+const DETAIL_URL ='./media/f16_skin_detail.jpg';
+let skinShared = null;
+
+function neutralDetail() {
+  // Mid-grey tone / streaks, no chips: the look before the tile has loaded.
+  const t = new THREE.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1, THREE.RGBAFormat);
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Layout sheets + detail tile, built once and shared by every jet. */
+function skinUniforms() {
+  if (skinShared) return skinShared;
+  const afDetail = { value: neutralDetail() };
+  skinShared = {
+    afTop: { value: createSkinPlanTexture(false) },
+    afBot: { value: createSkinPlanTexture(true) },
+    afSide: { value: createSkinSideTexture() },
+    afDetail,
+    afAmt: F16_SKIN.amount,
+    afTile: F16_SKIN.tile,
+  };
+  new THREE.TextureLoader().load(DETAIL_URL, (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.NoColorSpace; // data channels, not colour
+    tex.anisotropy = 8;
+    const old = afDetail.value;
+    afDetail.value = tex;
+    old.dispose();
+  }, undefined, () => { /* keep the neutral tile */ });
+  return skinShared;
+}
+
+const _rel = new THREE.Matrix4();
+const _nrm = new THREE.Matrix3();
+const _v = new THREE.Vector3();
+
+/** Bake jet-space rest position / normal into the geometry (once). */
+function bakeRest(geometry, object) {
+  const pos = geometry.attributes.position;
+  if (!pos || geometry.attributes.afRestP) return;
+  let root = object;
+  while (root && root.name !== 'F-16C') root = root.parent;
+  if (root) _rel.copy(root.matrixWorld).invert().multiply(object.matrixWorld);
+  else _rel.identity();
+  _nrm.getNormalMatrix(_rel);
+  const n = pos.count;
+  const P = new Float32Array(n * 3);
+  const N = new Float32Array(n * 3);
+  const nor = geometry.attributes.normal;
+  for (let i = 0; i < n; i++) {
+    _v.fromBufferAttribute(pos, i).applyMatrix4(_rel);
+    P[i * 3] = _v.x; P[i * 3 + 1] = _v.y; P[i * 3 + 2] = _v.z;
+    if (nor) _v.fromBufferAttribute(nor, i).applyMatrix3(_nrm).normalize();
+    else _v.set(0, 1, 0);
+    N[i * 3] = _v.x; N[i * 3 + 1] = _v.y; N[i * 3 + 2] = _v.z;
+  }
+  geometry.setAttribute('afRestP', new THREE.BufferAttribute(P, 3));
+  geometry.setAttribute('afRestN', new THREE.BufferAttribute(N, 3));
+  // This runs inside the draw of a geometry whose GL buffers and vertex-array
+  // state were already set up for the frame, and three caches that state by
+  // attribute identity, so the new attributes would never be bound. Dropping
+  // the geometry's GL state after the frame makes the next frame rebuild it
+  // with them (the CPU data is untouched; one frame draws with zeros).
+  setTimeout(() => geometry.dispose(), 0);
+}
+
+const B = SKIN_BOUNDS;
+const f = (v) => v.toFixed(4);
+const SKIN_VERT_PARS = /* glsl */`
+attribute vec3 afRestP;
+attribute vec3 afRestN;
+varying vec3 vAfP;
+varying vec3 vAfN;
+`;
+const SKIN_FRAG_PARS = /* glsl */`
+uniform sampler2D afTop;
+uniform sampler2D afBot;
+uniform sampler2D afSide;
+uniform sampler2D afDetail;
+uniform vec4 afAmt;
+uniform vec4 afTile;
+varying vec3 vAfP;
+varying vec3 vAfN;
+float afWear = 0.0;
+float afTone = 0.5;
+vec3 afSkin() {
+  vec3 p = vAfP;
+  vec3 n = normalize(vAfN + vec3(0.0, 1e-4, 0.0));
+  // Plan sheets for up/down-facing skin, side sheet for everything else.
+  float wy = pow(abs(n.y), 5.0);
+  float ws = pow(max(abs(n.x), abs(n.z)), 5.0);
+  float ky = wy / (wy + ws + 1e-5);
+  vec2 uvT = vec2((p.x - ${f(B.x0)}) / ${f(B.x1 - B.x0)}, (p.z - ${f(B.z0)}) / ${f(B.z1 - B.z0)});
+  vec2 uvS = vec2((p.z - ${f(B.z0)}) / ${f(B.z1 - B.z0)}, (${f(B.y1)} - p.y) / ${f(B.y1 - B.y0)});
+  uvS.y = clamp(uvS.y, 0.004, 0.996);
+  // Explicit gradients: the top/bottom and port/starboard switches are not
+  // continuous, so implicit derivatives would pick a blurry mip on the switch.
+  vec2 gTx = dFdx(uvT), gTy = dFdy(uvT);
+  vec2 gSx = dFdx(uvS) * vec2(1.0, 0.5), gSy = dFdy(uvS) * vec2(1.0, 0.5);
+  vec3 cTop = textureGrad(afTop, uvT, gTx, gTy).rgb;
+  vec3 cBot = textureGrad(afBot, uvT, gTx, gTy).rgb;
+  vec3 cPlan = mix(cBot, cTop, smoothstep(-0.08, 0.08, n.y));
+  vec2 uvSide = vec2(uvS.x, (uvS.y + step(n.x, 0.0)) * 0.5);
+  vec3 cSide = textureGrad(afSide, uvSide, gSx, gSy).rgb;
+  vec3 col = mix(cSide, cPlan, ky);
+#ifdef AF_STORES_PLAIN
+  // Drop tanks share the wing material: plain light grey below the wing plane.
+  col = mix(col, vec3(0.352, 0.392, 0.429), smoothstep(-0.44, -0.52, p.y));
+#endif
+  // Gen-AI detail tile, sampled in the same two planes (z = airflow axis).
+  vec2 qa = vec2(p.x, p.z);
+  vec2 qb = vec2(p.y + 0.37, p.z);
+  vec2 sT = vec2(1.0 / afTile.x);
+  vec2 sS = vec2(1.0 / afTile.y, 1.0 / afTile.z);
+  vec2 sW = vec2(1.0 / afTile.w);
+  vec3 dTone = mix(texture2D(afDetail, qb * sT).rgb, texture2D(afDetail, qa * sT).rgb, ky);
+  float streak = mix(texture2D(afDetail, qb * sS + 0.31).g, texture2D(afDetail, qa * sS + 0.31).g, ky);
+  vec3 dFine = mix(texture2D(afDetail, qb * sW + 0.63).rgb, texture2D(afDetail, qa * sW + 0.63).rgb, ky);
+  afTone = dTone.r;
+  col *= 1.0 + afAmt.x * (dTone.r - 0.5) * 2.0;
+  col *= 1.0 + afAmt.w * (dFine.r - 0.5) * 0.6;
+  col *= 1.0 + afAmt.y * (streak - 0.5) * 2.0;
+  // Bare-metal chips, clustered where the large-scale tone is "worn".
+  float chips = smoothstep(0.50, 0.80, dFine.b) * smoothstep(0.62, 0.38, dTone.r);
+  afWear = clamp(chips * afAmt.z, 0.0, 1.0);
+  col = mix(col, vec3(0.42, 0.44, 0.46), afWear);
+  return max(col, vec3(0.0));
+}
+`;
+
+function applySkin(mat, storesPlain = false) {
+  const U = skinUniforms();
+  mat.color.set(0xffffff);
+  if (storesPlain) mat.defines = { ...(mat.defines || {}), AF_STORES_PLAIN: '' };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, U);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${SKIN_VERT_PARS}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAfP = afRestP;\n  vAfN = afRestN;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${SKIN_FRAG_PARS}`)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb *= afSkin();')
+      .replace('#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor + (0.5 - afTone) * 0.30 - afWear * 0.22, 0.2, 1.0);')
+      .replace('#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 0.85, afWear);');
+  };
+  mat.customProgramCacheKey = () => `f16skin${storesPlain ? 1 : 0}`;
+  mat.onBeforeRender = (_r, _s, _c, geometry, object) => bakeRest(geometry, object);
+  return mat;
+}
 
 export function createF16Materials() {
-  const bodyTex = createAirframeTexture();
-  const wingTexR = createWingTexture(false);
-  const wingTexL = createWingTexture(true);
-
+  // Headless (tests): plain FS 36270 / FS 36118 base colours, no shader work.
   const bodyMat = new THREE.MeshStandardMaterial({
-    map: bodyTex, color: 0xffffff, roughness: 0.56, metalness: 0.18,
+    color: 0x7f878e, roughness: 0.56, metalness: 0.18,
   });
   const wingMatR = new THREE.MeshStandardMaterial({
-    map: wingTexR, color: 0xffffff, roughness: 0.58, metalness: 0.18,
+    color: 0x525962, roughness: 0.58, metalness: 0.18,
   });
   const wingMatL = new THREE.MeshStandardMaterial({
-    map: wingTexL, color: 0xffffff, roughness: 0.58, metalness: 0.18,
+    color: 0x525962, roughness: 0.58, metalness: 0.18,
   });
   const spineMat = new THREE.MeshStandardMaterial({
-    color: 0x646e77, roughness: 0.55, metalness: 0.2,
+    color: 0x525962, roughness: 0.55, metalness: 0.2,
   });
+  if (HAS_DOM) {
+    applySkin(bodyMat);
+    applySkin(spineMat);
+    applySkin(wingMatL);
+    applySkin(wingMatR, true); // also on the drop tanks (stores.js)
+  }
   const darkTrimMat = new THREE.MeshStandardMaterial({
     color: 0x3b4147, roughness: 0.52, metalness: 0.42,
   });

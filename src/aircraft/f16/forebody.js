@@ -2,6 +2,7 @@
 // dorsal spine, MCID intake and the frameless bubble canopy.
 import * as THREE from 'three';
 import { loftRings, loftArch } from './geometry.js';
+import { RADOME_JOINT_Z } from './constants.js';
 
 /**
  * Swept, tapered thin blade antenna (UHF / IFF). Chord runs along +Z, height
@@ -139,7 +140,7 @@ export function buildForebody(group, M, navLights) {
     { z: -6.36, rx: 0.315, ry: 0.275, y: 0.080 },
     { z: -6.00, rx: 0.380, ry: 0.332, y: 0.092 },
     { z: -5.62, rx: 0.424, ry: 0.382, y: 0.104 },
-    { z: -5.55, rx: 0.430, ry: 0.389, y: 0.106 },
+    { z: RADOME_JOINT_Z, rx: 0.430, ry: 0.389, y: 0.106 },
   ].map((r) => ({ ...r, flatBottom: 0.94 }));
   const radome = new THREE.Mesh(loftRings(radomeRings, 32, { capStart: true }), radomeMat);
   radome.name = 'radome';
@@ -192,7 +193,7 @@ export function buildForebody(group, M, navLights) {
   // The first ring is the radome base (same ring count as before, so the
   // skin's UV rows keep their ring indices).
   const fuselageRings = [
-    { z: -5.55, rx: 0.430, ry: 0.389, y: 0.106, flatBottom: 0.94, chine: 0.00 },
+    { z: RADOME_JOINT_Z, rx: 0.430, ry: 0.389, y: 0.106, flatBottom: 0.94, chine: 0.00 },
     { z: -4.70, rx: 0.500, ry: 0.480, y: 0.150, flatBottom: 0.90, chine: 0.12 },
     { z: -4.20, rx: 0.540, ry: 0.510, y: 0.170, flatBottom: 0.88, chine: 0.19 },
     { z: -3.60, rx: 0.570, ry: 0.530, y: 0.185, flatBottom: 0.87, chine: 0.23 },
@@ -214,7 +215,7 @@ export function buildForebody(group, M, navLights) {
   // Flat belly with fuller lower corners over the chin intake (ref 01 FS150..
   // FS250 sections): the keel line is unchanged, only the corners fill out.
   {
-    const boxAt = [[-5.55, 2.0], [-4.70, 2.3], [-4.20, 2.8], [-3.60, 3.2], [-0.60, 3.2], [0.20, 2.8], [1.20, 2.4], [2.20, 2.0]];
+    const boxAt = [[RADOME_JOINT_Z, 2.0], [-4.70, 2.3], [-4.20, 2.8], [-3.60, 3.2], [-0.60, 3.2], [0.20, 2.8], [1.20, 2.4], [2.20, 2.0]];
     for (const r of fuselageRings) {
       for (let i = 1; i < boxAt.length; i++) {
         if (r.z >= boxAt[i - 1][0] && r.z <= boxAt[i][0]) {

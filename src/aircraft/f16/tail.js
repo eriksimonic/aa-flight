@@ -2,6 +2,7 @@
 // split speedbrakes.
 import * as THREE from 'three';
 import { createAirfoilSurface, createAirfoilPanels, hingeStripGeometry, loftRings } from './geometry.js';
+import { FIN, DORSAL_FILLET } from './constants.js';
 
 /**
  * One speedbrake paddle: a 2 cm crescent (radius 0.17..0.19 about the boom
@@ -50,11 +51,12 @@ export function buildTail(group, M, navLights) {
   // The rudder is CARVED out of this surface (aft 30% of the chord between 13%
   // and 90% of the height): it is the fin's own aerofoil section, flush with
   // the skin, split from the fin by an 8 mm hinge gap with a dark filler strip.
-  const FIN_HINGE_C = 0.70;
-  const RUD_S0 = 0.13;
-  const RUD_S1 = 0.90;
-  const finRoot = { LE: [0, 0.56, 2.62], TE: [0, 0.56, 5.62] };
-  const finTip = { LE: [0, 3.50, 5.83], TE: [0, 3.50, 7.00] };
+  // The numbers live in constants.js (shared with the skin layout in textures.js).
+  const FIN_HINGE_C = FIN.HINGE_C;
+  const RUD_S0 = FIN.RUD_S0;
+  const RUD_S1 = FIN.RUD_S1;
+  const finRoot = { LE: [0, FIN.ROOT_Y, FIN.ROOT_LE_Z], TE: [0, FIN.ROOT_Y, FIN.ROOT_TE_Z] };
+  const finTip = { LE: [0, FIN.TIP_Y, FIN.TIP_LE_Z], TE: [0, FIN.TIP_Y, FIN.TIP_TE_Z] };
   const finSurface = {
     rootLE: finRoot.LE, rootTE: finRoot.TE, tipLE: finTip.LE, tipTE: finTip.TE,
     rootThick: 0.18, tipThick: 0.06, normalAxis: 'x', camber: 0,
@@ -88,10 +90,10 @@ export function buildTail(group, M, navLights) {
   // Iconic extended dorsal fin-root fillet blending into the spine.
   const dorsalFillet = new THREE.Mesh(
     createAirfoilSurface({
-      rootLE: [0, 0.585, 1.55],
-      rootTE: [0, 0.585, 3.90],
-      tipLE:  [0, 0.985, 2.98],
-      tipTE:  [0, 0.985, 3.90],
+      rootLE: [0, DORSAL_FILLET.ROOT_Y, DORSAL_FILLET.ROOT_LE_Z],
+      rootTE: [0, DORSAL_FILLET.ROOT_Y, DORSAL_FILLET.TE_Z],
+      tipLE:  [0, DORSAL_FILLET.TIP_Y, DORSAL_FILLET.TIP_LE_Z],
+      tipTE:  [0, DORSAL_FILLET.TIP_Y, DORSAL_FILLET.TE_Z],
       rootThick: 0.16,
       tipThick: 0.04,
       normalAxis: 'x',

@@ -74,6 +74,26 @@
       "cfg": 5.5,
       "seeds": [22, 55, 88, 44, 33, 11, 66, 77],
       "note": "I-A53 Nanos SW flank, 1024 px tile ~40-60 m, V axis (top to bottom) = down-slope. Seed 22 speckled gravel + shrubs, 55 pitted karst + shrubs, 88/44 vegetation bands/files running down V. No true gravel-only streaks."
+    },
+    "af_skin_plates": {
+      "positive": "weathered sun-faded matte grey paint on a flat steel wall filling the whole frame, large soft cloudy blotches of lighter and darker grey, uneven touch-up paint patches, faint water stains and smudged dirt, chalky oxidised paint, neutral grey, flat surface material photo",
+      "negative": "horizon, perspective, oblique view, cast shadows, dramatic lighting, sky, landscape, ground, soil, grass, rocks, buildings, roads, people, text, letters, numbers, watermark, logo, border, frame, vignette, saturated colours, rust, orange, brown, cartoon, 3d render, bright highlights, aircraft, wings, rivets, seams, grid, objects, dots, speckles, spots, stars, holes, fabric, cloth, folds, wrinkles, cracks",
+      "cfg": 7.0,
+      "seeds": [101, 202, 303, 404],
+      "note": "I-C60 F-16 skin detail (tile ~3 m): plate tonal variation. Seed 404 (blotches + faint stain bands + specks, seam 0.99) is the R channel of public/media/f16_skin_detail.jpg (greyscale, mean-normalised to 0.5); seed 101 is a usable alternative. The global aerial style suffix is still appended; the per-preset negative removes most of the ground bias."
+    },
+    "af_skin_streaks": {
+      "positive": "extreme close-up of matte grey painted military aircraft skin, flat sheet metal filling the whole frame, long thin dark grime and hydraulic oil streaks all running vertically down the image, soot stains, rain streak marks, weathered dirty paint, neutral grey, macro surface material photo",
+      "negative": "horizon, perspective, oblique view, cast shadows, dramatic lighting, sky, clouds, landscape, ground, soil, grass, rocks, buildings, roads, people, text, letters, numbers, watermark, logo, border, frame, vignette, blurry, saturated colours, rust, orange, brown, cartoon, painting, 3d render, bright highlights, whole aircraft, wings, cockpit, rivets, panel lines, grid, objects, horizontal lines, diagonal stripes",
+      "cfg": 6.5,
+      "note": "I-C60 F-16 skin detail: grime/exhaust streaks along V (mapped to the airflow axis). Seed 11 = fine vertical streaks (G channel of public/media/f16_skin_detail.jpg). Seed 44 = dark paint-chip speckle on flat grey (inverted = B channel, the bare-metal chip mask). Seeds 22/33 are unusable (quilted / corrugated)."
+    },
+    "af_alu_wear": {
+      "positive": "smooth matte dark grey painted metal sheet filling the whole frame, sparse tiny bright silver paint chips and short fine silver scratches scattered irregularly where the paint flaked off to bare aluminium, mostly intact paint, flat surface material photo",
+      "negative": "horizon, perspective, oblique view, cast shadows, dramatic lighting, sky, clouds, landscape, ground, soil, grass, rocks, buildings, roads, people, text, letters, numbers, watermark, logo, border, frame, vignette, blurry, saturated colours, rust, orange, brown, cartoon, painting, 3d render, aircraft, wings, panel lines, grid, objects, cracks, cracked, crazing, dried mud, mosaic, tiles, network, cells, peeling sheets, black",
+      "cfg": 7.0,
+      "seeds": [101, 202, 303, 404],
+      "note": "I-C60 NOT USED: both prompt versions (seeds 11-44 and 101-404) give cracked-mud / cell patterns, never paint chips (the global ground-texture style suffix wins). The chip mask in f16_skin_detail.jpg B is the inverted dark speckle of af_skin_streaks seed 44 instead. Kept as a starting point; needs a generate.py option to drop the style suffix."
     }
   }
 }

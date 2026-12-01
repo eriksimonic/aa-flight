@@ -3,19 +3,20 @@
 import * as THREE from 'three';
 import { createAirfoilSurface, createAirfoilPanels, hingeStripGeometry, loftRings } from './geometry.js';
 import { glowTexture } from './textures.js';
-import { LEF_HINGE_Z0, LEF_HINGE_SLOPE } from './constants.js';
+import { LEF_HINGE_Z0, LEF_HINGE_SLOPE, WING, WING_FILLET, STAB } from './constants.js';
 
 // Flaperon hinge line (straight, parallel to the TE) and span, at the user's
 // outline (7n0): 0.46 m ahead of the TE, from the root fillet out to ~75% semi-span.
 // Wing planform (I-C64, refs 02/03 + the published reference wing): straight
 // TE at z 3.40 (was 3.10), 40° LE, structural tip at x ±4.572 (30 ft span),
 // centreline chord 4.966 m, tip chord 1.13 m -> 27.87 m² (300 ft²).
-const WING_TE_Z = 3.40;
-const WING_ROOT_LE_Z = -0.853; // at x 0.85 (root chord 4.253 m)
-const WING_TIP_LE_Z = 2.27;    // at x 4.572 (tip chord 1.13 m)
-const FLAP_HINGE_Z = WING_TE_Z - 0.46;
-const FLAP_X0 = 1.24;
-const FLAP_X1 = 3.55;
+// The numbers live in constants.js (shared with the skin layout in textures.js).
+const WING_TE_Z = WING.TE_Z;
+const WING_ROOT_LE_Z = WING.ROOT_LE_Z; // at x 0.85 (root chord 4.253 m)
+const WING_TIP_LE_Z = WING.TIP_LE_Z;   // at x 4.572 (tip chord 1.13 m)
+const FLAP_HINGE_Z = WING.FLAP_HINGE_Z;
+const FLAP_X0 = WING.FLAP_X0;
+const FLAP_X1 = WING.FLAP_X1;
 
 export function buildWings(group, M, navLights) {
   const { bodyMat, darkTrimMat, wingMatR, wingMatL } = M;
@@ -35,10 +36,10 @@ export function buildWings(group, M, navLights) {
       createAirfoilSurface({
         // LE lies on the wing's own 40° leading-edge line (z = -0.853 + 0.839·(|x|-0.85)),
         // so the blend never runs ahead of the wing LE as a loose triangle.
-        rootLE: [side * 0.60, 0.02, -1.063],
-        rootTE: [side * 0.60, 0.02, 2.75],
-        tipLE:  [side * 1.22, 0.02, -0.542],
-        tipTE:  [side * 1.22, 0.02, 3.22],
+        rootLE: [side * WING_FILLET.X0, 0.02, WING_FILLET.ROOT_LE_Z],
+        rootTE: [side * WING_FILLET.X0, 0.02, WING_FILLET.ROOT_TE_Z],
+        tipLE:  [side * WING_FILLET.X1, 0.02, WING_FILLET.TIP_LE_Z],
+        tipTE:  [side * WING_FILLET.X1, 0.02, WING_FILLET.TIP_TE_Z],
         rootThick: 0.10,
         tipThick: 0.10,
         normalAxis: 'y',
@@ -52,8 +53,8 @@ export function buildWings(group, M, navLights) {
     // flap and the flaperon are CARVED out of this one aerofoil surface
     // (I-C63): each is the wing's own section between its hinge line and the
     // edge, flush with the skin, with an 8 mm hinge gap and a dark filler strip.
-    const X0 = 0.85;
-    const X1 = 4.572;
+    const X0 = WING.X0;
+    const X1 = WING.X1;
     const wingSurface = {
       rootLE: [side * X0, 0.02, WING_ROOT_LE_Z],
       rootTE: [side * X0, 0.02, WING_TE_Z],
@@ -173,8 +174,8 @@ export function buildWings(group, M, navLights) {
   // -------------------------------------------------------------------------
   const stabPivotL = new THREE.Group();
   const stabPivotR = new THREE.Group();
-  stabPivotL.position.set(-0.64, 0.02, 5.45);
-  stabPivotR.position.set( 0.64, 0.02, 5.45);
+  stabPivotL.position.set(-STAB.PIVOT_X, STAB.PIVOT_Y, STAB.PIVOT_Z);
+  stabPivotR.position.set( STAB.PIVOT_X, STAB.PIVOT_Y, STAB.PIVOT_Z);
 
   for (const side of [-1, 1]) {
     // Half-span 2.145 m, LE 40° sweep, tip drops 0.38 m (10° anhedral).
@@ -183,10 +184,10 @@ export function buildWings(group, M, navLights) {
     // Root LE z 4.37, root TE z 6.85 (pivot unchanged at z 5.45).
     const stab = new THREE.Mesh(
       createAirfoilSurface({
-        rootLE: [0, 0, -1.08],
-        rootTE: [0, 0,  1.40],
-        tipLE:  [side * 2.145, -0.38,  0.72],
-        tipTE:  [side * 2.145, -0.38,  1.67],
+        rootLE: [0, 0, STAB.ROOT_LE_Z],
+        rootTE: [0, 0, STAB.ROOT_TE_Z],
+        tipLE:  [side * STAB.HALF_SPAN, -STAB.TIP_DROP, STAB.TIP_LE_Z],
+        tipTE:  [side * STAB.HALF_SPAN, -STAB.TIP_DROP, STAB.TIP_TE_Z],
         rootThick: 0.115,
         tipThick: 0.045,
         normalAxis: 'y',
