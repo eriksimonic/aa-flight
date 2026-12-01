@@ -908,7 +908,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
 | I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
 | I-C68 | Gun firing shakes the camera far too hard | LANDED-UNVERIFIED (98f77bc + gun-impact fix) |
-| I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1, Fable) |
+| I-C69 | Cockpit interior too spacious; pilot too far from the dash | LANDED-UNVERIFIED (85f3f7d, first pass) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1433,3 +1433,4 @@ Timestamps below are the transcript times (UTC, as recorded).
 
 ### I-C60 landed 1c497cb (af_tex)
 - Per-part code-drawn skin sheets (upper plan, underside plan, flank elevation) in jet metres, projected by baked rest position so paint stays on moving surfaces; gen-AI tile (public/media/f16_skin_detail.jpg: R plate tone, G grime streaks, B chip mask; presets af_skin_plates / af_skin_streaks; af_alu_wear failed, chips from inverted speckle). Planform constants (WING, STAB, FIN, RADOME_JOINT_Z, ...) now exported from constants.js and shared with the geometry, so panels follow the a6b18fb wing. Tunables group "skin" (tone, streaks, chips, speckle, toneTile, streakWidth, streakLength, chipTile). Hangar only; not checked in flight/wingman/deflected surfaces. Open: tools/texgen/generate.py always appends the ground style suffix (blocks bare-metal presets); belly gear-bay door not verified against gear.
+- Landed 85f3f7d (ci1, first pass): eye-to-HUD 0.70->0.57 m, eye-to-panel 0.77->0.64 m, shroud 1.04->0.77 m, sill shelves/consoles/controls 5 cm inboard, black sill coaming beside the shroud; lens 122 deg (was 140) fisheye 0.7, look pitch -0.17; tunables group "cockpit view" (cockpit.eyeY, eyeZ, lookPitch, lensFov, fisheye). Not done (pinned by tests, needs a decision): panel width 0.70 -> ~0.56 m with MFDs at +-0.14, tub walls +-0.475 -> ~0.43, seat/legs forward (eye is now ~0.5 m ahead of the headrest), fisheye pinned at 0.7 by optics_perf_test. Ref 16 framing: try lookPitch -0.25..-0.30, lensFov 112-116. Hangar only, not flown.
