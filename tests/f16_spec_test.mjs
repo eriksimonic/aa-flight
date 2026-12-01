@@ -247,9 +247,26 @@ for (const side of [-1, 1]) {
   ok(tipMinZ > rootMinZ + 1.0,
     'fin LEADING edge sweeps aft too', `root=${rootMinZ.toFixed(2)} tip=${tipMinZ.toFixed(2)}`);
   ok(tipY >= 3.45, 'fin tip reaches y >= 3.45', tipY.toFixed(3));
-  ok(Math.abs(rootMaxZ - 5.95) < 0.05 && Math.abs(tipMaxZ - 6.15) < 0.05,
-    'fin TE runs z = 5.95 (root) -> 6.15 (tip)',
-    `${rootMaxZ.toFixed(2)}/${tipMaxZ.toFixed(2)}`);
+  // The fin body stops at the 70% hinge line; the rudder is its aft section and
+  // carries the trailing edge, so check the combined fin + rudder TE.
+  let rudZMaxRoot = -Infinity;
+  let rudZMaxTip = -Infinity;
+  model.traverse((o) => {
+    if (!o.isMesh || o.name !== 'rudder') return;
+    const rp = o.parent.position; // pivot sits on the hinge line
+    const rq = o.geometry.attributes.position;
+    for (let i = 0; i < rq.count; i++) {
+      const wy = rq.getY(i) + rp.y;
+      const wz = rq.getZ(i) + rp.z;
+      if (wy < 0.62) rudZMaxRoot = Math.max(rudZMaxRoot, wz);
+      if (wy > 3.44) rudZMaxTip = Math.max(rudZMaxTip, wz);
+    }
+  });
+  const teRoot = Math.max(rootMaxZ, rudZMaxRoot);
+  const teTip = Math.max(tipMaxZ, rudZMaxTip);
+  ok(Math.abs(teRoot - 5.95) < 0.05 && Math.abs(teTip - 6.15) < 0.05,
+    'fin+rudder TE runs z = 5.95 (root) -> 6.15 (tip)',
+    `${teRoot.toFixed(2)}/${teTip.toFixed(2)}`);
 }
 
 // ---------------------------------------------------------------------------

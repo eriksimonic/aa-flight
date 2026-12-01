@@ -44,12 +44,21 @@ export function buildTail(group, M, navLights) {
   // 6. Vertical tail fin (5.09 m total height), dorsal fillet, parabrake
   //    Both fin LE (~47°) and TE (~10°) sweep AFT.
   // -------------------------------------------------------------------------
+  // The fin body stops at the rudder hinge line (70% chord); the rudder below is
+  // the aft section of the same aerofoil (same root/tip thickness), so the two
+  // meet flush along a visible hinge seam with no overlap or gap.
+  const FIN_HINGE_C = 0.70;
+  const finRoot = { LE: [0, 0.56, 2.05], TE: [0, 0.56, 5.95] };
+  const finTip = { LE: [0, 3.50, 4.85], TE: [0, 3.50, 6.15] };
+  const atC = (a, b, c) => [a[0] + (b[0] - a[0]) * c, a[1] + (b[1] - a[1]) * c, a[2] + (b[2] - a[2]) * c];
+  const hingeRoot = atC(finRoot.LE, finRoot.TE, FIN_HINGE_C);
+  const hingeTip = atC(finTip.LE, finTip.TE, FIN_HINGE_C);
   const fin = new THREE.Mesh(
     createAirfoilSurface({
-      rootLE: [0, 0.56, 2.05],
-      rootTE: [0, 0.56, 5.95],
-      tipLE:  [0, 3.50, 4.85],
-      tipTE:  [0, 3.50, 6.15],
+      rootLE: finRoot.LE,
+      rootTE: hingeRoot,
+      tipLE:  finTip.LE,
+      tipTE:  hingeTip,
       rootThick: 0.18,
       tipThick: 0.06,
       normalAxis: 'x',
@@ -113,24 +122,33 @@ export function buildTail(group, M, navLights) {
   group.add(tailBeacon);
   navLights.bulbs.push(tailBeacon);
 
-  // Aft-swept pivoting rudder, flush with the fin's +10° TE slope.
+  // Rudder: the aft 30% of the fin's own aerofoil (same thickness at root and
+  // tip, flush with the fin skin). Its pivot sits on the hinge line; the hinge
+  // axis is the line itself, so yaw rotates the rudder about the seam with no
+  // gap opening at either end.
   const rudderPivot = new THREE.Group();
-  rudderPivot.position.set(0, 0, 5.66);
+  rudderPivot.name = 'rudder';
+  rudderPivot.position.set(hingeRoot[0], hingeRoot[1], hingeRoot[2]);
+  const rel = (p) => [p[0] - hingeRoot[0], p[1] - hingeRoot[1], p[2] - hingeRoot[2]];
   const rudderMesh = new THREE.Mesh(
     createAirfoilSurface({
-      rootLE: [0, 0.86, -0.20],
-      rootTE: [0, 0.86,  0.30],
-      tipLE:  [0, 3.32, -0.10],
-      tipTE:  [0, 3.32,  0.46],
-      rootThick: 0.075,
-      tipThick: 0.045,
+      rootLE: rel(hingeRoot),
+      rootTE: rel(finRoot.TE),
+      tipLE:  rel(hingeTip),
+      tipTE:  rel(finTip.TE),
+      rootThick: 0.18,
+      tipThick: 0.06,
       normalAxis: 'x',
       camber: 0,
     }),
     bodyMat,
   );
+  rudderMesh.name = 'rudder';
   rudderPivot.add(rudderMesh);
   group.add(rudderPivot);
+  // Unit hinge axis (root -> tip) in the group's local frame, used by f16.js.
+  const hingeAxis = new THREE.Vector3(...rel(hingeTip)).normalize();
+  rudderPivot.userData.hingeAxis = hingeAxis;
 
 
   // Twin sculpted aft tail-boom fairings flanking the engine bay.
@@ -146,13 +164,14 @@ export function buildTail(group, M, navLights) {
   // -------------------------------------------------------------------------
   for (const side of [-1, 1]) {
     const vfPivot = new THREE.Group();
-    vfPivot.position.set(side * 0.500, -0.340, 5.15);
+    // Root raised into the aft boom/belly (was y -0.34, leaving a belly gap).
+    vfPivot.position.set(side * 0.500, -0.140, 5.15);
     vfPivot.rotation.z = side * 0.279; // 16° outward cant
     vfPivot.name = 'ventral_fin_' + (side > 0 ? 'R' : 'L');
     const vf = new THREE.Mesh(
       createAirfoilSurface({
-        rootLE: [0,  0.00, -0.86],
-        rootTE: [0,  0.00,  0.72],
+        rootLE: [0,  0.16, -0.86],
+        rootTE: [0,  0.16,  0.72],
         tipLE:  [0, -0.50, -0.34],
         tipTE:  [0, -0.46,  0.62],
         rootThick: 0.055,

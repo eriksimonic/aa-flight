@@ -1,12 +1,12 @@
 // Cropped-delta wings with LEFs/flaperons/LAU-129 rails and the all-moving
 // horizontal stabilators.
 import * as THREE from 'three';
-import { createAirfoilSurface } from './geometry.js';
+import { createAirfoilSurface, loftRings } from './geometry.js';
 import { glowTexture } from './textures.js';
 import { LEF_HINGE_Z0 } from './constants.js';
 
 export function buildWings(group, M, navLights) {
-  const { bodyMat, wingMatR, wingMatL, darkTrimMat, metalMat } = M;
+  const { bodyMat, wingMatR, wingMatL } = M;
   // -------------------------------------------------------------------------
   // 5. Razor-thin cropped-delta wings (40° LE, 0° TE, 4% t/c) + LERX blend
   // -------------------------------------------------------------------------
@@ -21,9 +21,11 @@ export function buildWings(group, M, navLights) {
     // Wing-root blended fillet fairing.
     const fillet = new THREE.Mesh(
       createAirfoilSurface({
-        rootLE: [side * 0.60, 0.02, -1.05],
+        // LE lies on the wing's own 40° leading-edge line (z = -1.27 + 0.839·(|x|-0.85)),
+        // so the blend never runs ahead of the wing LE as a loose triangle.
+        rootLE: [side * 0.60, 0.02, -1.48],
         rootTE: [side * 0.60, 0.02, 2.45],
-        tipLE:  [side * 1.22, 0.02, -1.24],
+        tipLE:  [side * 1.22, 0.02, -0.96],
         tipTE:  [side * 1.22, 0.02, 2.92],
         rootThick: 0.10,
         tipThick: 0.10,
@@ -59,8 +61,10 @@ export function buildWings(group, M, navLights) {
     const lef = new THREE.Mesh(
       createAirfoilSurface({
         // Local Z is shifted so the hinge line passes through the pivot origin.
-        rootLE: [side * 0.88, 0, -1.24 - LEF_HINGE_Z0],
-        rootTE: [side * 0.88, 0, -0.72 - LEF_HINGE_Z0],
+        // Root runs inboard into the LERX/fillet so its inboard edge is buried
+        // in the airframe (was x 0.88, a loose open edge past the wing root).
+        rootLE: [side * 0.62, 0, -1.24 - LEF_HINGE_Z0],
+        rootTE: [side * 0.62, 0, -0.72 - LEF_HINGE_Z0],
         tipLE:  [side * 4.70, 0,  1.99 - LEF_HINGE_Z0],
         tipTE:  [side * 4.70, 0,  2.51 - LEF_HINGE_Z0],
         rootThick: 0.055,
@@ -83,19 +87,20 @@ export function buildWings(group, M, navLights) {
     group.add(flapPivot);
     flaperons.push({ side, pivot: flapPivot });
 
-    // Wingtip LAU-129 launch rail: x = ±4.72 .. ±4.98 -> 9.96 m span. The
-    // inboard 0.26 m flange mounts flush on the wingtip (bare wing ±4.725).
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.095, 1.76), darkTrimMat);
-    rail.position.set(side * 4.85, 0.035, 2.52);
+    // Wingtip LAU-129 launch rail: a slim airframe-grey lofted rail spanning
+    // x = ±4.72 .. ±4.98 (9.96 m span with the rails, AIM-9 lug width kept).
+    // Its centreline sits at the wing's mid-thickness so it is half-embedded in
+    // the tip, and the ends taper into nose/tail fairings.
+    const railRings = [
+      { z: 1.54, rx: 0.040, ry: 0.022, y: 0.02, flatBottom: 0.5 },
+      { z: 1.66, rx: 0.125, ry: 0.046, y: 0.02, flatBottom: 0.5 },
+      { z: 3.26, rx: 0.125, ry: 0.046, y: 0.02, flatBottom: 0.5 },
+      { z: 3.40, rx: 0.050, ry: 0.024, y: 0.02, flatBottom: 0.5 },
+    ];
+    const rail = new THREE.Mesh(loftRings(railRings, 16, { capStart: true, capEnd: true }), bodyMat);
+    rail.name = side < 0 ? 'railL' : 'railR';
+    rail.position.set(side * 4.85, 0, 0);
     group.add(rail);
-    const railNose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.20, 8), metalMat);
-    railNose.rotation.x = -Math.PI / 2;
-    railNose.position.set(side * 4.93, 0.035, 1.54);
-    group.add(railNose);
-    const railTail = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 8), darkTrimMat);
-    railTail.rotation.x = Math.PI / 2;
-    railTail.position.set(side * 4.93, 0.035, 3.40);
-    group.add(railTail);
 
     // Wingtip navigation light: port red, starboard green.
     const lightColor = side < 0 ? 0xff2b2b : 0x2bff6a;

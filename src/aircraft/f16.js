@@ -164,7 +164,10 @@ export function updateF16Visual(model, flight, dt, mode = 'chase', started = tru
   for (const fl of ud.flaperons) {
     fl.pivot.rotation.x = flap * 0.28 + fl.side * roll * 0.22;
   }
-  ud.rudderPivot.rotation.y = -yaw * 0.32;
+  // Rudder deflects about its own hinge line (the fin seam), not the vertical.
+  const rudAxis = ud.rudderPivot.userData.hingeAxis;
+  if (rudAxis) ud.rudderPivot.quaternion.setFromAxisAngle(rudAxis, -yaw * 0.32);
+  else ud.rudderPivot.rotation.y = -yaw * 0.32;
 
   const sbTarget = flight.brake && !flight.onGround ? 1 : 0;
   ud._sb = (ud._sb || 0) + (sbTarget - (ud._sb || 0)) * Math.min(1, dt * 8);
