@@ -904,6 +904,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | OPEN (decision needed: moving the wing moves pylons, stores, main gear) |
+| I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | OPEN (catalog; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1364,4 +1365,9 @@ Timestamps below are the transcript times (UTC, as recorded).
 - What went wrong: fefae09 and 9fed959 shifted the BFFG AND its pylon together (BFFG_SHIFT moves both), so relative to the pylon nothing changed and the pylon now sits far forward under the wing.
 - Expected: the pylon stays at its original wing station (pre-fefae09, BFFG_Z base 0.30); only the store slides forward on the pylon by 20% of its length (0.66 m), so it visibly hangs forward of its attachment. Keep it clear of the main gear and the intake.
 - Status: OPEN (catalog batch 20261201d; no go yet).
+
+### I-C65 Hangar debug aids: contrast ground + hide parts
+- Source: chat 2026-12-01 | "it would be beneficial if the hangar ground would have a checker or very contrasty collor and I can ir remove some parts of the plane."
+- Expected: in `hangar.html` (`src/hangar/`), (1) a ground toggle: checker or a loud solid colour (e.g. magenta/green checker), so any see-through gap in the airframe stands out at once in the view and in F8 shots; (2) part visibility toggles: a list of the named parts (canopy, glass, fuselage, wings, stores, …) with show/hide, so inner geometry can be inspected (e.g. hide the canopy glass to see the aft deck). Ideally URL params for both (e.g. `?ground=checker&hide=canopy,tank_L`) so `scripts/dev/hangar_shot.mjs` can use them and workers can check holes without hacking materials (the failed pf4 attempt needed exactly this).
+- Status: OPEN (catalog; no go yet).
 
