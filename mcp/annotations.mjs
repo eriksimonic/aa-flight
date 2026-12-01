@@ -193,6 +193,19 @@ function describeReviewMark(m) {
 }
 
 // note.md: agent-readable summary of one annotation (contract C4).
+// "-> PART tank_L (local x -2.28 y -0.70 z 0.95, dist 6.4 m)" or '' when the probe names no part.
+export function describeMarkPart(probe) {
+  if (!probe || typeof probe !== 'object' || typeof probe.part !== 'string' || !probe.part) return '';
+  const l = probe.local && typeof probe.local === 'object' ? probe.local : null;
+  const xyz = l && [l.x, l.y, l.z].every(Number.isFinite)
+    ? `local x ${l.x.toFixed(2)} y ${l.y.toFixed(2)} z ${l.z.toFixed(2)}`
+    : 'local ?';
+  const dist = probe.fromCamera && Number.isFinite(probe.fromCamera.distM)
+    ? `, dist ${probe.fromCamera.distM < 1000 ? probe.fromCamera.distM.toFixed(1) + ' m' : formatDistance(probe.fromCamera.distM)}`
+    : '';
+  return `-> PART ${probe.part} (${xyz}${dist})`;
+}
+
 export function renderNoteMarkdown(noteJson) {
   const n = noteJson && typeof noteJson === 'object' ? noteJson : {};
   if (n.kind === 'review') return renderReviewMarkdown(n);
@@ -264,6 +277,9 @@ export function renderNoteMarkdown(noteJson) {
         `${idx}. [${mark.kind ?? 'pin'}] "${mark.label ?? ''}" at ${screen} -> ${describeMarkWorld(mark.probe)}`,
       );
     }
+    // Hangar marks: the jet model part under the mark (world_probe meshProbe).
+    const partLine = describeMarkPart(mark.probe);
+    if (partLine) lines.push(`   ${partLine}`);
   });
   lines.push('');
   return lines.join('\n');

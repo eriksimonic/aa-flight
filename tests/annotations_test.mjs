@@ -232,6 +232,19 @@ async function main() {
   check(md.includes('Jet:'), 'note.md must include jet line when telemetry is present');
   const small = renderNoteMarkdown({ id: 'x', note: 'n', marks: [{ n: 1, label: 'a', probe: { hit: true, x: 1, y: 2, z: 3, fromCamera: { distM: 850, rangeM: 850, bearingDeg: 5, dyM: 0 } } }] });
   check(small.includes('850 m') && small.includes('005°'), 'sub-kilometre distance and 3-digit bearing must render');
+  // Hangar mark: the probe names the jet part; the note shows a PART line under the mark.
+  const partMd = renderNoteMarkdown({
+    id: 'hangar', note: 'drop tank', mode: 'hangar',
+    marks: [{
+      n: 1, kind: 'pin', label: 'fin', anchor: { u: 0.5, v: 0.5 },
+      probe: {
+        hit: true, u: 0.5, v: 0.5, x: 1, y: 2, z: 3, part: 'tank_L',
+        local: { x: -2.28, y: -0.7, z: 0.95 }, fromCamera: { distM: 6.4, rangeM: 6, bearingDeg: 10, dyM: 0 },
+      },
+    }],
+  });
+  check(partMd.includes('   -> PART tank_L (local x -2.28 y -0.70 z 0.95, dist 6.4 m)'), 'hangar mark must print a PART line under the mark');
+  check(!/PART/.test(renderNoteMarkdown({ marks: [{ n: 1, kind: 'pin', anchor: { u: 0, v: 0 }, probe: { hit: false } }] })), 'marks without a part must not print a PART line');
   const bare = renderNoteMarkdown({});
   check(typeof bare === 'string' && bare.includes('## Marks'), 'renderNoteMarkdown must tolerate missing fields');
 

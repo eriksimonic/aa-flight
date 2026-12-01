@@ -195,6 +195,16 @@ export function probeContextOf(app, cam) {
 export function probeScreen(app, cam, u, v) {
   const ctx = probeContextOf(app, cam);
   const base = { u: round(u, 4), v: round(v, 4) };
+  // Hangar showroom (no terrain): the adapter ray-casts the jet model instead.
+  // Returns { point, part, local } or null. The game never sets meshProbe.
+  if (cam && app && typeof app.meshProbe === 'function') {
+    const mh = app.meshProbe(cam, u, v);
+    if (!mh || !mh.point) return { ...base, hit: false, reason: 'no model part under the cursor' };
+    const out = { ...base, hit: true, ...describePoint(ctx, mh.point) };
+    if (mh.part) out.part = String(mh.part);
+    if (mh.local) out.local = { x: round(mh.local.x, 2), y: round(mh.local.y, 2), z: round(mh.local.z, 2) };
+    return out;
+  }
   if (!cam || !ctx.heightAt) return { ...base, hit: false, reason: 'no camera or terrain' };
   const ray = screenRay(cam, u, v);
   const hit = raycastHeight(ctx.heightAt, ray.origin, ray.dir);

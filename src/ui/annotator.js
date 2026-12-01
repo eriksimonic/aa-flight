@@ -132,6 +132,7 @@ function cloneSnap(s) {
   if (s.paused) out.paused = true;
   if (Array.isArray(s.screens) && s.screens.length > 0) out.screens = s.screens.slice();
   if (typeof s.domCapture === 'string') out.domCapture = s.domCapture;
+  if (s.hangar && typeof s.hangar === 'object') out.hangar = s.hangar;
   return out;
 }
 
@@ -499,12 +500,18 @@ class Annotator {
     try { view = viewOf(app); } catch (err) { warn('view snapshot failed', err); }
     try { telemetry = buildTelemetry(app); } catch (err) { warn('telemetry snapshot failed', err); telemetry = null; }
     // mode/paused say which screen the pilot was on; screens/domCapture are filled in by open().
+    // hangar: optional adapter context (orbit pose, stores, time of day); absent in the game.
+    let hangar = null;
+    try {
+      if (typeof app.annotatorContext === 'function') hangar = app.annotatorContext() || null;
+    } catch (err) { warn('context snapshot failed', err); }
     return {
       cam, view, telemetry,
       mode: app.mode ?? null,
       paused: !!app.paused,
       screens: [],
       domCapture: null,
+      ...(hangar ? { hangar } : {}),
     };
   }
 
@@ -1031,6 +1038,7 @@ class Annotator {
         paused: !!snap.paused,
         screens: Array.isArray(snap.screens) ? snap.screens : [],
         domCapture: snap.domCapture || null,
+        ...(snap.hangar ? { hangar: snap.hangar } : {}),
         marks,
         annotatedPng,
         rawPng,

@@ -223,7 +223,9 @@ export function buildStores(group, M) {
   // ---- 1/9 wingtip AIM-9X (fired first: right, then left) ----------------
   const tip = { R: null, L: null };
   for (const side of [-1, 1]) {
-    tip[side > 0 ? 'R' : 'L'] = place(aim9Geo, side * (STATIONS.tipX + 0.02), -0.105, 0.55);
+    const sfx = side > 0 ? 'R' : 'L';
+    tip[sfx] = place(aim9Geo, side * (STATIONS.tipX + 0.02), -0.105, 0.55);
+    tip[sfx].name = 'aim9_wingtip_' + sfx; // part name for the hangar annotator
   }
 
   // ---- 2/8 outboard pylon + LAU-129 + AIM-9X ------------------------------
@@ -238,6 +240,7 @@ export function buildStores(group, M) {
       rootThick: 0.07, tipThick: 0.06, normalAxis: 'x', camber: 0,
     }), bodyMat);
     pylon.position.set(x, 0, 0);
+    pylon.name = 'pylon_aim9_' + (side > 0 ? 'R' : 'L');
     aim9Rack.add(pylon);
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.07, 1.72), darkTrimMat);
     rail.position.set(x, -0.335, 2.10);
@@ -246,7 +249,9 @@ export function buildStores(group, M) {
     railNose.rotation.x = -Math.PI / 2;
     railNose.position.set(x, -0.335, 1.16);
     aim9Rack.add(railNose);
-    mid[side > 0 ? 'R' : 'L'] = place(aim9Geo, x, -0.44, 0.55);
+    const sfx = side > 0 ? 'R' : 'L';
+    mid[sfx] = place(aim9Geo, x, -0.44, 0.55);
+    mid[sfx].name = 'aim9_outboard_' + sfx;
   }
   // Fire order (sides alternate R, L, … from a full load): 4th round = right
   // outboard, 3rd = left outboard, 2nd = right wingtip, 1st = left wingtip.
@@ -265,9 +270,11 @@ export function buildStores(group, M) {
       rootThick: 0.10, tipThick: 0.085, normalAxis: 'x', camber: 0,
     }), bodyMat);
     pylon.position.set(x, 0, 0);
+    pylon.name = 'pylon_ter_' + (side > 0 ? 'R' : 'L');
     rackSet.add(pylon);
     const rack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 1.42), darkTrimMat);
     rack.position.set(x, -0.37, 1.66);
+    rack.name = 'ter_rack_' + (side > 0 ? 'R' : 'L');
     rackSet.add(rack);
     const rackNose = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 0.22, 4, 1), darkTrimMat);
     rackNose.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
@@ -298,6 +305,7 @@ export function buildStores(group, M) {
       rootThick: 0.105, tipThick: 0.075, normalAxis: 'x', camber: 0,
     }), bodyMat);
     pylon.position.set(side * STATIONS.tankX, 0.0, 1.30);
+    pylon.name = 'pylon_tank_' + (side > 0 ? 'R' : 'L');
     tankSet.add(pylon);
     const tankRings = [
       { z: -2.15, rx: 0.015, ry: 0.015, y: 0 },
@@ -315,6 +323,7 @@ export function buildStores(group, M) {
     ];
     const tank = new THREE.Mesh(loftRings(tankRings, 24, { capStart: true, capEnd: true }), wingMatR);
     tank.position.set(side * STATIONS.tankX, -0.700, 0.95);
+    tank.name = 'tank_' + (side > 0 ? 'R' : 'L');
     tankSet.add(tank);
     for (const vert of [0, 1]) {
       const fin = new THREE.Mesh(new THREE.BoxGeometry(vert ? 0.022 : 0.62, vert ? 0.30 : 0.022, 0.34), wingMatR);
@@ -343,6 +352,8 @@ export function buildStores(group, M) {
     }
     const L = place(bffgGeo, -STATIONS.bffgX, -1.13, -2.20);
     const R = place(bffgGeo, STATIONS.bffgX, -1.13, -2.20);
+    L.name = 'bffg_L';
+    R.name = 'bffg_R';
     bffg.push(L, R);
   }
 
@@ -350,9 +361,11 @@ export function buildStores(group, M) {
   {
     const sniper = buildSniper(S);
     sniper.position.set(0.60, -0.80, -2.72);
+    sniper.name = 'sniper_pod_R';
     group.add(sniper);
     const hts = buildHts(S);
     hts.position.set(-0.56, -0.76, -2.62);
+    hts.name = 'hts_pod_L';
     group.add(hts);
     for (const [x, y, z, len] of [[0.50, -0.70, -1.55, 1.1], [-0.48, -0.68, -1.90, 0.8]]) {
       const adapter = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, len), darkTrimMat);

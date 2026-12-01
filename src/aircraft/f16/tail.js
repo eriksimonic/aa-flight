@@ -148,6 +148,7 @@ export function buildTail(group, M, navLights) {
     const vfPivot = new THREE.Group();
     vfPivot.position.set(side * 0.500, -0.340, 5.15);
     vfPivot.rotation.z = side * 0.279; // 16° outward cant
+    vfPivot.name = 'ventral_fin_' + (side > 0 ? 'R' : 'L');
     const vf = new THREE.Mesh(
       createAirfoilSurface({
         rootLE: [0,  0.00, -0.86],

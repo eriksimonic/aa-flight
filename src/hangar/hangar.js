@@ -15,6 +15,8 @@ import { createApron, createSkyDome, TIME_OF_DAY } from './hangar_scene.js';
 import { CONFIG } from '../config.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { LENS_GLSL } from '../sim/lens.js';
+import { attachAnnotator } from '../ui/annotator.js';
+import { screenRay } from '../core/world_probe.js';
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -259,6 +261,87 @@ $('spin').addEventListener('click', () => { spin = !spin; updateButtons(); });
   setCam(CAMS[cam] ? cam : Object.keys(CAMS).find((k) => k.startsWith(cam.toUpperCase())) || 'FRONT ¾');
 }
 
+// ---- F8 annotator adapter ------------------------------------------------
+// attachAnnotator() reads an app-like object (see src/ui/annotator.js). Here it
+// is the showroom: no terrain, no HUD, no flight model; the probe ray-casts the
+// jet (meshProbe) so every mark names the part of the airframe it sits on.
+const _probeRay = new THREE.Raycaster();
+const _probeOrigin = new THREE.Vector3();
+const _probeDir = new THREE.Vector3();
+const _probeLocal = new THREE.Vector3();
+function partNameOf(obj) {
+  // Walk up to the first named ancestor below the jet root ('F-16C'); merged
+  // static airframe batches carry no name and report 'airframe'.
+  for (let o = obj; o && o !== jet; o = o.parent) {
+    if (o.name) return o.name;
+  }
+  return 'airframe';
+}
+// Meshes only (sprites need a camera on the raycaster and throw without one).
+const probeMeshes = [];
+jet.traverse((o) => { if (o.isMesh) probeMeshes.push(o); });
+function visibleChain(obj) {
+  for (let o = obj; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
+const app = {
+  mode: 'hangar',
+  paused: false,
+  last: performance.now(),
+  canvas,
+  renderer,
+  scene,
+  camera,
+  // The composed frame (bloom + lens) so the annotated capture matches the view.
+  postfx: { render: () => composer.render() },
+  hud: null,
+  hangarPreview: null,
+  input: null,
+  aircraft: null,
+  world: null,
+  _annotatorFreeze: false,
+  /** Ray through a snapshot camera pose hits the jet: { point, part, local } or null. */
+  meshProbe(cam, u, v) {
+    if (!cam || !cam.position || !cam.quaternion) return null;
+    const ray = screenRay(cam, u, v);
+    _probeOrigin.set(ray.origin.x, ray.origin.y, ray.origin.z);
+    _probeDir.set(ray.dir.x, ray.dir.y, ray.dir.z);
+    _probeRay.set(_probeOrigin, _probeDir);
+    jet.updateMatrixWorld(true);
+    const hits = _probeRay.intersectObjects(probeMeshes, false)
+      .filter((h) => visibleChain(h.object));
+    if (!hits.length) return null;
+    const h = hits[0];
+    _probeLocal.copy(h.point);
+    jet.worldToLocal(_probeLocal);
+    return {
+      point: { x: h.point.x, y: h.point.y, z: h.point.z },
+      part: partNameOf(h.object),
+      local: { x: _probeLocal.x, y: _probeLocal.y, z: _probeLocal.z },
+    };
+  },
+  /** Hangar state for the note: orbit pose, visible stores, lighting preset. */
+  annotatorContext() {
+    const t = controls.target;
+    const d = camera.position.clone().sub(t);
+    const dist = d.length() || 1;
+    return {
+      view: camMode,
+      orbit: {
+        target: { x: +t.x.toFixed(2), y: +t.y.toFixed(2), z: +t.z.toFixed(2) },
+        distM: +dist.toFixed(2),
+        azimuthDeg: +((Math.atan2(d.x, d.z) * 180) / Math.PI).toFixed(1),
+        elevationDeg: +((Math.asin(THREE.MathUtils.clamp(d.y / dist, -1, 1)) * 180) / Math.PI).toFixed(1),
+      },
+      stores: { aim9: flight.loadout.aim9, mk82: flight.loadout.mk82, bffg: flight.loadout.bffg },
+      timeOfDay: tod,
+      afterburner: flight.afterburner,
+      throttle: +flight.throttle.toFixed(2),
+    };
+  },
+};
+if (import.meta.env?.DEV || /[?&]annotate=1/.test(location.search)) attachAnnotator(app);
+
 // ---- loop ----------------------------------------------------------------
 function resize() {
   const w = window.innerWidth;
@@ -277,6 +360,15 @@ let lastT = performance.now();
 const debugTitle = new URLSearchParams(location.search).has('debug');
 function frame() {
   const now = performance.now();
+  // F8 annotator open: no orbit input, and the turntable/animation holds still
+  // so the frozen frame and the marks stay put.
+  const annotating = !!(app.__annotator && app.__annotator.isOpen);
+  controls.enabled = !CAMS[camMode].cockpit && !annotating;
+  if (app._annotatorFreeze) {
+    lastT = now;
+    requestAnimationFrame(frame);
+    return;
+  }
   // Headless virtual time can stall performance.now(): fall back to 60 Hz steps.
   const dt = now > lastT ? Math.min(0.05, (now - lastT) / 1000) : 1 / 60;
   lastT = now;
@@ -316,5 +408,5 @@ canvas.addEventListener('webglcontextlost', () => {
   }
 });
 setTimeout(() => sessionStorage.removeItem('hangarReloads'), 4000);
-window.__hangar = { jet, flight, camera, setCam, applyTimeOfDay, setStores };
+window.__hangar = { jet, flight, camera, setCam, applyTimeOfDay, setStores, app };
 frame();
