@@ -905,6 +905,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | OPEN (decision needed: moving the wing moves pylons, stores, main gear) |
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | OPEN (catalog; no go yet) |
+| I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | OPEN (catalog; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1371,4 +1372,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: in `hangar.html` (`src/hangar/`), (1) a ground toggle: checker or a loud solid colour (e.g. magenta/green checker), so any see-through gap in the airframe stands out at once in the view and in F8 shots; (2) part visibility toggles: a list of the named parts (canopy, glass, fuselage, wings, stores, …) with show/hide, so inner geometry can be inspected (e.g. hide the canopy glass to see the aft deck). Ideally URL params for both (e.g. `?ground=checker&hide=canopy,tank_L`) so `scripts/dev/hangar_shot.mjs` can use them and workers can check holes without hacking materials (the failed pf4 attempt needed exactly this).
 - Status: OPEN (catalog; no go yet).
 - I-C50 q1j: hole found by pixel ray-cast (pf5_canopy, Fable). Rays entered the right glass and left through the left sill fairing, which is single-sided and culled from inside, between z -1.10 and -0.99. The white BFFG pylon/LEF/apron showed through. Fix: a closed dark `aftTurtleDeck` from z -1.52 to -0.99 under the glass. Apron pixels in the q1j window went from 208 to 81/82 (the rest is ordinary transparency over the crown). Worker note: the worktree Vite server does not pick up edits; shots are only valid after a restart (this is why pf4 saw no change).
+
+### I-C66 Worktree dev servers serve stale code
+- Source: agent finding 2026-12-01 (pf_engine, pf_aft, pf4, pf5_canopy all hit "shots identical after edit until the server was restarted"; pf4 failed its task because of it).
+- Cause: `vite.config` `server.watch.ignored: ['**/.temp/**', …]` (added for I-C41 ENOSPC). A worker's server runs from `.temp/wt/<name>/`, so every source file it edits matches `**/.temp/**` and HMR/reload never fires.
+- Expected: make the ignore relative to the project root (e.g. only `<root>/.temp/**`), or have worker servers run with an env override that drops the ignore. Also make `hangar_shot.mjs` warn when the served module is older than the file on disk.
+- Status: OPEN (catalog; no go yet).
 
