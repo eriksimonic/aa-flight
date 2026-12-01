@@ -155,7 +155,8 @@ class App {
     });
 
     this.ui = new UI({
-      onStart: () => this.startFlight(),
+      // Vipava is the only theater on the menu: a saved temperate/desert falls back here.
+      onStart: () => { this.ui.theater = 'vipava'; this.startFlight(); },
       onResume: () => this.resume(),
       onRespawn: () => this.respawn(),
       onMenu: () => this.returnToMenu(),

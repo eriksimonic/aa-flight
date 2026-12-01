@@ -10,8 +10,8 @@
   <meta name="apple-mobile-web-app-title" content="Falcon" />
   <meta name="theme-color" content="#050807" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <title>FALCON / INFINITE — F-16 Flight Simulator</title>
-  <meta name="description" content="An infinite procedural F-16 flight simulator: airports, cities, weather, day and night." />
+  <title>FALCON / INFINITE — F-16 over the Vipava Valley</title>
+  <meta name="description" content="FALCON / INFINITE — F-16 over the Vipava Valley" />
 </head>
 <body>
   <div id="app">
@@ -32,35 +32,37 @@
 
   <!-- main menu -->
   <div id="menu" class="screen hidden">
-    <div class="menu-grid">
-      <div class="menu-main">
-        <div class="eyebrow">F-16C BLOCK 50 · PROCEDURAL EARTH</div>
+    <div class="menu-col">
+      <header class="menu-head">
+        <div class="eyebrow">F-16C BLOCK 50 · VIPAVA VALLEY, SLOVENIA</div>
         <h1>FALCON<span>/</span>INFINITE</h1>
-        <p class="lede">An endless world of coastlines, mountain belts, airports and living
-          towns. Fly the Falcon from the cockpit, chase the sun, land anywhere.</p>
+        <p class="lede">The Vipava valley between the Karst and the Trnovo plateau: real terrain,
+          ortho imagery and living towns from Ajdovščina to Nova Gorica. Fly the Falcon low under
+          Nanos, ride the burja and land at Ajdovščina.</p>
+      </header>
 
+      <section class="menu-sec" aria-labelledby="sec-sortie">
+        <h3 class="sec-title" id="sec-sortie">SORTIE</h3>
         <div class="option-row">
-          <div class="option-label">MISSION</div>
-          <div class="pills" id="opt-mission">
-            <button data-v="free" class="on">FREE FLIGHT</button>
-            <button data-v="sead">WILD WEASEL</button>
-            <button data-v="strike">BAGHDAD STRIKE</button>
-            <button data-v="cap">BARCAP SWEEP</button>
-            <button data-v="soca_run">SOČA CANYON</button>
-            <button data-v="nanos_sead">NANOS SEAD</button>
-            <button data-v="adriatic_cap">ADRIATIC CAP</button>
-          </div>
+          <label class="option-label" for="opt-mission">MISSION</label>
+          <select id="opt-mission" class="sel">
+            <option value="free" selected>FREE FLIGHT</option>
+            <option value="cap">BARCAP SWEEP</option>
+            <option value="soca_run">SOČA CANYON</option>
+            <option value="nanos_sead">NANOS SEAD</option>
+            <option value="adriatic_cap">ADRIATIC CAP</option>
+          </select>
         </div>
         <div class="option-row">
-          <div class="option-label">THEATER</div>
-          <div class="pills" id="opt-theater">
-            <button data-v="temperate">TEMPERATE</button>
-            <button data-v="desert">DESERT STRIKE</button>
-            <button data-v="vipava" data-theater="vipava" class="on">VIPAVA VALLEY</button>
-          </div>
+          <span class="option-label">THEATER</span>
+          <div class="fixed-line" id="opt-theater" data-v="vipava">VIPAVA VALLEY</div>
         </div>
+      </section>
+
+      <section class="menu-sec" aria-labelledby="sec-cond">
+        <h3 class="sec-title" id="sec-cond">CONDITIONS</h3>
         <div class="option-row">
-          <div class="option-label">WEATHER</div>
+          <span class="option-label">WEATHER</span>
           <div class="pills" id="opt-weather">
             <button data-v="clear">CLEAR</button>
             <button data-v="few" class="on">FEW</button>
@@ -70,124 +72,89 @@
           </div>
         </div>
         <div class="option-row">
-          <div class="option-label">WIND</div>
-          <div class="pills" id="opt-wind">
-            <button data-v="auto" class="on">AUTO</button>
-            <button data-v="calm">CALM</button>
-            <button data-v="breeze">BREEZE</button>
-            <button data-v="windy">WINDY</button>
-            <button data-v="gale">GALE</button>
-            <button data-v="burja">BURJA NE</button>
-          </div>
+          <label class="option-label" for="opt-wind">WIND</label>
+          <select id="opt-wind" class="sel">
+            <option value="auto" selected>AUTO</option>
+            <option value="calm">CALM</option>
+            <option value="breeze">BREEZE</option>
+            <option value="windy">WINDY</option>
+            <option value="gale">GALE</option>
+            <option value="burja">BURJA NE</option>
+          </select>
         </div>
         <div class="option-row">
-          <div class="option-label">QUALITY</div>
-          <div class="pills" id="opt-quality">
-            <button data-v="low">LOW</button>
-            <button data-v="medium" class="on">MEDIUM</button>
-            <button data-v="high">HIGH</button>
-          </div>
+          <label class="option-label" for="opt-quality">QUALITY</label>
+          <select id="opt-quality" class="sel">
+            <option value="low">LOW</option>
+            <option value="medium" selected>MEDIUM</option>
+            <option value="high">HIGH</option>
+          </select>
         </div>
         <div class="option-row">
-          <div class="option-label">TIME</div>
-          <div class="pills" id="opt-time">
-            <button data-v="6.2" data-p="dawn">DAWN</button>
-            <button data-v="9" data-p="morning">MORNING</button>
-            <button data-v="15.5" data-p="afternoon">AFTERNOON</button>
-            <button data-v="17.6" data-p="golden" class="on">GOLDEN HR</button>
-            <button data-v="19.1" data-p="dusk">DUSK</button>
-            <button data-v="23" data-p="night">NIGHT</button>
-          </div>
-          <div class="time-slider">
-            <input type="range" id="opt-time-slider" min="0" max="24" step="0.0833333" value="17.6" aria-label="Time of day" />
-            <b id="opt-time-val">17:36</b>
-          </div>
-          <div class="date-row">
-            <button type="button" id="opt-date-prev" aria-label="Previous day">◀</button>
-            <input type="date" id="opt-date" aria-label="Date" />
-            <button type="button" id="opt-date-next" aria-label="Next day">▶</button>
-            <span id="opt-date-info" class="date-info"></span>
-          </div>
+          <label class="option-label" for="opt-time">TIME</label>
+          <select id="opt-time" class="sel">
+            <option value="6.2" data-p="dawn">DAWN</option>
+            <option value="9" data-p="morning">MORNING</option>
+            <option value="15.5" data-p="afternoon">AFTERNOON</option>
+            <option value="17.6" data-p="golden" selected>GOLDEN HR</option>
+            <option value="19.1" data-p="dusk">DUSK</option>
+            <option value="23" data-p="night">NIGHT</option>
+            <option value="custom" hidden>CUSTOM 00:00</option>
+          </select>
         </div>
 
+        <details class="adv">
+          <summary>ADVANCED</summary>
+          <div class="adv-body">
+            <div class="option-row">
+              <span class="option-label">CLOCK</span>
+              <div class="time-slider">
+                <input type="range" id="opt-time-slider" min="0" max="24" step="0.0833333" value="17.6" aria-label="Time of day" />
+                <b id="opt-time-val">17:36</b>
+              </div>
+            </div>
+            <div class="option-row">
+              <span class="option-label">DATE</span>
+              <div class="date-row">
+                <button type="button" id="opt-date-prev" aria-label="Previous day">◀</button>
+                <input type="date" id="opt-date" aria-label="Date" />
+                <button type="button" id="opt-date-next" aria-label="Next day">▶</button>
+                <span id="opt-date-info" class="date-info"></span>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <div class="menu-actions">
         <button id="start-btn" class="start">START FLIGHT <span>↵</span></button>
-        <div class="start-hint">Click to capture mouse in the cockpit · ESC for menu</div>
+        <button id="controls-btn" class="ghost ctrl-btn" type="button">CONTROLS <kbd>H</kbd></button>
       </div>
-
-      <div class="menu-side">
-        <div class="side-title">CONTROL MAP</div>
-        <div id="menu-control-map" class="ctrl-map"></div>
-        <div class="side-foot">Cockpit: LMB fire · RMB look · External: drag orbit · wheel zoom</div>
-      </div>
+      <div class="start-hint">Click to capture mouse in the cockpit · ESC for menu · H or ? for controls</div>
     </div>
   </div>
 
   <!-- pause -->
   <div id="pause" class="screen hidden">
     <div class="panel pause-panel">
-      <div class="pause-grid">
-        <div class="pause-left">
-          <div class="eyebrow">FLIGHT PAUSED</div>
-          <h2>HOLDING</h2>
-          <div class="pause-stats" id="pause-stats"></div>
-          <button id="resume-btn" class="start small">RESUME <span>ESC</span></button>
-          <button id="respawn-btn" class="ghost">RESET TO RUNWAY</button>
-          <button id="menu-btn" class="ghost">RETURN TO MENU</button>
-        </div>
-        <div class="pause-right">
-          <div class="side-title">CONTROL MAP</div>
-          <div id="pause-control-map" class="ctrl-map"></div>
-          <div class="side-foot">Cockpit: LMB fire · RMB look · External: drag orbit · wheel zoom</div>
-        </div>
-      </div>
+      <div class="eyebrow">FLIGHT PAUSED</div>
+      <h2>HOLDING</h2>
+      <div class="pause-stats" id="pause-stats"></div>
+      <button id="resume-btn" class="start small">RESUME <span>ESC</span></button>
+      <button id="respawn-btn" class="ghost">RESET TO RUNWAY</button>
+      <button id="pause-controls-btn" class="ghost" type="button">CONTROLS <kbd>H</kbd></button>
+      <button id="menu-btn" class="ghost">RETURN TO MENU</button>
     </div>
   </div>
 
-  <!-- help -->
+  <!-- help: controls reference, opened from the CONTROLS button or H / ? -->
   <div id="help" class="screen hidden">
-    <div class="panel wide">
+    <div class="panel help-panel" role="dialog" aria-labelledby="help-title">
       <div class="eyebrow">REFERENCE</div>
-      <h2>CONTROLS</h2>
-      <div class="help-columns">
-        <div class="keys">
-          <div><kbd>W</kbd><kbd>S</kbd><span>Pitch down / up</span></div>
-          <div><kbd>A</kbd><kbd>D</kbd><span>Roll left / right</span></div>
-          <div><kbd>Q</kbd><kbd>E</kbd><span>Rudder</span></div>
-          <div><kbd>⇧</kbd><kbd>CTRL</kbd><span>Throttle up / down</span></div>
-          <div><kbd>↑</kbd><kbd>↓</kbd><span>Throttle (alt)</span></div>
-          <div><kbd>G</kbd><span>Landing gear</span></div>
-          <div><kbd>F</kbd><span>Flaps 0 / 1 / 2</span></div>
-          <div><kbd>B</kbd><span>Airbrake / wheel brakes</span></div>
-          <div><kbd>SPC</kbd><span>Fire weapon (or LMB)</span></div>
-          <div><kbd>TAB</kbd><span>Cycle GUN / AIM-9 / MK-82</span></div>
-          <div><kbd>X</kbd><span>Deploy countermeasure flares</span></div>
-          <div><kbd>N</kbd><span>Toggle NVG night vision</span></div>
-        </div>
-        <div class="keys">
-          <div><kbd>V</kbd><span>Cockpit ↔ external</span></div>
-          <div><kbd>C</kbd><span>Cycle camera</span></div>
-          <div><kbd>T</kbd><span>Time scale ×1 → ×300 (free cam: set exact time + date)</span></div>
-          <div><kbd>[</kbd><kbd>]</kbd><span>Time of day − / + 1h (SHIFT 10 min · CTRL 1 min)</span></div>
-          <div><kbd>Y</kbd><span>Cycle weather</span></div>
-          <div><kbd>U</kbd><span>Cycle wind</span></div>
-          <div><kbd>Z</kbd><span>Autopilot (ALT_HDG / ATT)</span></div>
-          <div><kbd>K</kbd><kbd>O</kbd><span>Kneeboard map / zoom</span></div>
-          <div><kbd>L</kbd><span>Toggle F-16 wingman</span></div>
-          <div><kbd>J</kbd><span>ACES II ejection seat</span></div>
-          <div><kbd>R</kbd><span>Reset to runway</span></div>
-          <div><kbd>M</kbd><span>Mute audio</span></div>
-          <div><kbd>P</kbd><kbd>ESC</kbd><span>Pause</span></div>
-          <div><kbd>F5</kbd><span>Weapon follow-cam</span></div>
-          <div><kbd>F6</kbd><span>Photo mode (drag orbit · wheel zoom · S saves PNG)</span></div>
-          <div><kbd>CTRL+F</kbd><kbd>F7</kbd><span>Free camera + big inspector map (WASD/QE · M map · 1-9 jump)</span></div>
-          <div><kbd>F2</kbd><kbd>F4</kbd><span>Replay / replay speed</span></div>
-          <div><kbd>F1</kbd><span>Hide interface</span></div>
-          <div><kbd>F3</kbd><span>Performance panel</span></div>
-        </div>
-      </div>
+      <h2 id="help-title">CONTROLS</h2>
+      <div id="help-map" class="help-map"></div>
       <p class="help-note">Hold right mouse button in the cockpit to look around. In external
-        view, drag to orbit and scroll to zoom. The HUD is drawn as F-16 symbology: airspeed
-        left, altitude right, pitch ladder and flight-path marker centre.</p>
+        view, drag to orbit and scroll to zoom. ESC or H closes this list.</p>
       <button id="help-close" class="ghost">CLOSE</button>
     </div>
   </div>

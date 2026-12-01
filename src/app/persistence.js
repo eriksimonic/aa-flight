@@ -108,7 +108,8 @@ export class AppPersistenceMethods {
       if (!saved || typeof saved !== 'object') return {};
       const out = {};
       if (QUALITY[saved.quality]) out.quality = saved.quality;
-      if (THEATERS[saved.theater]) out.theater = saved.theater;
+      // The menu offers Vipava only (I-C39); old temperate/desert picks are dropped.
+      if (THEATERS[saved.theater] && saved.theater === 'vipava') out.theater = saved.theater;
       if (MISSIONS[saved.mission]) out.mission = saved.mission;
       if (WEATHER[saved.weather]) out.weather = saved.weather;
       if (WIND[saved.wind]) out.wind = saved.wind;
@@ -151,6 +152,8 @@ export class AppPersistenceMethods {
     if (!saved || saved.active !== true) return false;
     const flightRestore = saved.kind === 'flight' && !!saved.flight;
     if (!flightRestore && ![saved.x, saved.y, saved.z].every((v) => Number.isFinite(v))) return false;
+    // A last view saved in a theater the menu no longer offers is not restored (I-C39).
+    if (saved.theater && saved.theater !== 'vipava') return false;
 
     // Suppress autosaves until the camera is actually in place, so the
     // setTheater/setQuality calls below cannot overwrite the saved pose.

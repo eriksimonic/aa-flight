@@ -110,7 +110,13 @@ export class AppInputMethods {
       return;
     }
     if (this.mode === 'menu') {
-      if (code === 'Enter') this.startFlight();
+      if (code === 'Enter') { this.ui.theater = 'vipava'; this.startFlight(); }
+      // Controls overlay: H or ? toggles it, ESC closes only the overlay.
+      if (code === 'KeyH' || (code === 'Slash' && e.key === '?')) {
+        if (!e.repeat) this.ui.toggleHelp();
+      } else if (code === 'Escape' && this.ui.helpOpen()) {
+        this.ui.hideHelp();
+      }
       return;
     }
     if (this.mode === 'crash') {
@@ -186,8 +192,12 @@ export class AppInputMethods {
       this._keyHHeldFired = false;
       return;
     }
+    if (code === 'Slash' && e.key === '?') {
+      if (!e.repeat) this.ui.toggleHelp();
+      return;
+    }
     if (code === 'Escape' || code === 'KeyP') {
-      if (!document.getElementById('help').classList.contains('hidden')) {
+      if (this.ui.helpOpen()) {
         this.ui.hideHelp();
         return;
       }

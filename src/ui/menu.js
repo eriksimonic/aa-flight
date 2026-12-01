@@ -26,57 +26,8 @@ export function shiftYmd(s, days) {
   return ymdString({ y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() });
 }
 
-const KEY_ROWS = [
-  [
-    { k: '1', s: 'GUN', c: 'cbt' },
-    { k: '2', s: 'AIM9', c: 'cbt' },
-    { k: '3', s: 'MK82', c: 'cbt' },
-    { k: '4', s: 'BFFG', c: 'cbt' },
-    { k: '[', s: '-1H', c: 'wld' },
-    { k: ']', s: '+1H', c: 'wld' },
-  ],
-  [
-    { k: 'TAB', s: 'WPN', c: 'cbt', w: 1.4 },
-    { k: 'Q', s: 'YAW', c: 'flt' },
-    { k: 'W', s: 'DWN', c: 'flt' },
-    { k: 'E', s: 'YAW', c: 'flt' },
-    { k: 'R', s: 'RST', c: 'sys' },
-    { k: 'T', s: 'TIM', c: 'wld' },
-    { k: 'Y', s: 'WX', c: 'wld' },
-    { k: 'U', s: 'WND', c: 'wld' },
-    { k: 'O', s: 'ZM', c: 'sys' },
-  ],
-  [
-    { k: 'A', s: 'ROL', c: 'flt' },
-    { k: 'S', s: 'UP', c: 'flt' },
-    { k: 'D', s: 'ROL', c: 'flt' },
-    { k: 'F', s: 'FLP', c: 'flt' },
-    { k: 'G', s: 'GER', c: 'flt' },
-    { k: 'H', s: 'HLP', c: 'sys' },
-    { k: 'J', s: 'EJC', c: 'cbt' },
-    { k: 'K', s: 'MAP', c: 'sys' },
-    { k: 'L', s: 'WNG', c: 'sys' },
-  ],
-  [
-    { k: '⇧', s: 'THR+', c: 'flt', w: 1.5 },
-    { k: 'Z', s: 'AP', c: 'sys' },
-    { k: 'X', s: 'FLR', c: 'cbt' },
-    { k: 'C', s: 'CAM', c: 'wld' },
-    { k: 'V', s: 'VIEW', c: 'wld' },
-    { k: 'I', s: 'PLANE', c: 'wld' },
-    { k: 'B', s: 'BRK', c: 'flt' },
-    { k: 'N', s: 'NVG', c: 'cbt' },
-    { k: 'M', s: 'MUT', c: 'sys' },
-  ],
-  [
-    { k: 'CTRL', s: 'THR-', c: 'flt', w: 1.6 },
-    { k: 'SPACE', s: 'FIRE WEAPON', c: 'cbt', w: 4.2 },
-    { k: 'F5', s: 'WPN CAM', c: 'wld', w: 1.5 },
-    { k: 'F6', s: 'PHOTO', c: 'wld', w: 1.3 },
-    { k: 'F7', s: 'FREE', c: 'wld', w: 1.3 },
-    { k: 'ESC', s: 'PAUSE', c: 'sys', w: 1.4 },
-  ],
-];
+// Missions offered in the menu dropdown. The engine keeps sead/strike (MISSIONS).
+const MENU_MISSIONS = ['free', 'cap', 'soca_run', 'nanos_sead', 'adriatic_cap'];
 
 const CONTROL_GROUPS = [
   {
@@ -87,6 +38,7 @@ const CONTROL_GROUPS = [
       [['A', 'D'], 'Roll left / right'],
       [['Q', 'E'], 'Rudder / steer'],
       [['⇧', 'CTRL'], 'Throttle + / −'],
+      [['↑', '↓'], 'Throttle (alt)'],
       [['G', 'F'], 'Gear / Flaps'],
       [['B'], 'Brakes / airbrake'],
     ],
@@ -107,6 +59,8 @@ const CONTROL_GROUPS = [
     title: 'SYSTEMS',
     cls: 'sys',
     items: [
+      [['P', 'ESC'], 'Pause'],
+      [['H', '?'], 'Show / hide this list'],
       [['Z'], 'Autopilot mode'],
       [['K', 'O'], 'Kneeboard / zoom'],
       [['L'], 'Toggle wingman'],
@@ -137,22 +91,6 @@ const CONTROL_GROUPS = [
 
 function renderControlMap(el) {
   if (!el) return;
-  const kbdRows = KEY_ROWS.map((row) =>
-    `<div class="kb-row">${row.map((key) => {
-      const style = key.w ? ` style="flex:${key.w}"` : '';
-      return `<div class="kb-cap kb-${key.c}"${style}><b>${key.k}</b><i>${key.s}</i></div>`;
-    }).join('')}</div>`
-  ).join('');
-
-  const legend = `
-    <div class="kb-legend">
-      <span class="leg-flt"><i></i>FLIGHT</span>
-      <span class="leg-cbt"><i></i>COMBAT</span>
-      <span class="leg-sys"><i></i>SYSTEMS</span>
-      <span class="leg-wld"><i></i>VIEW/WORLD</span>
-    </div>
-  `;
-
   const groups = CONTROL_GROUPS.map((g) => `
     <div class="cm-group">
       <div class="cm-head cm-${g.cls}">${g.title}</div>
@@ -162,7 +100,7 @@ function renderControlMap(el) {
     </div>
   `).join('');
 
-  el.innerHTML = `<div class="kb-board">${kbdRows}</div>${legend}<div class="cm-groups">${groups}</div>`;
+  el.innerHTML = `<div class="cm-groups">${groups}</div>`;
 }
 
 // DOM UI: boot, menu, pause, help, crash, toasts, ATC strip.
@@ -184,11 +122,12 @@ export class UI {
     this.crashReason = this.$('crash-reason');
     this.crashSub = this.$('crash-sub');
 
-    renderControlMap(this.$('menu-control-map'));
-    renderControlMap(this.$('pause-control-map'));
+    // One control reference, shown on request (H or ? / CONTROLS button).
+    renderControlMap(this.$('help-map'));
 
     // Feature 33: Vipava Valley golden hour is the default showcase.
     this.mission = 'free';
+    // Vipava is the only theater the menu offers (temperate/desert stay in the engine).
     this.theater = 'vipava';
     this.weather = 'few';
     this.wind = 'auto';
@@ -197,18 +136,15 @@ export class UI {
     // Local calendar date driving the sun and moon. CONFIG.time.date wins over today.
     this.date = parseDateString(CONFIG.time.date) ? CONFIG.time.date : todayYmdString();
 
-    this._bindPills('opt-mission', (v) => { this.mission = v; this.cb.onMission?.(v); });
-    this._bindPills('opt-theater', (v) => {
-      this.theater = v;
-      this.cb.onTheater?.(v);
-      this._refreshDayInfo();
-    });
+    this._bindSelect('opt-mission', (v) => { this.mission = v; this.cb.onMission?.(v); });
     this._bindPills('opt-weather', (v) => { this.weather = v; this.cb.onWeather?.(v); });
-    this._bindPills('opt-wind', (v) => { this.wind = v; this.cb.onWind?.(v); });
-    this._bindPills('opt-quality', (v) => { this.quality = v; this.cb.onQuality?.(v); });
-    this._bindPills('opt-time', (v, b) => {
-      // Day-relative pills (data-p) follow the sun for the chosen date and place.
-      const h = b?.dataset.p ? this._presetHour(b.dataset.p) : parseFloat(v);
+    this._bindSelect('opt-wind', (v) => { this.wind = v; this.cb.onWind?.(v); });
+    this._bindSelect('opt-quality', (v) => { this.quality = v; this.cb.onQuality?.(v); });
+    this._bindSelect('opt-time', (v, sel) => {
+      if (v === 'custom') return; // the CUSTOM entry only mirrors the slider
+      // Day-relative presets (data-p) follow the sun for the chosen date and place.
+      const opt = sel.selectedOptions?.[0];
+      const h = opt?.dataset.p ? this._presetHour(opt.dataset.p) : parseFloat(v);
       if (!Number.isFinite(h)) return;
       this.hour = h;
       this._syncTimeSlider(h);
@@ -221,6 +157,8 @@ export class UI {
     this.$('resume-btn').addEventListener('click', () => this.cb.onResume?.());
     this.$('respawn-btn').addEventListener('click', () => this.cb.onRespawn?.());
     this.$('menu-btn').addEventListener('click', () => this.cb.onMenu?.());
+    this.$('controls-btn')?.addEventListener('click', () => this.showHelp());
+    this.$('pause-controls-btn')?.addEventListener('click', () => this.showHelp());
     this.$('help-close').addEventListener('click', () => this.hideHelp());
     this.$('crash-reset').addEventListener('click', () => this.cb.onRespawn?.());
 
@@ -258,6 +196,13 @@ export class UI {
     });
   }
 
+  /** One <select> per setting: `cb(value, selectEl)` runs on every change. */
+  _bindSelect(id, cb) {
+    const sel = this.$(id);
+    if (!sel) return;
+    sel.addEventListener('change', () => cb(sel.value, sel));
+  }
+
   /** Place for ephemerides: the chosen theatre's origin, else the Vipava default. */
   _geo() {
     const t = THEATERS[this.theater];
@@ -274,8 +219,8 @@ export class UI {
 
   /** Re-resolve the active day-relative pill after the date changes and push the new hour. */
   _reapplyActivePreset() {
-    const active = this.$('opt-time')?.querySelector('button.on[data-p]');
-    if (!active) return;
+    const active = this.$('opt-time')?.selectedOptions?.[0];
+    if (!active?.dataset.p) return;
     const h = this._presetHour(active.dataset.p);
     if (!Number.isFinite(h)) return;
     this.hour = h;
@@ -340,7 +285,7 @@ export class UI {
       const h = Number(input.value);
       if (!Number.isFinite(h)) return;
       this.hour = h;
-      this._clearPills('opt-time');
+      this._setPill('opt-time', h, true); // a matching preset, else CUSTOM hh:mm
       this._setTimeLabel(h);
       pending = h;
       if (raf != null) return;
@@ -370,12 +315,6 @@ export class UI {
     if (label) label.textContent = formatHourClock(h);
   }
 
-  _clearPills(id) {
-    const root = this.$(id);
-    if (!root) return;
-    for (const b of root.querySelectorAll('button')) b.classList.remove('on');
-  }
-
   /**
    * Feature 41: paint a stored choice onto one pill group. Values that do not
    * match a button (an old or hand-edited localStorage record) leave the menu
@@ -384,6 +323,10 @@ export class UI {
   _setPill(id, value, isFloat = false) {
     const root = this.$(id);
     if (!root) return;
+    if (root.tagName === 'SELECT') {
+      this._setSelect(root, value, isFloat);
+      return;
+    }
     const buttons = root.querySelectorAll('button');
     let match = null;
     for (const b of buttons) {
@@ -398,6 +341,25 @@ export class UI {
   }
 
   /**
+   * Paint a <select> to `value`. For the time select (isFloat) an hour that
+   * matches no preset reveals the CUSTOM hh:mm entry; other misses are ignored.
+   */
+  _setSelect(sel, value, isFloat = false) {
+    const custom = sel.querySelector('option[value="custom"]');
+    const hit = [...sel.options].find((o) => o.value !== 'custom' && (isFloat
+      ? Math.abs(parseFloat(o.value) - Number(value)) < 0.05
+      : o.value === String(value)));
+    if (custom) custom.hidden = !!hit;
+    if (hit) {
+      sel.value = hit.value;
+    } else if (custom && Number.isFinite(Number(value))) {
+      custom.textContent = 'CUSTOM ' + formatHourClock(Number(value));
+      custom.hidden = false;
+      sel.value = 'custom';
+    }
+  }
+
+  /**
    * Feature 41: re-apply sticky settings to the live UI state and its pills so
    * a reload keeps the player's quality, theater, mission, weather, wind and
    * time of day exactly as they left them.
@@ -405,12 +367,15 @@ export class UI {
   applySettings(s = {}) {
     if (!s || typeof s !== 'object') return;
     if (typeof s.mission === 'string') {
-      this.mission = s.mission;
-      this._setPill('opt-mission', s.mission);
+      // Missions not offered on the menu (sead, strike) fall back to free flight.
+      const m = MENU_MISSIONS.includes(s.mission) ? s.mission : 'free';
+      this.mission = m;
+      this._setPill('opt-mission', m);
     }
     if (typeof s.theater === 'string') {
-      this.theater = s.theater;
-      this._setPill('opt-theater', s.theater);
+      // Vipava is the only theater on the menu: saved temperate/desert fall back here.
+      this.theater = 'vipava';
+      this._setPill('opt-theater', 'vipava'); // fixed line, nothing to repaint
     }
     if (typeof s.weather === 'string') {
       this.weather = s.weather;
@@ -465,6 +430,14 @@ export class UI {
 
   toggleHelp() {
     this.help.classList.toggle('hidden');
+    return !this.help.classList.contains('hidden');
+  }
+
+  showHelp() {
+    this.help.classList.remove('hidden');
+  }
+
+  helpOpen() {
     return !this.help.classList.contains('hidden');
   }
 
