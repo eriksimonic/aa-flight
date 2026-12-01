@@ -28,6 +28,7 @@ import { HAS_DOM, C, clamp01, smoothstep, computeCockpitIndicators } from './coc
 import { canvasTex, repaint, screenMaterial, createGlareTexture } from './cockpit/canvas.js';
 import { mergeGeoms, GeoBatch, setInstance, atlasQuad, circleQuad } from './cockpit/geo.js';
 import { buildHood } from './cockpit/hood.js';
+import { canopyGlassEnv } from './f16/materials.js';
 import {
   drawADI, drawStandbyADI, drawHSI, drawDED, drawRWR, drawAoaTape, drawEyebrowLeft, drawEyebrowRight, drawInstrMode, drawArNws, ICP_W, ICP_H, ICP_KEYS, drawICPFront, drawGearPanel, drawCmds, drawEngineStart, CONSOLE_PANELS, ATLAS_COLS, ATLAS_ROWS, drawConsoleAtlas, GAUGE_LAYOUT, drawGaugeAtlas, drawJettison, drawRainStreaks,
 } from './cockpit/displays.js';
@@ -1303,6 +1304,17 @@ export function createCockpit() {
     // ---- cockpit sun: 2.4 mm/texel dynamic self-shadowing ----------------
     const dayT = clamp01(1 - (e.night || 0));
     const ov = clamp01(e.overcast || 0);
+    // Canopy glass (f16/materials.js): what the glass adds (sheen, scratches,
+    // haze) follows the daylight, and the scratches flare toward the sun.
+    canopyGlassEnv.uLight.value = (0.03 + 0.97 * dayT) * (1 - ov * 0.45);
+    canopyGlassEnv.uSun.value = dayT * (1 - ov);
+    {
+      const sd = e.sunDir;
+      if (sd && typeof sd.x === 'number' && typeof sd.y === 'number' && typeof sd.z === 'number'
+        && sd.x * sd.x + sd.y * sd.y + sd.z * sd.z > 1e-6) {
+        canopyGlassEnv.uSunDir.value.set(sd.x, sd.y, sd.z).normalize();
+      }
+    }
     cockpitSun.visible = !!e.cockpitView && dayT > 0.08 && ov < 0.88;
     if (cockpitSun.visible) {
       // World sun direction -> aircraft local space (zero allocations).
