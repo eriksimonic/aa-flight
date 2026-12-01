@@ -907,7 +907,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
 | I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
-| I-C68 | Gun firing shakes the camera far too hard | REOPENED (motion after burst end) |
+| I-C68 | Gun firing shakes the camera far too hard | LANDED-UNVERIFIED (98f77bc + gun-impact fix) |
 | I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1, Fable) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
@@ -1429,3 +1429,4 @@ Timestamps below are the transcript times (UTC, as recorded).
 - User after 98f77bc: "the cockpit still flays around when i finish the rafal." (rafal = burst). Live tab check: new code loaded, user has juice.gunShake overridden to 0, so the post-burst motion is NOT the new gun buzz. Not the old per-round impulse either (removed). Candidates to measure: helmet-cam head inertia (aircraft.js ~373, driven by gLoad and roll rate), any flight-state change from firing (weapons.fire), camera.rotation.z shake accumulation, chase-cam catch-up. Needs a live repro with telemetry (rates/g before, during, after a burst) and a camera-offset log. No go yet.
 - User: "from the outside the plane is fixed insde the cockpit jums upp don let right quite a lot after the shot whille shoting the levers that you set are working well."
 - Cause found: `src/app/flight_loop.js:266` adds a blast shake `addImpulse(clamp(1 - dist/900) * 0.9, 0.38)` for EVERY weapon impact, including each GUN round (explosion scale 0.65). ~100 rounds/s land ~1-2 s after firing within 900 m, up to 24 impulses stack -> the cockpit shakes hard after the burst ends (chase barely shows it: 1.6 m on a far camera). Also `postfx.pulseBloom(0.45)` per round. Fix plan (no go yet): GUN impacts give no blast shake (or one tiny capped non-stacking rumble) and no per-round bloom pulse; MK82/AIM9/BFFG blasts unchanged.
+- User: "no it is fine as it was only onthe ground. but yes rounds do not produce such a shokwave." Fix: GUN impacts no longer add the blast shake impulse or bloom pulse (flight_loop.js); MK82/AIM9/BFFG unchanged.

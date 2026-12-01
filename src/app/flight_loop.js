@@ -262,9 +262,13 @@ export class AppLoopMethods {
               ev.position.y - f.position.y,
               ev.position.z - f.position.z,
             );
-            // Feature 32: distance-scaled blast shake plus a bloom spike.
-            this.juice.addImpulse(clamp(1 - dist / 900, 0, 1) * 0.9, 0.38);
-            this.postfx.pulseBloom(isBffg ? 0.75 : 0.45);
+            // Feature 32: distance-scaled blast shake plus a bloom spike. 20 mm
+            // rounds make no shockwave you feel in the cockpit (I-C68): ~100
+            // impacts/s used to stack into a violent shake after the burst.
+            if (ev.weapon !== 'GUN') {
+              this.juice.addImpulse(clamp(1 - dist / 900, 0, 1) * 0.9, 0.38);
+              this.postfx.pulseBloom(isBffg ? 0.75 : 0.45);
+            }
             if (isBffg) this.combatAudio.megaExplosion(dist);
             else if (ev.weapon !== 'GUN' || ev.hitTargetId) this.combatAudio.explosion(dist);
             const destroyed = this.targets.applyImpact(ev);
