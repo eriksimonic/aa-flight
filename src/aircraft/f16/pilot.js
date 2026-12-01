@@ -41,5 +41,9 @@ export function createExternalPilot() {
   mask.position.set(0, 0.87, -2.36);
   pilot.add(mask);
 
+  // Seated on the cockpit.js ACES II seat: the helmet sits at the design eye
+  // (CONFIG.camera cockpitEyeY/Z defaults 1.26 / -2.58), right ahead of the headrest.
+  pilot.position.set(0, 0.285, -0.250);
+
   return pilot;
 }

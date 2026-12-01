@@ -1,16 +1,18 @@
 import { defineTunable, getTunable } from './core/tunables.js';
 
 // Cockpit view knobs (tune panel group "cockpit view"). The defaults frame the
-// panel like the reference pilot's-eye photos: eye 0.57 m from the HUD glass
-// and a 122 deg render remapped by the 0.7 fisheye (centre scale of a ~94 deg
-// lens). It was a 140 deg render (~109 deg at the centre) from 0.70 m, which
-// made the tub read spacious.
+// panel like the reference pilot's-eye photos (refs 12/16): eye 0.57 m from the
+// HUD glass and 0.43 m above the canopy sill, resting look 19 deg down (HUD in
+// the upper third, MFDs at the centre, knees along the bottom edge) through a
+// 104 deg render remapped by a mild 0.5 fisheye (centre scale of a ~89 deg
+// lens). It was a 140 deg / 0.7 render (~109 deg at the centre) from 0.70 m,
+// looking at the horizon, which made the tub read spacious.
 const G_CKPT = 'cockpit view';
-defineTunable('cockpit.eyeY', { group: G_CKPT, label: 'Eye height (m)', default: 1.30, min: 1.15, max: 1.38, step: 0.005 });
+defineTunable('cockpit.eyeY', { group: G_CKPT, label: 'Eye height (m)', default: 1.26, min: 1.15, max: 1.38, step: 0.005 });
 defineTunable('cockpit.eyeZ', { group: G_CKPT, label: 'Eye fore/aft (m, more negative = closer to the dash)', default: -2.58, min: -2.80, max: -2.30, step: 0.01 });
-defineTunable('cockpit.lookPitch', { group: G_CKPT, label: 'Resting look pitch (rad, negative = down)', default: -0.17, min: -0.45, max: 0.10, step: 0.005 });
-defineTunable('cockpit.lensFov', { group: G_CKPT, label: 'Lens render FOV (deg vertical)', default: 122, min: 70, max: 140, step: 1 });
-defineTunable('cockpit.fisheye', { group: G_CKPT, label: 'Fisheye blend (0 = rectilinear)', default: 0.7, min: 0, max: 1, step: 0.01 });
+defineTunable('cockpit.lookPitch', { group: G_CKPT, label: 'Resting look pitch (rad, negative = down)', default: -0.33, min: -0.45, max: 0.10, step: 0.005 });
+defineTunable('cockpit.lensFov', { group: G_CKPT, label: 'Lens render FOV (deg vertical)', default: 104, min: 70, max: 140, step: 1 });
+defineTunable('cockpit.fisheye', { group: G_CKPT, label: 'Fisheye blend (0 = rectilinear)', default: 0.5, min: 0, max: 1, step: 0.01 });
 
 export const CONFIG = {
   seed: 20261125,
@@ -76,8 +78,9 @@ export const CONFIG = {
     // Same for the external action-cam barrel (centre zoom ~1.37x).
     externalLensRenderScale: 1.3,
     // F-16 design eye: 0.57 m behind the HUD combiner (z -3.15), 0.64 m from
-    // the MIP face, 0.255 m above the glare-shield deck: the pilot sits close
-    // to the dash, like the reference pilot's-eye photos.
+    // the MIP face, 0.215 m above the glare-shield deck, 0.43 m above the sill
+    // and 0.28 m ahead of the headrest: the pilot sits close to the dash, like
+    // the reference pilot's-eye photos.
     get cockpitEyeY() { return getTunable('cockpit.eyeY'); },
     get cockpitEyeZ() { return getTunable('cockpit.eyeZ'); },
     get cockpitLookPitch() { return getTunable('cockpit.lookPitch'); },

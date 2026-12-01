@@ -407,7 +407,8 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   // Cockpit: the stereographic GoPro fisheye (sim/lens.js) replaces the
   // polynomial barrel; the rim gets a strong red/cyan fringe and melt.
   ok(near(o.distortion, 0), 'cockpit uses the fisheye lens, no polynomial barrel', `got ${o.distortion}`);
-  ok(near(fx._fisheye, 0.7), 'cockpit stereographic fisheye blend is 0.7', `got ${fx._fisheye}`);
+  ok(near(fx._fisheye, CONFIG.camera.cockpitFisheye) && fx._fisheye >= 0.3 && fx._fisheye <= 0.8,
+    'cockpit stereographic fisheye blend follows the cockpit.fisheye tunable (0.3..0.8)', `got ${fx._fisheye}`);
   ok(near(o.softness, 0), 'cockpit filmic softness is off (CAS sharpens instead)', `got ${o.softness}`);
   ok(near(o.chroma, 0.0042), 'cockpit CA baseline is 0.0042', `got ${o.chroma}`);
   ok(near(o.blur, 0.0055), 'cockpit peripheral bokeh baseline is 0.0055', `got ${o.blur}`);
@@ -454,7 +455,7 @@ const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
   ok(o.chroma <= 0.0075 + 1e-6, 'CA stays capped at 0.0075 (rim fringe, no rainbow smear)', `got ${o.chroma}`);
   ok(o.blur > 0.0040, 'high-G + Mach surge drives peripheral blur up', `got ${o.blur}`);
   ok(o.blur <= 0.009 + 1e-6, 'peripheral bokeh stays capped at 0.009', `got ${o.blur}`);
-  ok(near(o.distortion, 0, 1e-6) && near(fx._fisheye, 0.7, 1e-9),
+  ok(near(o.distortion, 0, 1e-6) && near(fx._fisheye, CONFIG.camera.cockpitFisheye, 1e-9),
     'G load never changes the lens focal length', `got ${o.distortion}/${fx._fisheye}`);
 
   // External surge is tamer than the cockpit one.

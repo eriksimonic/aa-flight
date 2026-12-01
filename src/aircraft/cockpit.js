@@ -42,16 +42,23 @@ const _invQ = new THREE.Quaternion();
 // Cockpit interior centre of interest for the shadow spotlight (MIP + ICP +
 // stick/throttle/seat, not the old 1.00 m-away panel).
 const _sunTarget = new THREE.Vector3(0, 0.70, -2.84);
-// Tight tub (refs 12/16): the side consoles, their controls and the pilot's
-// hands sit CON_DX closer to the centreline than the original layout
-// (console top now |x| 0.30..0.55, was 0.35..0.55), and the canopy sill rails
-// overhang inboard to |x| SILL_IN beside the shoulders (was 0.485).
-const CON_DX = 0.05;
-const SILL_IN = 0.43;
+// Tight tub (refs 12/16): the canopy sill rails overhang inboard to
+// |x| SILL_IN beside the shoulders (was 0.485).
+const SILL_IN = 0.415;
 const SILL_OUT = 0.565;
-// Eyebrow panels: 0.7 scale, tucked beside the ICP under the narrow shroud.
-const EYEBROW_X = 0.205;
-const EYEBROW_S = 0.7;
+// Reference layout (refs 12/16, ci2). Tub wall inner face, console Dzus field
+// (a standard 5.75 in rail panel between the thigh and the wall) and the
+// controls standing on it.
+const WALL_IN = 0.43;
+const CON_IN = 0.27;
+const CON_X = (CON_IN + WALL_IN) / 2;
+const THR_Z = -2.92;
+const STICK_Z = -2.98;
+const PEDAL_Z = -3.50;
+// Eyebrow panels: 0.6 scale, hung under the shroud cheeks above each MFD.
+const EYEBROW_X = 0.187;
+const EYEBROW_Y = 0.915;
+const EYEBROW_S = 0.6;
 // ---------------------------------------------------------------------------
 export function createCockpit() {
   const group = new THREE.Group();
@@ -121,20 +128,20 @@ export function createCockpit() {
   for (const side of [-1, 1]) {
     // side wall from console top up to the sill coaming
     // (inner-skin envelope: outer faces kept inside the fuselage/sill flank)
-    bPanel.box(0.05, 0.30, 2.40, side * 0.500, 0.66, -2.30);
+    bPanel.box(0.12, 0.30, 2.40, side * (WALL_IN + 0.06), 0.66, -2.30);
     // angled side coaming rising to the canopy sill
-    bPanel.box(0.055, 0.24, 2.15, side * 0.510, 0.700, -2.45, 0, 0, side * -0.06);
+    bPanel.box(0.055, 0.24, 2.15, side * (WALL_IN + 0.025), 0.700, -2.45, 0, 0, side * -0.06);
     // kick panels closing the forward corners (outer face <= 0.50 m; the
     // forward fuselage flank is only ~0.51 m half-width at y 0.43)
-    bDark.box(0.05, 0.42, 0.55, side * 0.470, 0.51, -3.40);
+    bDark.box(0.10, 0.48, 0.55, side * (WALL_IN + 0.05), 0.48, -3.40);
   }
   // rear bulkhead 0.35 m behind the seat back, canopy actuator above it
   bDark.box(1.02, 0.72, 0.07, 0, 0.600, -1.550);
   bAnod.box(0.24, 0.16, 0.10, 0, 0.86, -1.560);
   // front lower dash shelf closing the tub under the windshield
-  bDark.box(0.70, 0.26, 0.05, 0, 0.380, -3.150, -0.262, 0, 0);
-  bDark.box(0.96, 0.08, 0.30, 0, 0.400, -3.480);
-  bAnod.box(0.98, 0.14, 0.08, 0, 0.470, -3.640);
+  // Leg wells run forward under the panel to the rudder pedals (the knees sit
+  // just under the MFDs, refs 12/16); a full bulkhead closes them at the front.
+  bDark.box(0.98, 0.52, 0.06, 0, 0.490, -3.650);
   // aft canopy arch behind the headrest (no forward bow on the F-16)
   bPanel.add(new THREE.TorusGeometry(0.54, 0.02, 6, 22, Math.PI), 0, 0.780, -1.620, 0, 0, 0, 1, 0.66, 1);
   bAnod.box(0.06, 0.10, 0.05, -0.54, 0.735, -1.620);
@@ -180,8 +187,8 @@ export function createCockpit() {
   bGlare.box(2 * HOOD.deckHalf, 0.040, 0.29, 0, 1.025, -3.295, 0.06, 0, 0);
   bGlare.box(2 * HOOD.deckHalf, 0.035, 0.14, 0, 0.985, -3.460, 0.50, 0, 0);
   for (const side of [-1, 1]) {
-    // strip the eyebrow panels bolt onto
-    bGlare.box(0.21, 0.045, 0.024, side * EYEBROW_X, 0.987, -3.152, -0.46, 0, 0);
+    // block the eyebrow panels bolt onto, under the shroud cheek
+    bDark.box(0.190, 0.070, 0.090, side * EYEBROW_X, EYEBROW_Y, -3.215, -0.30, 0, 0);
   }
   // Faceted hood (cockpit/hood.js): the diagonal side cheeks drop from the
   // deck onto the sill rails — this is also the forward coaming cheek that
@@ -193,6 +200,9 @@ export function createCockpit() {
   // Plate 0.70 × 0.42 × 0.06, tilt −0.262 rad, centre (0, 0.726, −3.22).
   // The plate is trimmed to the instrument field (AOA tape top -> VVI bottom)
   // so there is no blank slab below ADI/HSI.
+  const MIP_HALF = 0.325; // panel half-width
+  const PED_HALF = 0.106; // centre pedestal half-width
+  const MIP_ARCH_Y = 0.678; // top of the knee arches (bottom of the MFD row)
   const MIP_TILT = -0.262;
   const MIP_COS = Math.cos(0.262);
   const MIP_Y = 0.726;
@@ -210,25 +220,32 @@ export function createCockpit() {
   const mipMetal = new GeoBatch(matMetal);
   const bLabels = new GeoBatch(matConsole);
 
-  mipDark.box(0.70, 0.42, 0.06, 0, 0, 0);
-  mipAnod.box(0.72, 0.018, 0.072, 0, 0.211, 0.004);
-  mipAnod.box(0.72, 0.018, 0.072, 0, -0.211, 0.004);
-  // canted outer wings hint (panel is one Dzus field in this frame)
-  mipDark.box(0.70, 0.028, 0.02, 0, 0.185, 0.030);
-  mipDark.box(0.70, 0.028, 0.02, 0, -0.185, 0.030);
+  // Refs 12/16: the panel is a 0.65 m wide upper field (MFDs, eyebrow panels,
+  // engine stack) over two knee arches, with the centre pedestal (ASI/ALT, ADI,
+  // HSI) running down between the knees and a narrow strip outboard of each.
+  const plate = (y0, y1, x, w, d = 0.06, z = 0) => mipDark.box(w, (y1 - y0) / MIP_COS, d, x, mipDy((y0 + y1) / 2), z);
+  plate(MIP_ARCH_Y, 0.936, 0, 2 * MIP_HALF);
+  plate(0.440, MIP_ARCH_Y + 0.002, 0, 2 * PED_HALF, 0.20, -0.07);
+  mipAnod.box(2 * MIP_HALF + 0.02, 0.018, 0.072, 0, mipDy(0.936), 0.004);
+  for (const side of [-1, 1]) {
+    plate(0.545, MIP_ARCH_Y + 0.002, side * (MIP_HALF - 0.032), 0.064);
+    // rolled edge over each knee arch
+    mipAnod.box(MIP_HALF - 0.064 - PED_HALF, 0.014, 0.068, side * (MIP_HALF - 0.064 + PED_HALF) / 2, mipDy(MIP_ARCH_Y), 0.004);
+  }
 
   // ---- MFDs: 141 mm bezel, 100 mm raster, 20 OSBs each -------------------
   // Block 50 layout (reference photo): big MFDs flank the centre instrument
   // column at mid-panel height.
-  const mfdGeo = new THREE.PlaneGeometry(0.112, 0.112);
+  const MS = 0.91; // 150 mm bezel, 102 mm raster
+  const mfdGeo = new THREE.PlaneGeometry(0.112 * MS, 0.112 * MS);
   const mfdL = canvasTex(256, 256, (ctx, w, h) => drawADI(ctx, w, h, {
     roll: 0, pitch: 0, kts: 0, altFt: 0, g: 1, aoa: 0, vs: 0, gear: true, stall: false,
   }));
   const mfdR = canvasTex(256, 256, (ctx, w, h) => drawHSI(ctx, w, h, { heading: 0 }));
   const mfdMatL = screenMaterial(mfdL);
   const mfdMatR = screenMaterial(mfdR);
-  const MFD_X = 0.205;
-  const MFD_DY = mipDy(0.730);
+  const MFD_X = 0.180;
+  const MFD_DY = mipDy(0.755);
 
   const screenL = new THREE.Mesh(mfdGeo, mfdMatL);
   screenL.name = 'mfdScreenL';
@@ -240,15 +257,15 @@ export function createCockpit() {
 
   for (const cx0 of [-MFD_X, MFD_X]) {
     // recessed back plate + four raised bezel lips
-    mipBlack.box(0.165, 0.165, 0.012, cx0, MFD_DY, 0.034);
-    mipAnod.box(0.165, 0.026, 0.030, cx0, MFD_DY + 0.0695, 0.045);
-    mipAnod.box(0.165, 0.026, 0.030, cx0, MFD_DY - 0.0695, 0.045);
-    mipAnod.box(0.026, 0.113, 0.030, cx0 - 0.0695, MFD_DY, 0.045);
-    mipAnod.box(0.026, 0.113, 0.030, cx0 + 0.0695, MFD_DY, 0.045);
+    mipBlack.box(0.165 * MS, 0.165 * MS, 0.012, cx0, MFD_DY, 0.034);
+    mipAnod.box(0.165 * MS, 0.026 * MS, 0.030, cx0, MFD_DY + 0.0695 * MS, 0.045);
+    mipAnod.box(0.165 * MS, 0.026 * MS, 0.030, cx0, MFD_DY - 0.0695 * MS, 0.045);
+    mipAnod.box(0.026 * MS, 0.113 * MS, 0.030, cx0 - 0.0695 * MS, MFD_DY, 0.045);
+    mipAnod.box(0.026 * MS, 0.113 * MS, 0.030, cx0 + 0.0695 * MS, MFD_DY, 0.045);
   }
 
   // 20 OSB pushbuttons per MFD — 5 per edge, one InstancedMesh for both.
-  const osbGeo = new THREE.BoxGeometry(0.015, 0.015, 0.010);
+  const osbGeo = new THREE.BoxGeometry(0.015 * MS, 0.015 * MS, 0.010);
   const osb = new THREE.InstancedMesh(osbGeo, matLight, 40);
   osb.name = 'mfdOsb';
   osb.frustumCulled = false;
@@ -257,11 +274,11 @@ export function createCockpit() {
     let oi = 0;
     for (const cx0 of [-MFD_X, MFD_X]) {
       for (let i = 0; i < 5; i++) {
-        const off = (i - 2) * 0.0225;
-        setInstance(osb, oi++, cx0 + off, MFD_DY + 0.0700, 0.0615);
-        setInstance(osb, oi++, cx0 + off, MFD_DY - 0.0700, 0.0615);
-        setInstance(osb, oi++, cx0 - 0.0700, MFD_DY + off, 0.0615);
-        setInstance(osb, oi++, cx0 + 0.0700, MFD_DY + off, 0.0615);
+        const off = (i - 2) * 0.0225 * MS;
+        setInstance(osb, oi++, cx0 + off, MFD_DY + 0.0700 * MS, 0.0615);
+        setInstance(osb, oi++, cx0 + off, MFD_DY - 0.0700 * MS, 0.0615);
+        setInstance(osb, oi++, cx0 - 0.0700 * MS, MFD_DY + off, 0.0615);
+        setInstance(osb, oi++, cx0 + 0.0700 * MS, MFD_DY + off, 0.0615);
       }
     }
     osb.instanceMatrix.needsUpdate = true;
@@ -272,8 +289,10 @@ export function createCockpit() {
     roll: 0, pitch: 0, kts: 0, altFt: 0, g: 1, aoa: 0, vs: 0, gear: true, stall: false,
   }));
   const hsiTex = canvasTex(128, 128, (ctx, w, h) => drawHSI(ctx, w, h, { heading: 0 }));
-  // Centre column (top -> bottom): ASI + ALT pair, ADI, HSI.
-  for (const [x, y, r, tex, nm] of [[0, 0.655, 0.0400, adiTex, 'adiScreen'], [0, 0.563, 0.0380, hsiTex, 'hsiScreen']]) {
+  // Centre pedestal (top -> bottom): ASI + ALT pair, ADI, HSI.
+  const ADI_Y = 0.612;
+  const HSI_Y = 0.522;
+  for (const [x, y, r, tex, nm] of [[0, ADI_Y, 0.0400, adiTex, 'adiScreen'], [0, HSI_Y, 0.0380, hsiTex, 'hsiScreen']]) {
     const dy = mipDy(y);
     mipBlack.cyl(r + 0.003, r + 0.003, 0.012, 24, x, dy, 0.040, Math.PI / 2, 0, 0);
     mipAnod.torus(r + 0.002, 0.006, 6, 24, x, dy, 0.052);
@@ -284,24 +303,24 @@ export function createCockpit() {
   }
   // Square instrument cases behind the round faces (the real bezels are
   // square), and the AOA / VVI 'OFF' flag windows beside the ADI.
-  mipAnod.box(0.092, 0.090, 0.016, 0, mipDy(0.655), 0.036);
-  mipAnod.box(0.088, 0.086, 0.016, 0, mipDy(0.563), 0.036);
+  mipAnod.box(0.092, 0.090, 0.016, 0, mipDy(ADI_Y), 0.036);
+  mipAnod.box(0.088, 0.086, 0.016, 0, mipDy(HSI_Y), 0.036);
   {
     const flagMat = new THREE.MeshStandardMaterial({ color: 0x5a2a08, emissive: 0xff7a1a, emissiveIntensity: 0.35, roughness: 0.6 });
     const bFlags = new GeoBatch(flagMat);
-    for (const sx of [-1, 1]) bFlags.box(0.012, 0.022, 0.004, sx * 0.060, mipDy(0.675), 0.051);
+    for (const sx of [-1, 1]) bFlags.box(0.012, 0.022, 0.004, sx * 0.058, mipDy(ADI_Y + 0.020), 0.051);
     bFlags.build(mip, 'adiOffFlags');
   }
   {
-    const imDy = mipDy(0.563);
-    mipBlack.box(0.060, 0.040, 0.020, -0.090, imDy, 0.040);
+    const imDy = mipDy(HSI_Y);
+    mipBlack.box(0.050, 0.036, 0.020, -0.078, imDy, 0.040);
     const tex = canvasTex(158, 72, drawInstrMode);
-    const im = new THREE.Mesh(new THREE.PlaneGeometry(0.056, 0.030), screenMaterial(tex));
+    const im = new THREE.Mesh(new THREE.PlaneGeometry(0.046, 0.026), screenMaterial(tex));
     im.name = 'instrModePanel';
-    im.position.set(-0.090, imDy, 0.0505);
+    im.position.set(-0.078, imDy, 0.0505);
     mip.add(im);
     // HSI course / heading knobs on the right of the HSI
-    for (const ky of [0.585, 0.541]) mipMetal.cyl(0.008, 0.009, 0.014, 12, 0.068, mipDy(ky), 0.052, Math.PI / 2, 0, 0);
+    for (const ky of [HSI_Y + 0.022, HSI_Y - 0.022]) mipMetal.cyl(0.008, 0.009, 0.014, 12, 0.068, mipDy(ky), 0.052, Math.PI / 2, 0, 0);
   }
 
   // ---- left wing: AOA tape, airspeed, altimeter, VVI ---------------------
@@ -309,12 +328,12 @@ export function createCockpit() {
 
   // AOA tape: rectangular, 0.045 × 0.078, top of the left wing (sits a little
   // below the reference y so it clears the overhanging eyebrow annunciators).
-  const aoaTapeDy = mipDy(0.655);
-  mipBlack.box(0.040, 0.086, 0.018, -0.086, aoaTapeDy, 0.040);
+  const aoaTapeDy = mipDy(ADI_Y);
+  mipBlack.box(0.038, 0.086, 0.018, -0.084, aoaTapeDy, 0.040);
   const aoaTex = canvasTex(90, 166, (ctx, w, h) => drawAoaTape(ctx, w, h, 11));
   const aoaTapeMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.032, 0.078), screenMaterial(aoaTex));
   aoaTapeMesh.name = 'aoaTape';
-  aoaTapeMesh.position.set(-0.086, aoaTapeDy, 0.0515);
+  aoaTapeMesh.position.set(-0.084, aoaTapeDy, 0.0515);
   mip.add(aoaTapeMesh);
 
   // ---- gauge field: ASI/ALT/VVI left wing, RPM/FTIT/NOZ/FF + OIL/HYD right
@@ -345,11 +364,13 @@ export function createCockpit() {
   mipMetal.build(mip, 'mipHardware');
 
   // ---- ICP plinth + DED at the panel centre line -------------------------
-  // Plinth sits nearly flush with the −0.262 MIP so the keypad reads as a
-  // mounted panel instead of a steep floating wedge.
+  // Refs 12/16: the ICP box stands well proud of the panel right under the HUD
+  // (its face is ~0.10 m nearer the pilot than the MFDs), on a neck that runs
+  // back to the MIP.
   const icp = new THREE.Group();
   icp.name = 'icp';
-  icp.position.set(0, 0.875, -3.180);
+  icp.position.set(0, 0.905, -3.095);
+  bAnod.box(0.150, 0.100, 0.120, 0, 0.905, -3.170, -0.28, 0, 0);
   icp.rotation.x = -0.28;
   group.add(icp);
   const icpAnod = new GeoBatch(matAnod);
@@ -410,16 +431,17 @@ export function createCockpit() {
     keys.instanceMatrix.needsUpdate = true;
   }
 
-  // DED sits directly above the ICP keypad on the same plinth, leaning back
-  // with it (rotation.x −0.28, matching `icp`).
+  // DED top right of the ICP, under the shroud above the right MFD (refs 12/16:
+  // the green data-entry display is the top-right item of the panel).
   const dedTex = canvasTex(256, 96, drawDED);
+  const DED_X = 0.160;
   {
     // frame + mounting neck, static, in the root anodised batch (world coords)
-    bAnod.box(0.098, 0.042, 0.014, 0.025, 0.945, -3.1755, -0.28, 0, 0);
-    bAnod.box(0.040, 0.046, 0.030, 0.007, 0.923, -3.192, -0.28, 0, 0);
+    bAnod.box(0.098, 0.042, 0.014, DED_X, 0.969, -3.1725, -0.28, 0, 0);
+    bDark.box(0.104, 0.046, 0.080, DED_X, 0.964, -3.215, -0.28, 0, 0);
     const ded = new THREE.Mesh(new THREE.PlaneGeometry(0.0857, 0.0318), screenMaterial(dedTex));
     ded.name = 'ded';
-    ded.position.set(0.025, 0.948, -3.168);
+    ded.position.set(DED_X, 0.972, -3.165);
     ded.rotation.x = -0.28;
     group.add(ded);
   }
@@ -480,8 +502,8 @@ export function createCockpit() {
   // Left eyebrow: 10 discrete annunciators in 3 rows (master caution flashing).
   const eyebrowL = new THREE.Group();
   eyebrowL.name = 'eyebrowLeft';
-  eyebrowL.position.set(-EYEBROW_X, 0.978, -3.150);
-  eyebrowL.rotation.x = -0.46;
+  eyebrowL.position.set(-EYEBROW_X, EYEBROW_Y, -3.165);
+  eyebrowL.rotation.x = -0.30;
   eyebrowL.scale.set(EYEBROW_S, EYEBROW_S, 1); // keep the plate depth: the face stays proud of the mounting strip
   group.add(eyebrowL);
   {
@@ -538,8 +560,8 @@ export function createCockpit() {
   // HUD up-front control block, all on one plate.
   const eyebrowR = new THREE.Group();
   eyebrowR.name = 'eyebrowRight';
-  eyebrowR.position.set(EYEBROW_X, 0.978, -3.150);
-  eyebrowR.rotation.x = -0.46;
+  eyebrowR.position.set(EYEBROW_X, EYEBROW_Y, -3.165);
+  eyebrowR.rotation.x = -0.30;
   eyebrowR.scale.set(EYEBROW_S, EYEBROW_S, 1); // keep the plate depth: the face stays proud of the mounting strip
   group.add(eyebrowR);
   {
@@ -659,15 +681,10 @@ export function createCockpit() {
 
   // ---- side consoles ------------------------------------------------------
   for (const side of [-1, 1]) {
-    // console body |x| 0.30..0.55 (0.25 wide: its top runs under the sill)
-    bPanel.box(0.200 + CON_DX, 0.160, 1.40, side * (0.450 - CON_DX / 2), 0.435, -2.45);
-    // console top Dzus field at y = 0.515
-    bDark.box(0.190 + CON_DX, 0.008, 1.36, side * (0.450 - CON_DX / 2), 0.519, -2.45);
-    // outboard riser between the console top and the sill
-    bPanel.box(0.055, 0.20, 1.40, side * 0.525, 0.560, -2.45);
-    // forward aux sidewall beside the knee: slim, flush into the tub wall,
-    // standing on the console top (y = 0.515) and tucked under the sill riser
-    bPanel.box(0.040, 0.19, 0.28, side * 0.515, 0.610, -3.02, -0.10, 0, side * 0.14);
+    // console body |x| CON_IN..0.55 (its outboard part runs under the tub wall)
+    bPanel.box(0.55 - CON_IN, 0.160, 1.40, side * (0.55 + CON_IN) / 2, 0.435, -2.45);
+    // console top Dzus field at y = 0.515, CON_IN..WALL_IN
+    bDark.box(WALL_IN - CON_IN - 0.006, 0.008, 1.36, side * CON_X, 0.519, -2.45);
   }
 
   // ---- inner sidewall / knee-bolster fairing ------------------------------
@@ -675,13 +692,15 @@ export function createCockpit() {
   // to the canopy sill rail (y = 0.792) and, through an angled cheek, to the
   // side of the MIP (|x| 0.35). Inboard face at |x| = 0.485: the gear and CMDS
   // panels bolt flat onto it, so nothing floats in front of daylight any more.
-  const FAIRING_FACE = 0.485;
+  const FAIRING_FACE = WALL_IN + 0.01;
   for (const side of [-1, 1]) {
-    bDark.box(0.045, 0.345, 0.470, side * (FAIRING_FACE + 0.0225), 0.6475, -2.985);
+    bDark.box(0.045, 0.300, 0.470, side * (FAIRING_FACE + 0.0225), 0.670, -2.985);
     // (The old pale transition cheek beside the MIP is replaced by the dark
     // hood side panels in cockpit/hood.js.)
   }
 
+  // Right console: the front block of panels sits aft of the stick.
+  const zR = (z) => (z < -2.76 ? z + 0.33 : z + 0.27);
   // Labelled Dzus sub-panels: one atlas, one draw call, 23 panel faces.
   {
     const uW = 1 / ATLAS_COLS;
@@ -696,7 +715,7 @@ export function createCockpit() {
       const v0 = 1 - (row + 1) * vH + 0.002;
       const v1 = 1 - row * vH - 0.002;
       const len = Math.max(0.05, z1 - z0);
-      bLabels.add(atlasQuad(0.184, len, u0, v0, u1, v1), side * (0.450 - CON_DX), 0.5235, (z0 + z1) / 2, -Math.PI / 2, 0, 0);
+      bLabels.add(atlasQuad(0.146, len, u0, v0, u1, v1), side * CON_X, 0.5235, (z0 + z1) / 2, -Math.PI / 2, 0, 0);
       idx++;
     };
     // left console front -> aft (§3)
@@ -710,7 +729,12 @@ export function createCockpit() {
       [-3.10, -3.06], [-3.06, -2.99], [-2.99, -2.89], [-2.89, -2.85], [-2.85, -2.79],
       [-2.79, -2.60], [-2.60, -2.49], [-2.49, -2.45], [-2.45, -2.32], [-2.32, -2.12],
     ];
-    for (const [z0, z1] of rightPanels) place(1, z0, z1);
+    // The stick stands at the front of the right console (beside the knee):
+    // its pad comes first and the switch panels follow aft of it (zR).
+    for (const [z0, z1] of rightPanels) {
+      if (z0 === -2.79) place(1, -3.07, -2.88);
+      else place(1, zR(z0 + 1e-6), zR(z1 - 1e-6));
+    }
   }
 
   // ---- console switches: real rows per sub-panel (§8), not a grid ---------
@@ -719,21 +743,23 @@ export function createCockpit() {
   const swKnobs = [];
   const swPush = [];
   const TOP = 0.526;
-  // Every console control is clamped to the console Dzus field (|x| 0.375 ..
-  // 0.515 in the original layout, then moved CON_DX inboard with the console)
-  // so nothing can float inboard of the console edge or past the sill.
-  const clampX = (x) => (x < 0 ? -1 : 1) * (Math.min(0.515, Math.max(0.375, Math.abs(x))) - CON_DX);
+  // Every console control is remapped onto the console Dzus field (authored
+  // |x| 0.355..0.522 -> CON_IN..WALL_IN less a 16 mm margin) so nothing can
+  // float inboard of the console edge or inside the tub wall.
+  const clampX = (x) => (x < 0 ? -1 : 1)
+    * (CON_IN + 0.016 + ((Math.min(0.522, Math.max(0.355, Math.abs(x))) - 0.355) / 0.167) * (WALL_IN - CON_IN - 0.032));
   const T = (x, z, opts = {}) => {
     // wall-mounted toggles (rz set: gear / CMDS panels on the fairing) keep their x
     const px = opts.rz ? x : clampX(x);
+    if (!opts.rz && x > 0) z = zR(z);
     swToggles.push([px, opts.y ?? TOP, z, opts.rx ?? 0, opts.ry ?? 0, opts.rz ?? 0, opts.s ?? 1]);
     if (opts.guard) {
       const rx = opts.rx ?? 0;
       swPush.push([px, (opts.y ?? TOP) + (rx ? 0 : 0.004), z + (rx ? 0.004 : 0), rx, 0, opts.rz ?? 0, 2.4, 0.7, 1.6, 0xb3352a]);
     }
   };
-  const K = (x, z, cols = 1) => swKnobs.push([clampX(x), TOP - 0.002, z, 0, 0, 0, cols]);
-  const P = (x, z, hex = 0x2b2f2c) => swPush.push([clampX(x), TOP - 0.003, z, 0, 0, 0, 1, 1, 1, hex]);
+  const K = (x, z, cols = 1) => swKnobs.push([clampX(x), TOP - 0.002, x > 0 ? zR(z) : z, 0, 0, 0, cols]);
+  const P = (x, z, hex = 0x2b2f2c) => swPush.push([clampX(x), TOP - 0.003, x > 0 ? zR(z) : z, 0, 0, 0, 1, 1, 1, hex]);
 
   // LEFT console
   // TEST: two push-buttons over three toggles, FLCS PWR lamp block
@@ -811,11 +837,11 @@ export function createCockpit() {
   // bake into the shared console InstancedMesh; stems point inboard (+x), out
   // of the panel faces.
   for (let i = 0; i < 5; i++) {
-    T(-0.4836, -2.9484, { y: 0.6454 - i * 0.0203, rz: -Math.PI / 2, s: 0.85 });
+    T(-(FAIRING_FACE - 0.0014), -2.9484, { y: 0.6454 - i * 0.0203, rz: -Math.PI / 2, s: 0.85 });
   }
   for (let r = 0; r < 2; r++) {
     for (let c = 0; c < 3; c++) {
-      T(-0.4836, -2.8795 + c * 0.0345, { y: 0.6642 - r * 0.0307, rz: -Math.PI / 2, s: 0.85 });
+      T(-(FAIRING_FACE - 0.0014), -2.8795 + c * 0.0345, { y: 0.6642 - r * 0.0307, rz: -Math.PI / 2, s: 0.85 });
     }
   }
 
@@ -878,16 +904,16 @@ export function createCockpit() {
       screenMaterial(canvasTex(96, 240, drawEngineStart), 0x121513),
     );
     face.name = 'engineStartPanel';
-    face.position.set(-0.3455 + CON_DX, 0.470, -2.560);
+    face.position.set(-(CON_IN - 0.0045), 0.470, -2.560);
     face.rotation.y = Math.PI / 2;
     group.add(face);
-    bAnod.box(0.014, 0.212, 0.084, -0.3545 + CON_DX, 0.470, -2.560);
+    bAnod.box(0.014, 0.212, 0.084, -(CON_IN + 0.0045), 0.470, -2.560);
     // vertical column of four switches, stems pointing inboard (+x)
     const bES = new GeoBatch(matSwitch);
     for (let i = 0; i < 4; i++) {
       const y = 0.518 - i * 0.038;
-      bES.add(new THREE.CylinderGeometry(0.0045, 0.005, 0.003, 8), -0.3425 + CON_DX, y, -2.560, 0, 0, -Math.PI / 2);
-      bES.add(new THREE.CylinderGeometry(0.0013, 0.0016, 0.011, 6), -0.3375 + CON_DX, y, -2.560, 0, 0, -Math.PI / 2);
+      bES.add(new THREE.CylinderGeometry(0.0045, 0.005, 0.003, 8), -(CON_IN - 0.0075), y, -2.560, 0, 0, -Math.PI / 2);
+      bES.add(new THREE.CylinderGeometry(0.0013, 0.0016, 0.011, 6), -(CON_IN - 0.0125), y, -2.560, 0, 0, -Math.PI / 2);
     }
     bES.build(group, 'engineStartSwitches');
   }
@@ -897,7 +923,7 @@ export function createCockpit() {
   // never stands in front of the panel legends. Wheel grip tops out at y ≈ 0.605.
   const gearHandle = new THREE.Group();
   gearHandle.name = 'gearHandle';
-  gearHandle.position.set(-0.465 + CON_DX, 0.532, -3.05);
+  gearHandle.position.set(-CON_X, 0.532, -3.05);
   group.add(gearHandle);
   {
     const bGH = new GeoBatch(matMetal);
@@ -906,15 +932,15 @@ export function createCockpit() {
     bGH.cyl(0.0065, 0.0065, 0.060, 8, 0, 0.039, 0);
     bGH.build(gearHandle, 'gearStem');
     // wheel-shaped grip (0.070 dia) + red in-transit lamp in the handle top
-    bWhite.cyl(0.035, 0.035, 0.016, 14, -0.465 + CON_DX, 0.605, -3.05, 0, 0, Math.PI / 2);
-    bWhite.box(0.022, 0.070, 0.010, -0.465 + CON_DX, 0.605, -3.05);
-    bWhite.box(0.022, 0.010, 0.060, -0.465 + CON_DX, 0.605, -3.05);
+    bWhite.cyl(0.035, 0.035, 0.016, 14, -CON_X, 0.605, -3.05, 0, 0, Math.PI / 2);
+    bWhite.box(0.022, 0.070, 0.010, -CON_X, 0.605, -3.05);
+    bWhite.box(0.022, 0.010, 0.060, -CON_X, 0.605, -3.05);
     const red = new THREE.Mesh(
       new THREE.CircleGeometry(0.009, 12),
       new THREE.MeshStandardMaterial({ color: 0x3a0d0a, emissive: 0xff3322, emissiveIntensity: 0.15, roughness: 0.4 }),
     );
     red.name = 'gearWarningLamp';
-    red.position.set(-0.465 + CON_DX, 0.6412, -3.05);
+    red.position.set(-CON_X, 0.6412, -3.05);
     red.rotation.x = -Math.PI / 2;
     group.add(red);
   }
@@ -945,12 +971,12 @@ export function createCockpit() {
   }
   // Emergency jettison button, protected, on the console top
   {
-    bAnod.torus(0.020, 0.005, 6, 18, -0.400 + CON_DX, 0.524, -2.480, -Math.PI / 2, 0, 0);
-    bWhite.cyl(0.014, 0.014, 0.010, 12, -0.400 + CON_DX, 0.527, -2.480);
+    bAnod.torus(0.020, 0.005, 6, 18, -(CON_X - 0.04), 0.524, -2.480, -Math.PI / 2, 0, 0);
+    bWhite.cyl(0.014, 0.014, 0.010, 12, -(CON_X - 0.04), 0.527, -2.480);
     const jettTex = canvasTex(128, 48, drawJettison);
     const jett = new THREE.Mesh(new THREE.PlaneGeometry(0.070, 0.026), screenMaterial(jettTex));
     jett.name = 'emergencyJettison';
-    jett.position.set(-0.400 + CON_DX, 0.5215, -2.440);
+    jett.position.set(-(CON_X - 0.04), 0.5215, -2.440);
     jett.rotation.x = -Math.PI / 2;
     group.add(jett);
   }
@@ -958,13 +984,13 @@ export function createCockpit() {
   // ---- throttle ------------------------------------------------------------
   const throttle = new THREE.Group();
   throttle.name = 'throttle';
-  throttle.position.set(-0.440 + CON_DX, 0.545, -2.720);
+  throttle.position.set(-CON_X, 0.545, THR_Z);
   throttle.rotation.x = 0.55;
   group.add(throttle);
   {
     // static pivot housing (the TQS grip rotates inside it)
-    bDark.box(0.075, 0.045, 0.14, -0.440 + CON_DX, 0.566, -2.720);
-    bDark.box(0.045, 0.020, 0.05, -0.440 + CON_DX, 0.554, -2.775);
+    bDark.box(0.075, 0.045, 0.14, -CON_X, 0.566, THR_Z);
+    bDark.box(0.045, 0.020, 0.05, -CON_X, 0.554, THR_Z - 0.055);
     // contoured TQS handle — charcoal capsule grip leaning aft (~0.055 × 0.085
     // × 0.055, not a green cube) with a palm swell and a rounded top.
     const bM = new GeoBatch(matBlack);
@@ -984,10 +1010,10 @@ export function createCockpit() {
     const bG = new GeoBatch(matMetal);
     for (let i = 0; i <= 10; i++) {
       const s = i / 10;
-      const z = -2.860 + s * 0.250;
+      const z = THR_Z - 0.140 + s * 0.250;
       const y = 0.5225 + Math.sin(Math.PI * s) * 0.010;
       const slope = (Math.cos(Math.PI * s) * Math.PI * 0.010) / 0.250;
-      bG.box(0.014, 0.008, 0.030, -0.440 + CON_DX, y, z, Math.atan(slope), 0, 0);
+      bG.box(0.014, 0.008, 0.030, -CON_X, y, z, Math.atan(slope), 0, 0);
     }
     bG.build(group, 'throttleGuide');
   }
@@ -995,7 +1021,7 @@ export function createCockpit() {
   // ---- side-stick + armrest -------------------------------------------------
   const stick = new THREE.Group();
   stick.name = 'sidestick';
-  stick.position.set(0.440 - CON_DX, 0.545, -2.660);
+  stick.position.set(CON_X, 0.545, STICK_Z);
   group.add(stick);
   {
     // rubber boot flaring out of the pedestal
@@ -1024,48 +1050,63 @@ export function createCockpit() {
     stick.add(pickle);
   }
   // padded wrist rest running aft from the stick base
-  bPanel.box(0.090, 0.050, 0.420, 0.455 - CON_DX, 0.560, -2.300);
-  bDark.box(0.086, 0.014, 0.400, 0.455 - CON_DX, 0.588, -2.300);
+  bPanel.box(0.080, 0.050, 0.180, CON_X + 0.01, 0.560, STICK_Z + 0.150);
+  bDark.box(0.076, 0.014, 0.170, CON_X + 0.01, 0.588, STICK_Z + 0.150);
 
   // ---- rudder pedals --------------------------------------------------------
   // both pedals ride one pivot group (they deflect together with yaw)
   const pedals = new THREE.Group();
   pedals.name = 'rudderPedals';
-  pedals.position.set(0, 0.300, -2.970);
+  pedals.position.set(0, 0.300, PEDAL_Z);
   group.add(pedals);
   {
     const bP = new GeoBatch(matMetal);
     for (const side of [-1, 1]) {
-      const x = side * 0.160;
+      const x = side * 0.172;
       bP.box(0.115, 0.032, 0.200, x, 0, 0, -0.5);
       bP.box(0.100, 0.020, 0.090, x, -0.030, 0.060);
     }
     bP.build(pedals, 'pedalFaces');
   }
-  bMetal.cyl(0.014, 0.014, 0.34, 8, 0, 0.255, -2.870, 0, 0, Math.PI / 2);
+  bMetal.cyl(0.014, 0.014, 0.36, 8, 0, 0.255, PEDAL_Z + 0.100, 0, 0, Math.PI / 2);
 
   // ---- ACES II ejection seat (30° recline, anchored to the pilot) ----------
+  // The seat is placed from the design eye: the headrest pad is 0.28 m behind
+  // and just below the eye (helmet + a little slack), the back runs down the
+  // 30° recline to the pan, and the pan top is 0.72 m below the eye. That puts
+  // the hips 0.10 m ahead of the eye and the knees under the MFDs (refs 12/16).
   const seat = new THREE.Group();
   seat.name = 'ejectionSeat';
-  seat.position.set(0, 0.280, -2.360);
+  seat.position.set(0, 0.410, -2.810);
   group.add(seat);
-  bSeat.box(0.480, 0.110, 0.560, 0, 0, 0);
-  bSeat.box(0.460, 0.860, 0.110, 0, 0.360, 0.175, 0.524);
-  bSeat.box(0.240, 0.220, 0.120, 0, 0.700, 0.350, 0.524);
-  for (const side of [-1, 1]) {
-    bSeat.box(0.060, 0.460, 0.150, side * 0.205, 0.260, 0.105, 0.524, 0, side * -0.05);
+  {
+    const R = 0.524;
+    // point s metres up the back's centre line, n metres proud of it (toward the pilot)
+    const onBack = (sUp, n = 0) => [sUp * Math.cos(R) + n * Math.sin(R), 0.160 + sUp * Math.sin(R) - n * Math.cos(R)];
+    bSeat.box(0.460, 0.110, 0.460, 0, 0, 0.030);
+    let [y, z] = onBack(0.49);
+    bSeat.box(0.440, 0.980, 0.110, 0, y, z, R);
+    [y, z] = onBack(0.86, 0.03);
+    bSeat.box(0.240, 0.220, 0.120, 0, y, z, R); // headrest
+    for (const side of [-1, 1]) {
+      [y, z] = onBack(0.30, 0.03);
+      bSeat.box(0.060, 0.460, 0.150, side * 0.195, y, z, R, 0, side * -0.05);
+    }
+    // cushions
+    bSeat.box(0.400, 0.070, 0.360, 0, 0.095, 0.050);
+    bSeat.box(0.420, 0.045, 0.400, 0, 0.070, 0.040);
+    [y, z] = onBack(0.40, 0.055);
+    bSeat.box(0.380, 0.620, 0.045, 0, y, z, R);
+    // harness risers over the shoulders
+    [y, z] = onBack(0.52, 0.085);
+    bHarness.box(0.055, 0.550, 0.025, -0.130, y, z, R);
+    bHarness.box(0.055, 0.550, 0.025, 0.130, y, z, R);
+    [y, z] = onBack(0.72, 0.07);
+    bHarness.box(0.340, 0.060, 0.055, 0, y, z, R);
+    // drogue-chute container on top of the headbox (no canopy breakers)
+    [y, z] = onBack(1.01, 0.02);
+    bSeat.box(0.200, 0.090, 0.180, 0, y, z, R);
   }
-  bSeat.box(0.400, 0.070, 0.360, 0, 0.095, 0.030);
-  // cushions
-  bSeat.box(0.420, 0.045, 0.400, 0, 0.070, 0.010);
-  bSeat.box(0.400, 0.620, 0.045, 0, 0.360, 0.230, 0.524);
-  // harness risers over the shoulders
-  bHarness.box(0.055, 0.550, 0.025, -0.130, 0.440, 0.115, 0.524);
-  bHarness.box(0.055, 0.550, 0.025, 0.130, 0.440, 0.115, 0.524);
-  bHarness.box(0.300, 0.045, 0.030, 0, 0.170, -0.100, 0.1);
-  bHarness.box(0.340, 0.060, 0.055, 0, 0.760, 0.290, 0.524);
-  // drogue-chute container on top of the headbox (no canopy breakers)
-  bSeat.box(0.200, 0.090, 0.180, 0, 0.800, 0.425, 0.524);
   bSeat.build(seat, 'seatShell');
   bHarness.build(seat, 'seatHarness');
   // yellow/black ejection handle loop between the knees
@@ -1076,12 +1117,11 @@ export function createCockpit() {
     );
     ejHandle.name = 'ejectionHandle';
     ejHandle.rotation.x = Math.PI / 2;
-    ejHandle.position.set(0, 0.020, -0.280);
+    ejHandle.position.set(0, 0.060, -0.215);
     seat.add(ejHandle);
-    bDark.box(0.200, 0.100, 0.030, 0, 0.470, -2.340);
     // yellow/black striping on the loop
     const stripe = new GeoBatch(matStripe);
-    stripe.add(new THREE.PlaneGeometry(0.030, 0.012), 0, 0.024, -0.245, -Math.PI / 2, 0, 0);
+    stripe.add(new THREE.PlaneGeometry(0.030, 0.012), 0, 0.064, -0.180, -Math.PI / 2, 0, 0);
     stripe.build(seat, 'ejectionHandleStripes');
   }
 
@@ -1105,41 +1145,47 @@ export function createCockpit() {
     g.applyMatrix4(new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
     batch.parts.push(g.index ? g.toNonIndexed() : g);
   };
+  // Seated from the eye down: hips on the pan 0.10 m ahead of the eye, thighs
+  // level along the pan, knees just under the MFD bezels either side of the
+  // centre pedestal, shins dropping forward under the panel to the pedals.
   for (const side of [-1, 1]) {
-    const x = side * 0.155;
-    const hip = [x, 0.415, -2.330];
-    const knee = [side * 0.165, 0.470, -2.740];
-    const ankle = [side * 0.170, 0.300, -2.930];
+    const x = side * 0.140;
+    const hip = [x, 0.590, -2.660];
+    const knee = [side * 0.185, 0.585, -3.070];
+    const ankle = [side * 0.172, 0.335, -3.430];
     // thigh (slightly flattened), knee cap, shin
     limb(bLegs, hip, knee, 0.078, 1.12);
     limb(bLegs, knee, ankle, 0.060);
     bLegs.sphere(0.066, knee[0], knee[1] + 0.004, knee[2] - 0.004, 14, 10);
     // CSU-13 G-suit bladders over thigh and calf, with lacing straps
-    limb(bLegs, [x + side * 0.012, 0.455, -2.420], [side * 0.163, 0.488, -2.660], 0.084, 1.05);
-    limb(bLegs, [side * 0.168, 0.430, -2.790], [side * 0.170, 0.340, -2.890], 0.064);
+    limb(bLegs, [x + side * 0.012, 0.602, -2.740], [side * 0.182, 0.600, -2.990], 0.084, 1.05);
+    limb(bLegs, [side * 0.183, 0.520, -3.150], [side * 0.176, 0.400, -3.350], 0.064);
     for (const t of [0.25, 0.55, 0.85]) {
-      const zz = -2.33 + (-2.74 + 2.33) * t;
-      const yy = 0.415 + (0.47 - 0.415) * t;
-      bBoots.torus(0.086, 0.006, 4, 16, x + side * 0.004 * t, yy + 0.004, zz, Math.PI / 2 - 0.13, 0, 0);
+      const zz = hip[2] + (knee[2] - hip[2]) * t;
+      bBoots.torus(0.086, 0.006, 4, 16, x + side * 0.045 * t, 0.594, zz, Math.PI / 2, 0, 0);
     }
     // flight boots on the pedals
-    limb(bBoots, [side * 0.170, 0.300, -2.905], [side * 0.170, 0.268, -3.050], 0.048, 1.15);
+    limb(bBoots, [side * 0.172, 0.335, -3.415], [side * 0.172, 0.300, -3.545], 0.048, 1.15);
   }
+  // abdomen / lap between the thighs (kept low: 0.30 m clear of the eye)
+  limb(bLegs, [0, 0.620, -2.640], [0, 0.840, -2.520], 0.150, 1.15);
   bBoots.build(firstPersonBody, 'pilotBoots');
   bLegs.build(firstPersonBody, 'pilotLegs');
 
   const bKB = new GeoBatch(matBlack);
-  bKB.box(0.115, 0.012, 0.155, -0.165, 0.500, -2.520, -0.16, 0, -0.06);
+  bKB.box(0.115, 0.012, 0.155, -0.170, 0.676, -2.900, 0, 0, -0.06);
   bKB.build(firstPersonBody, 'kneeboard');
 
-  // left forearm reaches the TQS throttle; right forearm reaches the stick
-  // (both arms share one merged mesh)
+  // upper arms from the shoulders to the elbows, left forearm to the TQS
+  // throttle, right forearm to the stick (all four share one merged mesh)
   const Y_UP = new THREE.Vector3(0, 1, 0);
   {
     const bArms = new GeoBatch(matSuit);
     const arms = [
-      [new THREE.Vector3(-0.270, 0.560, -2.330), new THREE.Vector3(-0.440 + CON_DX, 0.640, -2.690), 0.048],
-      [new THREE.Vector3(0.270, 0.560, -2.330), new THREE.Vector3(0.440 - CON_DX, 0.700, -2.655), 0.046],
+      [new THREE.Vector3(-0.235, 0.960, -2.440), new THREE.Vector3(-0.335, 0.690, -2.560), 0.056],
+      [new THREE.Vector3(0.235, 0.960, -2.440), new THREE.Vector3(0.335, 0.690, -2.560), 0.056],
+      [new THREE.Vector3(-0.335, 0.690, -2.560), new THREE.Vector3(-CON_X, 0.640, THR_Z + 0.030), 0.048],
+      [new THREE.Vector3(0.335, 0.690, -2.560), new THREE.Vector3(CON_X, 0.700, STICK_Z + 0.005), 0.046],
     ];
     for (const [from, to, radius] of arms) {
       const dir = new THREE.Vector3().subVectors(to, from);
@@ -1148,7 +1194,7 @@ export function createCockpit() {
       const q = new THREE.Quaternion().setFromUnitVectors(Y_UP, dir.clone().normalize());
       const mid = from.clone().addScaledVector(dir, 0.5);
       g.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
-      bArms.parts.push(g);
+      bArms.parts.push(g.index ? g.toNonIndexed() : g);
     }
     bArms.build(firstPersonBody, 'pilotArms');
   }
@@ -1278,7 +1324,7 @@ export function createCockpit() {
     stick.rotation.x = (f.controls?.pitch || 0) * 0.18;
     stick.rotation.z = -(f.controls?.roll || 0) * 0.14;
     pedals.rotation.x = yaw * 0.06;
-    pedals.position.z = -2.970 + yaw * 0.015;
+    pedals.position.z = PEDAL_Z + yaw * 0.015;
     // lever throws forward/down to extend, up to retract
     gearHandle.rotation.x = 0.45 * (1 - clamp01(f.gearPos ?? 0));
 

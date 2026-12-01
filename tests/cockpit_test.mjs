@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { computeCockpitIndicators, createCockpit } from '../src/aircraft/cockpit.js';
+import { CONFIG } from '../src/config.js';
 
 let checks = 0;
 const failures = [];
@@ -177,7 +178,8 @@ function flight(over = {}) {
   ok(cockpit.hudGlass === cockpit.group.getObjectByName('hudGlass'),
     'cockpit.hudGlass is the named combiner mesh');
 
-  // Placement: MIP plate 0.70 × 0.42 tilted −0.262 at (0, 0.726, −3.22).
+  // Placement (reference layout, refs 12/16): MIP tilted −0.262 at (0, 0.726, −3.22),
+  // 0.65 m wide upper field over two knee arches and a centre pedestal.
   const mip = cockpit.group.getObjectByName('mainInstrumentPanel');
   ok(Math.abs(mip.rotation.x + 0.262) < 1e-6, 'MIP tilt is −0.262 rad',
     String(mip.rotation.x));
@@ -185,9 +187,14 @@ function flight(over = {}) {
     'MIP sits at (0, 0.726, −3.22)', mip.position.toArray().join(','));
   const sl = cockpit.group.getObjectByName('mfdScreenL');
   const sr = cockpit.group.getObjectByName('mfdScreenR');
-  ok(Math.abs(Math.abs(sl.position.x) - 0.205) < 1e-6
-    && Math.abs(Math.abs(sr.position.x) - 0.205) < 1e-6,
-    'MFDs flank the centre column at x = ±0.205 (Block 50 layout)', `${sl.position.x}/${sr.position.x}`);
+  ok(Math.abs(Math.abs(sl.position.x) - 0.180) < 1e-6
+    && Math.abs(Math.abs(sr.position.x) - 0.180) < 1e-6,
+    'MFDs flank the centre pedestal at x = ±0.180 (measured from refs 12/16)', `${sl.position.x}/${sr.position.x}`);
+  {
+    const plateBox = cockpit.group.getObjectByName('mipPlate').geometry.boundingBox;
+    const w = plateBox.max.x - plateBox.min.x;
+    ok(w > 0.62 && w < 0.68, 'MIP plate is ~0.65 m wide', w.toFixed(3));
+  }
   const glass = cockpit.group.getObjectByName('hudGlass');
   const hudGroup = cockpit.group.getObjectByName('hud');
   ok(!!hudGroup && close(hudGroup.position.y, 1.24) && close(hudGroup.position.z, -3.15),
@@ -195,11 +202,30 @@ function flight(over = {}) {
     hudGroup ? hudGroup.position.toArray().join(',') : 'missing');
   ok(glass.parent === hudGroup, 'hudGlass rides the HUD group');
   const ded = cockpit.group.getObjectByName('ded');
-  ok(close(ded.position.y, 0.948) && close(ded.position.z, -3.168),
-    'DED sits on the ICP plinth, not the right eyebrow', ded.position.toArray().join(','));
+  ok(close(ded.position.x, 0.160) && close(ded.position.y, 0.972) && close(ded.position.z, -3.165),
+    'DED sits top right of the ICP, above the right MFD (refs 12/16)', ded.position.toArray().join(','));
+  const icpGroup = cockpit.group.getObjectByName('icp');
+  ok(icpGroup.position.z > mip.position.z + 0.10,
+    'ICP stands proud of the main panel, toward the pilot', String(icpGroup.position.z));
   const seat = cockpit.group.getObjectByName('ejectionSeat');
-  ok(close(seat.position.y, 0.28) && close(seat.position.z, -2.36),
-    'ACES II seat pan is at (0, 0.280, −2.360)', seat.position.toArray().join(','));
+  ok(close(seat.position.y, 0.41) && close(seat.position.z, -2.81),
+    'ACES II seat pan is at (0, 0.410, −2.810)', seat.position.toArray().join(','));
+  {
+    // The headrest is right behind the design eye (it used to be 0.5 m aft).
+    seat.updateWorldMatrix(true, true);
+    const shell = cockpit.group.getObjectByName('seatShell');
+    const p = shell.geometry.attributes.position;
+    const eyeY = CONFIG.camera.cockpitEyeY;
+    const eyeZ = CONFIG.camera.cockpitEyeZ;
+    let nearestBehind = Infinity;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i) + seat.position.y;
+      const z = p.getZ(i) + seat.position.z;
+      if (Math.abs(y - eyeY) < 0.12 && z > eyeZ) nearestBehind = Math.min(nearestBehind, z - eyeZ);
+    }
+    ok(nearestBehind > 0.22 && nearestBehind < 0.34,
+      'headrest sits 0.22..0.34 m behind the design eye', nearestBehind.toFixed(3));
+  }
 
   // update() must run in headless Node for cockpit and external frames.
   let threw = null;
@@ -279,8 +305,8 @@ function flight(over = {}) {
     ok(!!p, `cockpit exposes ${nm}`);
     if (!p) continue;
     ok(close(p.rotation.y, Math.PI / 2), `${nm} faces inboard (rot.y = +π/2)`, String(p.rotation.y));
-    ok(Math.abs(Math.abs(p.position.x) - 0.4836) < 1e-6,
-      `${nm} sits flush on the fairing face (|x| = 0.4836)`, String(p.position.x));
+    ok(Math.abs(Math.abs(p.position.x) - 0.4386) < 1e-6,
+      `${nm} sits flush on the fairing face (|x| = 0.4386, tub wall at 0.43)`, String(p.position.x));
   }
 
   // (5)-(7) Source-level contracts for the coaming cheeks, the standby ADI and
