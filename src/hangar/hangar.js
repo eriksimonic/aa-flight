@@ -11,7 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createF16, updateF16Visual } from '../aircraft/f16.js';
 import { createCockpit } from '../aircraft/cockpit.js';
-import { createApron, createSkyDome, TIME_OF_DAY } from './hangar_scene.js';
+import { createApron, createSkyDome, TIME_OF_DAY, GROUND_MODES, createGroundDebugMaterials } from './hangar_scene.js';
 import { CONFIG } from '../config.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { LENS_GLSL } from '../sim/lens.js';
@@ -118,6 +118,19 @@ const lensPass = new ShaderPass({
 });
 composer.addPass(lensPass);
 
+// ---- ground debug mode (I-C65) ---------------------------------------------
+const apronMat = apron.material;
+const groundDbg = createGroundDebugMaterials();
+let ground = 'default';
+function applyGround(mode) {
+  ground = GROUND_MODES.includes(mode) ? mode : 'default';
+  apron.material = ground === 'default' ? apronMat : groundDbg[ground];
+  if (ground !== 'default') sky.setColors(groundDbg.skyColor, groundDbg.skyColor, groundDbg.skyColor);
+  else if (typeof tod === 'string') { const p = TIME_OF_DAY[tod]; sky.setColors(p.zenith, p.horizon, p.ground); }
+  if (typeof updateButtons === 'function' && document.getElementById('ground')) updateButtons();
+}
+function setGround(mode) { applyGround(mode); }
+
 // ---- lighting presets ----------------------------------------------------
 let tod = 'day';
 function applyTimeOfDay(name) {
@@ -133,6 +146,7 @@ function applyTimeOfDay(name) {
   renderer.toneMappingExposure = p.exposure;
   bloom.strength = p.bloom;
   apron.material.color.setHex(p.apron);
+  applyGround(ground);
   // Neutral studio reflections (low intensity) so paint and canopy pick up
   // highlights; the hemisphere + sun do the main lighting, as in the game.
   if (!scene.environment && new URLSearchParams(location.search).get('env') !== '0') {
@@ -200,8 +214,10 @@ function mkButtons(host, names, onClick) {
 }
 mkButtons($('cams'), Object.keys(CAMS), setCam);
 mkButtons($('tod'), Object.keys(TIME_OF_DAY), applyTimeOfDay);
+mkButtons($('ground'), GROUND_MODES, setGround);
 
 function updateButtons() {
+  for (const b of $('ground').children) b.classList.toggle('on', b.dataset.v === ground);
   for (const b of $('cams').children) b.classList.toggle('on', b.dataset.v === camMode);
   for (const b of $('tod').children) b.classList.toggle('on', b.dataset.v === tod);
   $('ab').classList.toggle('on', flight.afterburner);
@@ -286,6 +302,68 @@ function partNameOf(obj) {
 // Meshes only (sprites need a camera on the raycaster and throw without one).
 const probeMeshes = [];
 jet.traverse((o) => { if (o.isMesh) probeMeshes.push(o); });
+// ---- hide parts (I-C65) ----------------------------------------------------
+// Parts are named like the F8 annotator reports them (partNameOf); 'glass' is a
+// pseudo-part covering every transparent, non-additive material (canopy, HUD glass).
+const partObjs = new Map(); // name -> Set<Object3D>
+const glassMeshes = [];
+const hidden = new Set();
+function isGlass(m) {
+  const mats = Array.isArray(m.material) ? m.material : [m.material];
+  return mats.some((x) => x && x.transparent && x.blending !== THREE.AdditiveBlending && x.opacity < 1);
+}
+for (const m of probeMeshes) {
+  const name = partNameOf(m);
+  let o = m;
+  while (o && o !== jet && o.name !== name) o = o.parent;
+  if (!partObjs.has(name)) partObjs.set(name, new Set());
+  partObjs.get(name).add(o === jet || !o ? m : o);
+  if (isGlass(m)) glassMeshes.push(m);
+}
+const PART_NAMES = ['glass', ...[...partObjs.keys()].sort()];
+function applyHidden() {
+  // Runs every frame after updateF16Visual so store/gear visibility logic cannot undo it.
+  for (const n of hidden) {
+    if (n === 'glass') for (const m of glassMeshes) m.visible = false;
+    else if (partObjs.has(n)) for (const o of partObjs.get(n)) o.visible = false;
+  }
+}
+const partBoxes = new Map();
+function syncPartBoxes() { for (const [n, cb] of partBoxes) cb.checked = !hidden.has(n); }
+function setHidden(names) {
+  const prev = new Set(hidden);
+  hidden.clear();
+  for (const n of names) if (PART_NAMES.includes(n)) hidden.add(n);
+  // Unhidden parts: force visible; updateF16Visual re-applies its own rules next frame.
+  for (const n of prev) {
+    if (hidden.has(n)) continue;
+    if (n === 'glass') for (const m of glassMeshes) m.visible = true;
+    else for (const o of partObjs.get(n) || []) o.visible = true;
+  }
+  applyHidden();
+  syncPartBoxes();
+}
+for (const n of PART_NAMES) {
+  const lab = document.createElement('label');
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = true;
+  cb.addEventListener('change', () => {
+    const next = new Set(hidden);
+    if (cb.checked) next.delete(n); else next.add(n);
+    setHidden(next);
+  });
+  lab.append(cb, n);
+  $('parts').appendChild(lab);
+  partBoxes.set(n, cb);
+}
+$('showAll').addEventListener('click', () => setHidden([]));
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('ground')) applyGround(q.get('ground'));
+  if (q.has('hide')) setHidden(q.get('hide').split(',').map((s) => s.trim()).filter(Boolean));
+}
+
 function visibleChain(obj) {
   for (let o = obj; o; o = o.parent) if (!o.visible) return false;
   return true;
@@ -341,6 +419,8 @@ const app = {
       },
       stores: { aim9: flight.loadout.aim9, mk82: flight.loadout.mk82, bffg: flight.loadout.bffg },
       timeOfDay: tod,
+      ground,
+      hide: [...hidden],
       afterburner: flight.afterburner,
       throttle: +flight.throttle.toFixed(2),
     };
@@ -382,6 +462,7 @@ function frame() {
   const inCockpit = !!CAMS[camMode].cockpit;
   flight.quaternion.copy(jet.quaternion);
   updateF16Visual(jet, flight, dt, inCockpit ? 'cockpit' : 'chase', true);
+  applyHidden();
   cockpit.update(dt, flight, {
     cockpitView: inCockpit,
     night: tod === 'night' ? 1 : tod === 'dusk' ? 0.45 : 0,

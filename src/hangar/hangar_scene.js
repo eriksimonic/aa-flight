@@ -61,6 +61,27 @@ export function createSkyDome() {
   };
 }
 
+/** Debug ground modes (I-C65): loud ground + sky so see-through holes show up. */
+export const GROUND_MODES = ['default', 'checker', 'magenta'];
+export function createGroundDebugMaterials() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  // 2x2 cells of 1 m each (the texture repeats every 2 m).
+  ctx.fillStyle = '#ff00ff'; ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = '#00d000'; ctx.fillRect(0, 0, 32, 32); ctx.fillRect(32, 32, 32, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(320, 320); // circle UVs span the 640 m diameter
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return {
+    checker: new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }),
+    magenta: new THREE.MeshBasicMaterial({ color: 0xff00ff, toneMapped: false }),
+    skyColor: 0x00e5ff,
+  };
+}
+
 /** Concrete apron with expansion joints and a yellow taxi line. */
 export function createApron() {
   const c = document.createElement('canvas');

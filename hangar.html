@@ -20,6 +20,7 @@
     button { background: #1b232a; color: #d6e0e6; border: 1px solid #34404a; border-radius: 3px; padding: 3px 7px; font: inherit; cursor: pointer; }
     button:hover { border-color: #5cf6ff; }
     button.on { background: #24414a; border-color: #5cf6ff; color: #fff; }
+    #parts label { display: flex; align-items: center; gap: 5px; margin: 1px 0; color: #9fb0bb; cursor: pointer; }
     #hint { position: fixed; bottom: 10px; right: 12px; color: #6e7c86; font-size: 11px; text-align: right; }
   </style>
 </head>
@@ -52,6 +53,13 @@
     <div class="row"><label>Mk-82</label><input id="mk82" type="range" min="0" max="6" step="1" value="6"><output id="mk82V"></output></div>
     <div class="row"><label>BFFG-9000</label><input id="bffg" type="range" min="0" max="2" step="1" value="2"><output id="bffgV"></output></div>
     <div class="btns"><button id="rearm">REARM</button><button id="clean">CLEAN WING</button></div>
+
+    <h2>GROUND (debug)</h2>
+    <div class="btns" id="ground"></div>
+
+    <h2>PARTS (hide)</h2>
+    <div class="btns"><button id="showAll">ALL</button></div>
+    <div id="parts"></div>
   </div>
   <div id="hint">drag: orbit · right-drag: pan · wheel: zoom<br>cockpit view: drag to look around</div>
   <script type="module" src="./src/hangar/hangar.js"></script>

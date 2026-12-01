@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { falconDevBridgePlugin } from './mcp/vite_plugin.mjs';
 import { annotationsDevPlugin } from './mcp/annotations.mjs';
@@ -103,7 +104,9 @@ export default defineConfig({
     // .temp/ holds agent worktrees (.temp/wt/*, each a full checkout), shot runs and
     // caches; watching it exhausts the inotify limit (ENOSPC). Dev plugins that need
     // .temp/ use their own fs.watch.
-    watch: { ignored: ['**/.temp/**', '**/__pycache__/**'] },
+    // Root-relative on purpose (I-C66): a bare '**/.temp/**' also matched every file of a
+    // worktree living in .temp/wt/<name>/, so that worktree's own server never saw edits.
+    watch: { ignored: [path.join(path.dirname(fileURLToPath(import.meta.url)), '.temp', '**'), '**/__pycache__/**'] },
   },
   build: {
     // three.js alone is ~590 kB minified even tree-shaken, so the vendor chunk
