@@ -894,6 +894,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | OPEN (catalog batch 20261201; no go yet) |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | OPEN (catalog batch 20261201; no go yet) |
 | I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | OPEN (catalog batch 20261201; no go yet) |
+| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | OPEN (catalog batch 20261201; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1175,5 +1176,15 @@ Timestamps below are the transcript times (UTC, as recorded).
   2. right forward fuselage side below the rail: a dark wedge of the cockpit tub shows through the grey skin. PART cockpitDark (local x 0.54 y 0.43 z -3.60).
 - Expected: the cockpit interior (tub, glareshield, side consoles) fits inside the forebody cross-section at every station (|x| below the skin half-width with a small margin), so nothing pierces the skin from outside; the in-cockpit view must still look right (check the cockpit camera after narrowing).
 - Related: I-C50 (canopy sill gaps on the same side; likely the same forebody/cockpit fit problem), I-C49 (canopy coverage from inside).
+- Status: OPEN (catalog batch 20261201; no go yet).
+
+### I-C55 Hangar F-16: clipping at the nose / intake junction
+- Source: annotation 20261201-183442-ejz (hangar.html, camera -2,1,-10 hdg 170 pitch -1 fov 38: low, in front and slightly left of the nose).
+- User said: "more clipping"
+- Marks:
+  1. pin under the left side of the radome, at the top of the chin intake: a flat dark plate (intake upper lip / splitter) sticks out sideways past the nose and the radome underside, with the radome base intersecting it. The mark ray reported "sky" (it slipped between the parts), so there is an open gap there too.
+- Also visible in the shot (not marked, note for the pass): the radome's rear edge steps against the forebody skin instead of blending; the intake mouth reads as a flat black oval.
+- Expected: the radome, forebody and chin intake lip meet cleanly; the splitter/upper lip stays within the intake width and tucks under the forebody; no gaps between them.
+- Related: I-C50/I-C54 (forebody fit), I-C51.
 - Status: OPEN (catalog batch 20261201; no go yet).
 
