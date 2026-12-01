@@ -888,7 +888,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C46 | Workers in tmux: watchable, messageable, easier to manage | LANDED-UNVERIFIED (worker.sh + worker_hook.mjs; smoke-tested start/tell/wait/ls) |
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
-| I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | LANDED-UNVERIFIED (703601e) |
+| I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | LANDED-UNVERIFIED (703601e, cb1c811) |
 | I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | LANDED-UNVERIFIED (12ba17e + 9fed959 + pf5_canopy aftTurtleDeck; ray-cast verified both sides), user to check in hangar |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
@@ -907,6 +907,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
 | I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
+| I-C68 | Gun firing shakes the camera far too hard | OPEN (no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1405,3 +1406,9 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### I-C49 landed 703601e (af_canopy)
 - Inner canopy shell writes its depth clamped to the near plane, so it covers the whole frame at FOV 100/140 in every look direction (node check 100%; before: 31% ahead, 0% up). Glass: 1.8% base dimming, fresnel sky sheen, procedural scratches + sun haze, near zero at night; outside glass 0.62x face-on to 1.75x grazing. Strengths are untuned guesses (uniforms uBase, uFresnel, uScratchAmt, uHaze). Not checked in flight at night.
 - Regression report (user, after 703601e): "with the canopy fix we lost the effect of the glass that we had before now it looks like we do not have a canopy at ll." Cause candidate: inner glass base dimming cut from a 3.5% olive haze to 1.8% with only grazing fresnel/scratches, so the face-on view reads as no glass. Go given ("yes tunable parameters"); worker af_canopy2 (Sonnet, spec .temp/tasks/af_canopy2.md): keep the full-frame coverage, restore the earlier tint/haze as the baseline, and expose uBase/uTint/uFresnel/uScratchAmt/uHaze as live tunables for the user to set.
+- I-C49 follow-up landed cb1c811 (af_canopy2 + primary tuning): inner glass adds tint (uTint x tint x base) again; defaults base 0.10, tint 2, fresnel 0.6, scratches 0.12, haze 0.06 picked from a headless COCKPIT day/dusk/night sweep vs 703601e^ (.temp/tasks/af_canopy2_shots/{old,main,new,A,B}); live tunables group "canopy" (base, tint, fresnel, scratches, haze, outFace) for the user to set.
+
+### I-C68 Gun firing camera shake far too strong
+- User (typed, 2026-12-01): "another defect shting the gun the plane shakes like a mad dog I don't know if this is ral if i would be the plane would fall apart."
+- Cause candidate: `src/app/flight_loop.js:226` adds `juice.addImpulse(0.16, 0.14)` for every fired gun step; `src/sim/juice.js` sums up to 24 overlapping impulses, so a held burst stacks to several times one punch, and the camera moves `shake * 1.6` m at ~50 Hz plus roll.
+- Plan (no go yet): while the trigger is held the gun drives one capped sustained vibration (small, fast buzz, mostly in the cockpit view, almost no roll) instead of stacking impulses, with a short punch only at burst start; strength exposed as a live tunable (juice.gunShake) for the user to set.
