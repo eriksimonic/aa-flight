@@ -1,5 +1,6 @@
 // Shared exterior materials for the F-16C (one instance per finish).
 import * as THREE from 'three';
+import { defineTunable, bindUniform } from '../../core/tunables.js';
 import { createAirframeTexture, createWingTexture } from './textures.js';
 
 export function createF16Materials() {
@@ -62,11 +63,12 @@ export function createF16Materials() {
   });
   glassMat.onBeforeCompile = (shader) => {
     shader.uniforms.uScratch = { value: scratchTex };
+    shader.uniforms.uOutFace = canopyGlassEnv.uOutFace;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCanopyPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCanopyPos = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vCanopyPos;\nuniform sampler2D uScratch;\n${CANOPY_UV_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vCanopyPos;\nuniform sampler2D uScratch;\nuniform float uOutFace;\n${CANOPY_UV_GLSL}`)
       .replace('#include <opaque_fragment>', /* glsl */`
         {
           float cNdv = abs(dot(normalize(normal), normalize(vViewPosition)));
@@ -75,11 +77,11 @@ export function createF16Materials() {
           vec3 cSpec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
           float cSpecL = dot(cSpec, vec3(0.2126, 0.7152, 0.0722));
           outgoingLight *= 1.0 + cScr * 0.3;
-          diffuseColor.a = clamp(diffuseColor.a * mix(0.62, 1.75, cFres) + cScr * 0.045 + cSpecL * 0.8, 0.0, 1.0);
+          diffuseColor.a = clamp(diffuseColor.a * mix(uOutFace, 1.75, cFres) + cScr * 0.045 + cSpecL * 0.8, 0.0, 1.0);
         }
         #include <opaque_fragment>`);
   };
-  glassMat.customProgramCacheKey = () => 'f16-canopy-glass-v1';
+  glassMat.customProgramCacheKey = () => 'f16-canopy-glass-v2';
 
   const canopyInnerMat = createCanopyInnerMaterial(scratchTex);
   const frameMat = new THREE.MeshStandardMaterial({
@@ -102,7 +104,27 @@ export const canopyGlassEnv = {
   uLight: { value: 1 },
   uSun: { value: 1 },
   uSunDir: { value: new THREE.Vector3(0.45, 0.78, 0.42).normalize() },
+  uOutFace: { value: 1.0 },
+  uTintAmt: { value: 2.0 },
+  uBase: { value: 0.10 },
+  uFresnel: { value: 0.6 },
+  uScratchAmt: { value: 0.12 },
+  uHaze: { value: 0.06 },
 };
+
+// Live tunables (group "canopy"); defaults = the restored glass look.
+const G_CANOPY = 'canopy';
+for (const [id, u, spec] of [
+  ['canopy.base', 'uBase', { label: 'Cockpit glass base dimming', default: 0.10, min: 0, max: 0.5, step: 0.005 }],
+  ['canopy.tint', 'uTintAmt', { label: 'Cockpit glass tint colour strength', default: 2, min: 0, max: 4, step: 0.05 }],
+  ['canopy.fresnel', 'uFresnel', { label: 'Cockpit glass fresnel', default: 0.6, min: 0, max: 1, step: 0.01 }],
+  ['canopy.scratches', 'uScratchAmt', { label: 'Cockpit glass scratches', default: 0.12, min: 0, max: 0.6, step: 0.005 }],
+  ['canopy.haze', 'uHaze', { label: 'Cockpit glass haze', default: 0.06, min: 0, max: 0.3, step: 0.005 }],
+  ['canopy.outFace', 'uOutFace', { label: 'Outside glass face-on opacity factor', default: 1, min: 0, max: 3, step: 0.05 }],
+]) {
+  defineTunable(id, { group: G_CANOPY, ...spec });
+  bindUniform(id, canopyGlassEnv[u]);
+}
 
 /** Object-space position -> scratch UV (wraps around the bubble, runs along Z). */
 const CANOPY_UV_GLSL = /* glsl */`
@@ -192,10 +214,11 @@ export function createCanopyInnerMaterial(scratchTex = getCanopyScratchTexture()
     uniforms: {
       uTint: { value: new THREE.Color(0xb8b090) },
       uSheen: { value: new THREE.Color(0xdde8f0) },
-      uBase: { value: 0.018 },
-      uFresnel: { value: 0.20 },
-      uScratchAmt: { value: 0.07 },
-      uHaze: { value: 0.010 },
+      uBase: canopyGlassEnv.uBase,
+      uFresnel: canopyGlassEnv.uFresnel,
+      uScratchAmt: canopyGlassEnv.uScratchAmt,
+      uHaze: canopyGlassEnv.uHaze,
+      uTintAmt: canopyGlassEnv.uTintAmt,
       uScratch: { value: scratchTex },
       uLight: canopyGlassEnv.uLight,
       uSun: canopyGlassEnv.uSun,
@@ -232,6 +255,7 @@ export function createCanopyInnerMaterial(scratchTex = getCanopyScratchTexture()
       uniform float uFresnel;
       uniform float uScratchAmt;
       uniform float uHaze;
+      uniform float uTintAmt;
       uniform float uLight;
       uniform float uSun;
       uniform vec3 uSunDir;
@@ -263,8 +287,8 @@ export function createCanopyInnerMaterial(scratchTex = getCanopyScratchTexture()
         float lit = 0.45 + 2.4 * uSun * sunAlign;
         float scratch = (s1.r + s2 * 0.5) * uScratchAmt * lit;
         float haze = (0.5 + 0.5 * s1.g) * uHaze * lit;
-        vec3 add = uLight * (reflCol * fres * uFresnel + uSheen * (scratch + haze));
-        float transmit = 1.0 - clamp(uBase + fres * uFresnel * 0.8 + scratch * 0.5, 0.0, 0.5);
+        vec3 add = uLight * (uTint * uTintAmt * uBase + reflCol * fres * uFresnel + uSheen * (scratch + haze));
+        float transmit = 1.0 - clamp(uBase + fres * uFresnel * 0.8 + scratch * 0.5, 0.0, 0.6);
         gl_FragColor = vec4(add, transmit);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
