@@ -899,6 +899,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be rudder part + hinge), user to check in hangar |
 | I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | OPEN: f80a32f landed; user j71: move BFFGs 20% forward (catalog, no go yet) |
+| I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
+| I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | OPEN (catalog batch 20261201b; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1239,4 +1241,19 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Mark 1 → **I-C59**: on the left BFFG (bffg_L local x -1.85 y -0.48 z 0.70), now under the wing in front of the main gear. Move the BFFGs (and their pylons) forward by 20% (read as: ~20% of the store/pylon length, about 0.5-0.6 m forward; confirm at go if unclear). Keep them clear of the main gear and TER/tank.
 - Marks 2 + 3 → **I-C50 (left side)**: just behind the aft end of the canopy on the LEFT side, where the canopy rail/sill meets the spine and fuselage side (fuselage local x -0.43 y 0.60 z -0.80; mark 2 ray went to sky, so there is a real hole). Small missing triangles, see-through. The right-side fix (19c40a3) was not mirrored or does not cover this station.
 - Status: OPEN (catalog, no go yet).
+
+### I-C60 Panel textures: replace with gen-AI panel textures
+- Source: annotation 20261201-185811-wbp (hangar.html, camera -3,6,11 hdg 15 pitch -19 fov 38: above and behind the left wing, looking forward over the tail).
+- User said: "bad texture use gen ai to generate textures for pannels.\n6 7 transparent"
+- Marks (texture): 1 = vertical fin, both sides (mark ray hit sky past the fin edge); 2 = left wing upper surface (wingL x -2.49 y 0.08 z 0.92); 3 = left stabilator (stabL x -1.21 y -0.03 z 5.46); 4 = right stabilator; 5 = right wing outboard (wingR x 3.94 y 0.05 z 2.29).
+- What's wrong (seen): the current procedural panel atlas (`src/aircraft/f16/textures.js`) reads as a flat grey sheet with a regular grid of thin rectangles and dark crosses. It looks like graph paper, not panels: no plate tonal variation, no fasteners in rows, no wear/streaks, and the same pattern repeats on fin, wings and stabs.
+- Expected: believable panel surfaces using gen-AI (parked SDXL texgen, `scripts/texgen.sh`): tileable panel/plate detail, rivet rows, subtle tonal variation per panel, weathering/grime streaks and some bare-aluminium wear, blended over correct per-part UVs so panel lines line up with each part's shape. Same plan as the texturing half of I-C57 (code draws the panel-line layout; gen AI supplies tileable detail/weathering mixed in with masks).
+- Related: I-C57 (solid-mesh rebuild + texturing proposal); decide at go whether I-C60 runs on the current meshes first.
+- Status: OPEN (catalog batch 20261201b; no go yet).
+
+### I-C61 AIM-9 tail fins see-through
+- Source: annotation 20261201-185811-wbp, marks 6 and 7.
+- Marks: 6 = tail fins of the left outboard AIM-9 (aim9_outboard_L); 7 = tail fins of the left wingtip AIM-9 (aim9_wingtip_L). Both mark rays went to the sky, so the fins are single-sided/transparent from this view.
+- Expected: AIM-9 fins solid from every angle (thickness or double-sided, correct winding); check canards and the right-side missiles too. Code: `stores.js` buildAim9x / finGeo / finCross.
+- Status: OPEN (catalog batch 20261201b; no go yet).
 
