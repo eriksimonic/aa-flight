@@ -437,7 +437,8 @@ ok(ud.nozzlePetals.length === 2, 'nozzle iris rings are wired', String(ud.nozzle
   // Fire one of each through the real weapon system.
   const shooter = { position: new THREE.Vector3(0, 3000, 0), velocity: new THREE.Vector3(0, 0, -200),
     quaternion: new THREE.Quaternion(), onGround: false };
-  const tipR = st.aim9[3];
+  // aim9[] is wingtips first (0 = left, 1 = right), then outboard (2 = left, 3 = right).
+  const outR = st.aim9[3];
   for (const type of ['AIM9', 'MK82', 'BFFG']) {
     ws.selectWeapon(type);
     for (const k of Object.keys(ws._cooldown)) ws._cooldown[k] = 0;
@@ -446,7 +447,7 @@ ok(ud.nozzlePetals.length === 2, 'nozzle iris rings are wired', String(ud.nozzle
   }
   sync();
   ok(visible() === '3,5,1', 'each fired round disappears from its station', visible());
-  ok(tipR.visible === false, 'first AIM-9 leaves the right wingtip rail (where it spawns)');
+  ok(outR.visible === false, 'first AIM-9 leaves the right outboard underwing station (where it spawns)');
   // Release point sits on the hidden store (within its length).
   jet.updateMatrixWorld(true);
   const hiddenMk = st.mk82.find((m) => !m.visible);

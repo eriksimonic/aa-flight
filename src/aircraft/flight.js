@@ -29,6 +29,10 @@ const G_LIMIT_POS_STORES = 6.5;
 const AOA_LIMIT_STORES = 0.279;  // rad (~16 deg) high-energy AoA cap
 const ROLL_SCALE_STORES = 0.76;  // wing/pylon roll inertia penalty
 
+// External 370-gal drop tank on its swept pylon (per tank, empty).
+const TANK_MASS_KG = 150;        // ≈ 330 lb
+const TANK_DRAG_CD = 0.0055;     // ≈ 2.5 × Mk-82 parasite drag (0.0022 each)
+
 // F-16C Block 50 operating weight empty, kg.
 const EMPTY_MASS_KG = 8570;
 const LB_TO_KG = 0.45359237;
@@ -199,7 +203,8 @@ export class FlightModel {
    * Live stores/fuel coupling. Updates mass, parasitic store drag and the
    * FLCS stores mode (CAT I / CAT III). Allocation-free; safe to call each
    * time the loadout changes (and never required for the baseline airframe).
-   * @param {{fuelLb?:number, aim9?:number, mk82?:number, bffg?:number}} loadout
+   * The fuel inside the drop tanks is in the fuel system (sim/fuel.js), not here.
+   * @param {{fuelLb?:number, aim9?:number, mk82?:number, bffg?:number, tanks?:boolean}} loadout
    */
   setLoadout(loadout) {
     if (!loadout) return;
@@ -207,15 +212,21 @@ export class FlightModel {
     const aim9 = Math.max(0, loadout.aim9 || 0);
     const mk82 = Math.max(0, loadout.mk82 || 0);
     const bffg = Math.max(0, loadout.bffg || 0);
+    const tanks = loadout.tanks === true;
+    const tankCount = tanks ? 2 : 0;
     // Live store counts drive the exterior model (f16/stores.js hides each
     // store the moment its round leaves the jet). Reused object: no garbage.
-    if (!this.loadout) this.loadout = { aim9: 0, mk82: 0, bffg: 0 };
+    if (!this.loadout) this.loadout = { aim9: 0, mk82: 0, bffg: 0, tanks: false };
     this.loadout.aim9 = aim9;
     this.loadout.mk82 = mk82;
     this.loadout.bffg = bffg;
-    this.storesMassKg = aim9 * 85 + mk82 * 241 + bffg * 650;
-    this.storesDragCd = aim9 * 0.0008 + mk82 * 0.0022 + bffg * 0.0042;
+    this.loadout.tanks = tanks;
+    // Empty 370-gal tank + swept pylon ≈ 330 lb (150 kg) each.
+    this.storesMassKg = aim9 * 85 + mk82 * 241 + bffg * 650 + tankCount * TANK_MASS_KG;
+    // Tank + pylon parasite drag ≈ 2.5 × Mk-82 (0.0022 each) per side.
+    this.storesDragCd = aim9 * 0.0008 + mk82 * 0.0022 + bffg * 0.0042 + tankCount * TANK_DRAG_CD;
     this.massKg = EMPTY_MASS_KG + fuelLb * LB_TO_KG + this.storesMassKg;
+    // Drop tanks alone do not change the FLCS mode: only A/G stores do.
     this.catMode = (mk82 > 0 || bffg > 0) ? 'CAT III' : 'CAT I';
   }
 

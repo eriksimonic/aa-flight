@@ -7,9 +7,10 @@
 //
 // Every expendable store is ONE mesh (multi-material groups) so it can be
 // hidden the moment the round leaves the jet: updateStores() maps the live
-// ammo counts (flight.loadout = { aim9, mk82, bffg }) onto the stations in the
-// same order combat/weapons.js releases them. Without a loadout (wingman,
-// menu) the jet shows the full combat load.
+// ammo counts (flight.loadout = { aim9, mk82, bffg, tanks }) onto the stations
+// in the same order combat/weapons.js releases them. Tanks show only when
+// loadout.tanks === true. Without a loadout (wingman) the counts show the full
+// combat load and no tanks.
 import * as THREE from 'three';
 import { createAirfoilSurface, loftRings, mergeParts, part } from './geometry.js';
 import { STATIONS, TER_SLOTS, MK82_Z } from './stations.js';
@@ -193,9 +194,20 @@ function storeMaterials() {
 export function buildStores(group, M) {
   const { bodyMat, wingMatR, darkTrimMat, metalMat } = M;
   const S = storeMaterials();
-  const aim9 = []; // index i is visible while ammo.AIM9 > i
+  const aim9 = []; // index i is visible while ammo.AIM9 > i (wingtips first)
   const mk82 = [];
   const bffg = [];
+  // Racks and tanks are grouped so a whole pylon+hardware set shows or hides
+  // together. The holders carry no transform; updateStores() drives them.
+  const tanks = [];     // per side: 370-gal tank + swept pylon + fins
+  const terRacks = [];  // per side: TER-9A rack + pylon + braces
+  const aim9Racks = []; // outboard underwing LAU-129 pylons/rails (2/8)
+  const bffgRack = [];  // centreline twin adapter + beam + posts
+  const holder = (parent) => {
+    const g = new THREE.Group();
+    parent.add(g);
+    return g;
+  };
 
   const aim9Geo = buildAim9x(S);
   const mk82Geo = buildMk82(S);
@@ -216,6 +228,8 @@ export function buildStores(group, M) {
 
   // ---- 2/8 outboard pylon + LAU-129 + AIM-9X ------------------------------
   const mid = { R: null, L: null };
+  const aim9Rack = holder(group);
+  aim9Racks.push(aim9Rack);
   for (const side of [-1, 1]) {
     const x = side * STATIONS.aim2X;
     const pylon = new THREE.Mesh(createAirfoilSurface({
@@ -224,42 +238,47 @@ export function buildStores(group, M) {
       rootThick: 0.07, tipThick: 0.06, normalAxis: 'x', camber: 0,
     }), bodyMat);
     pylon.position.set(x, 0, 0);
-    group.add(pylon);
+    aim9Rack.add(pylon);
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.07, 1.72), darkTrimMat);
     rail.position.set(x, -0.335, 2.10);
-    group.add(rail);
+    aim9Rack.add(rail);
     const railNose = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.16, 8), metalMat);
     railNose.rotation.x = -Math.PI / 2;
     railNose.position.set(x, -0.335, 1.16);
-    group.add(railNose);
+    aim9Rack.add(railNose);
     mid[side > 0 ? 'R' : 'L'] = place(aim9Geo, x, -0.44, 0.55);
   }
-  aim9.push(mid.L, mid.R, tip.L, tip.R);
+  // Fire order (sides alternate R, L, … from a full load): 4th round = right
+  // outboard, 3rd = left outboard, 2nd = right wingtip, 1st = left wingtip.
+  // So a 2 × AIM-9 load shows the two wingtip rounds (see stations.js).
+  aim9.push(tip.L, tip.R, mid.L, mid.R);
 
   // ---- 3/7 TER-9A with 3 × Mk-82 ----------------------------------------
   const ter = { R: {}, L: {} };
   for (const side of [-1, 1]) {
     const x = side * STATIONS.terX;
+    const rackSet = holder(group);
+    terRacks.push(rackSet);
     const pylon = new THREE.Mesh(createAirfoilSurface({
       rootLE: [0, 0.0, 0.85], rootTE: [0, 0.0, 2.55],
       tipLE: [0, -0.30, 0.98], tipTE: [0, -0.30, 2.40],
       rootThick: 0.10, tipThick: 0.085, normalAxis: 'x', camber: 0,
     }), bodyMat);
     pylon.position.set(x, 0, 0);
-    group.add(pylon);
+    rackSet.add(pylon);
     const rack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 1.42), darkTrimMat);
     rack.position.set(x, -0.37, 1.66);
-    group.add(rack);
+    rackSet.add(rack);
     const rackNose = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 0.22, 4, 1), darkTrimMat);
     rackNose.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
     rackNose.scale.set(1, 1, 0.55);
     rackNose.position.set(x, -0.37, 0.84);
-    group.add(rackNose);
+    rackSet.add(rackNose);
     // Sway-brace pads.
     for (const dz of [-0.42, 0.42]) {
       const brace = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, 0.05), metalMat);
       brace.position.set(x, -0.44, MK82_Z - 0.2 + dz * 0.5);
-      group.add(brace);
+      rackSet.add(brace);
     }
     const k = side > 0 ? 'R' : 'L';
     for (const [slot, s] of Object.entries(TER_SLOTS)) {
@@ -271,13 +290,15 @@ export function buildStores(group, M) {
 
   // ---- 4/6 370-gal tanks on sculpted swept pylons -------------------------
   for (const side of [-1, 1]) {
+    const tankSet = holder(group);
+    tanks.push(tankSet);
     const pylon = new THREE.Mesh(createAirfoilSurface({
       rootLE: [0, 0.03, -0.90], rootTE: [0, 0.03, 0.92],
       tipLE: [0, -0.46, -0.74], tipTE: [0, -0.46, 0.80],
       rootThick: 0.105, tipThick: 0.075, normalAxis: 'x', camber: 0,
     }), bodyMat);
     pylon.position.set(side * STATIONS.tankX, 0.0, 1.30);
-    group.add(pylon);
+    tankSet.add(pylon);
     const tankRings = [
       { z: -2.15, rx: 0.015, ry: 0.015, y: 0 },
       { z: -2.02, rx: 0.065, ry: 0.065, y: 0 },
@@ -294,29 +315,31 @@ export function buildStores(group, M) {
     ];
     const tank = new THREE.Mesh(loftRings(tankRings, 24, { capStart: true, capEnd: true }), wingMatR);
     tank.position.set(side * STATIONS.tankX, -0.700, 0.95);
-    group.add(tank);
+    tankSet.add(tank);
     for (const vert of [0, 1]) {
       const fin = new THREE.Mesh(new THREE.BoxGeometry(vert ? 0.022 : 0.62, vert ? 0.30 : 0.022, 0.34), wingMatR);
       fin.position.set(side * STATIONS.tankX, -0.700, 0.95 + 2.02);
-      group.add(fin);
+      tankSet.add(fin);
     }
   }
 
   // ---- 5 centreline twin adapter + 2 × BFFG-9000 ---------------------------
   {
+    const adapter = holder(group);
+    bffgRack.push(adapter);
     const pylon = new THREE.Mesh(createAirfoilSurface({
       rootLE: [0, -0.70, -1.55], rootTE: [0, -0.62, 0.30],
       tipLE: [0, -0.95, -1.35], tipTE: [0, -0.95, 0.10],
       rootThick: 0.10, tipThick: 0.09, normalAxis: 'x', camber: 0,
     }), bodyMat);
-    group.add(pylon);
+    adapter.add(pylon);
     const beam = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.06, 1.30), darkTrimMat);
     beam.position.set(0, -0.955, -0.62);
-    group.add(beam);
+    adapter.add(beam);
     for (const side of [-1, 1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 1.0), metalMat);
       post.position.set(side * STATIONS.bffgX, -0.95, -0.62);
-      group.add(post);
+      adapter.add(post);
     }
     const L = place(bffgGeo, -STATIONS.bffgX, -1.13, -2.20);
     const R = place(bffgGeo, STATIONS.bffgX, -1.13, -2.20);
@@ -339,10 +362,18 @@ export function buildStores(group, M) {
     }
   }
 
-  return { stores: { aim9, mk82, bffg }, storeMaterials: S };
+  return {
+    stores: { aim9, mk82, bffg, tanks, terRacks, aim9Racks, bffgRack },
+    storeMaterials: S,
+  };
 }
 
-/** Show exactly the stores still on the jet. Missing loadout = full load. */
+/**
+ * Show exactly the stores still on the jet. Missing counts = full combat load
+ * (wingman / menu without telemetry); a missing `tanks` flag = no tanks.
+ * Racks/pylons hide when nothing hangs on them; the wingtip AIM-9 rails are
+ * part of the airframe and never hide. Allocation-free (runs every frame).
+ */
 export function updateStores(ud, loadout) {
   const st = ud.stores;
   if (!st) return;
@@ -350,9 +381,14 @@ export function updateStores(ud, loadout) {
   const a = n(loadout?.aim9, 4);
   const m = n(loadout?.mk82, 6);
   const b = n(loadout?.bffg, 2);
+  const tanks = loadout?.tanks === true;
   for (let i = 0; i < st.aim9.length; i++) st.aim9[i].visible = i < a;
   for (let i = 0; i < st.mk82.length; i++) st.mk82[i].visible = i < m;
   for (let i = 0; i < st.bffg.length; i++) st.bffg[i].visible = i < b;
+  for (let i = 0; i < st.tanks.length; i++) st.tanks[i].visible = tanks;
+  for (let i = 0; i < st.terRacks.length; i++) st.terRacks[i].visible = m > 0;
+  for (let i = 0; i < st.aim9Racks.length; i++) st.aim9Racks[i].visible = a > 2;
+  for (let i = 0; i < st.bffgRack.length; i++) st.bffgRack[i].visible = b > 0;
 }
 
 const ROUND_LENGTH = { AIM9: 3.02, MK82: 2.21, BFFG: 3.30 };

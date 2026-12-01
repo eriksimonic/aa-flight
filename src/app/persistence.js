@@ -6,6 +6,8 @@ import { MISSIONS } from '../combat/missions.js';
 import { clamp } from '../world/noise.js';
 import { parseDateString } from '../sim/time.js';
 import { isAgentShotPage } from '../core/agentshot.js';
+import { normalizeLoadout } from '../aircraft/loadout.js';
+import { aircraftById } from '../aircraft/registry.js';
 
 // Feature 41: localStorage slot holding the last Free Cam pose + environment.
 const LAST_VIEW_KEY = 'falcon.lastView.v1';
@@ -15,6 +17,12 @@ const SETTINGS_KEY = 'falcon.settings.v1';
 // FreeCamController clamps its speed to 15..5000 m/s; mirror that on restore.
 const LAST_VIEW_SPEED_MIN = 15;
 const LAST_VIEW_SPEED_MAX = 5000;
+
+// I-C42 / I-C44: validated loadout and plane from the sticky settings record.
+function readArmament(saved, out) {
+  if (saved.loadout && typeof saved.loadout === 'object') out.loadout = normalizeLoadout(saved.loadout);
+  if (typeof saved.plane === 'string' && aircraftById(saved.plane).id === saved.plane) out.plane = saved.plane;
+}
 
 export class AppPersistenceMethods {
   /**
@@ -117,6 +125,7 @@ export class AppPersistenceMethods {
       if (typeof saved.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.date) && parseDateString(saved.date)) {
         out.date = saved.date;
       }
+      readArmament(saved, out);
       return out;
     } catch {
       return {};
@@ -135,6 +144,9 @@ export class AppPersistenceMethods {
         wind: this.ui?.wind || 'auto',
         hour: Number.isFinite(this.ui?.hour) ? this.ui.hour : 17.6,
         date: this.ui?.date || this.time?.dateString || undefined,
+        // Fall back to the boot-time values so an early save cannot overwrite them.
+        loadout: normalizeLoadout(this.loadout ?? this._savedSettings?.loadout),
+        plane: this.planeId ?? this._savedSettings?.plane,
       };
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
       this._savedSettings = settings;

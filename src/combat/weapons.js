@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../world/noise.js';
 import { aim9Release, mk82Release, bffgRelease } from '../aircraft/f16/stations.js';
 import { createRoundMesh } from '../aircraft/f16/stores.js';
+import { loadoutAmmo } from '../aircraft/loadout.js';
 
 export const WEAPON_TYPES = ['GUN', 'AIM9', 'MK82', 'BFFG'];
 
@@ -156,6 +157,9 @@ export class WeaponSystem {
     this.scene = scene || null;
 
     this.selected = 'GUN';
+    // Ammo table reset() loads. Defaults to DEFAULT_AMMO; the App sets the
+    // pilot's loadout through setLoadout() (game default: CLEAN, no A/G stores).
+    this._ammoTable = { ...DEFAULT_AMMO };
     this.ammo = { ...DEFAULT_AMMO };
     this.projectiles = [];
     this.flares = [];
@@ -188,13 +192,22 @@ export class WeaponSystem {
   }
 
   // ------------------------------------------------------------------ loadout
+  /**
+   * Store the loadout's ammo table (src/aircraft/loadout.js). Takes effect on
+   * the next reset(); the current rounds are not touched.
+   */
+  setLoadout(lo) {
+    this._ammoTable = loadoutAmmo(lo);
+    return this;
+  }
+
   reset() {
     for (const p of this.projectiles) this._disposeMesh(p.mesh);
     for (const f of this.flares) this._disposeMesh(f.mesh);
 
     this.projectiles.length = 0;
     this.flares.length = 0;
-    this.ammo = { ...DEFAULT_AMMO };
+    this.ammo = { ...this._ammoTable };
 
     for (const k of Object.keys(this._cooldown)) this._cooldown[k] = 0;
     this._gunSide = 1;

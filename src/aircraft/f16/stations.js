@@ -26,11 +26,17 @@ export const TER_SLOTS = {
 };
 export const MK82_Z = 1.62; // bomb centre (nose z ≈ 0.52)
 
-/** Release point (aircraft-local) of the next AIM-9, given ammo before firing. */
+/**
+ * Release point (aircraft-local) of the next AIM-9, given ammo before firing.
+ * The outboard underwing rails (2/8) are emptied first (4 → 3 → 2 rounds), so
+ * a 2 × AIM-9 load is always the two wingtip rounds. Sides alternate R, L, …
+ * from a full load, matching the index order in f16/stores.js (aim9[] visible
+ * while i < ammo: index 3 = right outboard, 2 = left outboard, 1 = right
+ * wingtip, 0 = left wingtip).
+ */
 export function aim9Release(side, ammoBefore, out) {
-  // Rounds 1-2 leave the wingtip rails, 3-4 the outboard underwing rails.
-  if (ammoBefore > 2) return out.set(side * 4.95, -0.1, -0.2);
-  return out.set(side * STATIONS.aim2X, -0.62, 0.35);
+  if (ammoBefore > 2) return out.set(side * STATIONS.aim2X, -0.62, 0.35);
+  return out.set(side * 4.95, -0.1, -0.2);
 }
 
 /** Release point of the next Mk-82: shoulders first (outboard, inboard), then bottom. */

@@ -8,6 +8,7 @@ import { loadVipavaLanduse } from '../world/dem/surface_masks.js';
 import { STREET_MESH_RANGE } from '../world/buildings/constants.js';
 import { loadVipavaFootprints } from '../world/dem/footprints_bin.js';
 import { clearSettlementCaches } from '../world/settlements.js';
+import { fuelCapacityLb } from '../sim/fuel.js';
 import { tunePresetForPhone } from '../ui/touch_controls.js';
 
 export class AppTheaterMethods {
@@ -311,12 +312,16 @@ export class AppTheaterMethods {
   }
 
   _startActiveMission(spawn) {
+    // The loadout picked in the menu is what this flight carries (I-C42).
+    const lo = this.loadout;
+    this._flightLoadout = lo;
+    this.weapons.setLoadout(lo);
     this.weapons.reset();
     this.vfx.reset();
     this.targets.clear();
     this.world.buildings.resetDamage();
     this.autopilot.disengage();
-    this.fuel.reset();
+    this.fuel.reset(undefined, fuelCapacityLb(lo?.tanks));
     this.tanker.reset(spawn);
     this.ejection.reset();
     this.traffic.reset(this.aircraft.flight);

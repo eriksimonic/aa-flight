@@ -105,12 +105,12 @@ function strafeBurst(world, pos, diveDeg, speed, shots = 10) {
   ws.selectWeapon('AIM9');
   const a1 = ws.fire(flight);
   ok(a1.fired === true && ws.ammo.AIM9 === 3, 'AIM9 fires and decrements');
-  ok(Math.abs(a1.position.x - 4.95) < 0.01, 'first AIM9 on right wingtip', a1.position.x.toFixed(2));
+  ok(Math.abs(a1.position.x - 3.85) < 0.01, 'first AIM9 leaves the right outboard underwing rail (2/8)', a1.position.x.toFixed(2));
   ok(ws.fire(flight).fired === false, 'AIM9 respects cooldown');
   ws.update(0.9, flight, flatWorld);
   const a2 = ws.fire(flight);
   ok(a2.fired === true && ws.ammo.AIM9 === 2, 'AIM9 fires again after cooldown');
-  ok(Math.abs(a2.position.x + 4.95) < 0.01, 'second AIM9 alternates to left rail', a2.position.x.toFixed(2));
+  ok(Math.abs(a2.position.x + 3.85) < 0.01, 'second AIM9 alternates to the left outboard rail', a2.position.x.toFixed(2));
 
   ws.selectWeapon('MK82');
   const b1 = ws.fire(flight);

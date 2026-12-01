@@ -22,6 +22,13 @@ import * as THREE from 'three';
 
 export const MAX_FUEL_LB = 7000;
 export const BINGO_LB = 1500;
+// Two 370-gal drop tanks: 370 gal × 6.7 lb/gal ≈ 2,480 lb, rounded to 2,500 lb each.
+export const EXTERNAL_TANK_LB = 2500;
+
+/** Total fuel capacity for a loadout: internal tanks, plus two drop tanks when fitted. */
+export function fuelCapacityLb(tanks) {
+  return MAX_FUEL_LB + (tanks === true ? 2 * EXTERNAL_TANK_LB : 0);
+}
 
 // Fuel flow, lb/s.
 export const IDLE_BURN_LB_S = 0.6;
@@ -85,6 +92,8 @@ export class FuelSystem {
     // either `fuel.MAX_FUEL_LB` or `FuelSystem.MAX_FUEL_LB`.
     this.MAX_FUEL_LB = MAX_FUEL_LB;
     this.BINGO_LB = BINGO_LB;
+    // Live capacity: internal only by default, + drop tanks via setCapacity()/reset().
+    this.capacityLb = MAX_FUEL_LB;
     this.fuelLb = MAX_FUEL_LB;
     this.fraction = 1.0;
     this.burnRateLbSec = 0;
@@ -102,11 +111,28 @@ export class FuelSystem {
     return BINGO_LB;
   }
 
-  /** Reset to a known fuel load (default full internal fuel). */
-  reset(fuelLb = MAX_FUEL_LB) {
-    const load = Number.isFinite(fuelLb) ? clamp(fuelLb, 0, MAX_FUEL_LB) : MAX_FUEL_LB;
+  /**
+   * Change the tank capacity (e.g. drop tanks fitted or removed). Fuel above
+   * a smaller capacity is lost; a larger capacity does not add fuel by itself.
+   */
+  setCapacity(lb) {
+    this.capacityLb = Number.isFinite(lb) ? Math.max(0, lb) : MAX_FUEL_LB;
+    this.fuelLb = clamp(this.fuelLb, 0, this.capacityLb);
+    this.fraction = this.capacityLb > 0 ? this.fuelLb / this.capacityLb : 0;
+    this.empty = this.fuelLb <= 0.1;
+    this.bingo = this.fuelLb <= BINGO_LB;
+  }
+
+  /**
+   * Reset to a known fuel load. Default: full tanks at the current capacity.
+   * `capacityLb` (optional) sets the capacity first (loadout with/without tanks).
+   */
+  reset(fuelLb, capacityLb) {
+    if (Number.isFinite(capacityLb)) this.capacityLb = Math.max(0, capacityLb);
+    const cap = this.capacityLb;
+    const load = Number.isFinite(fuelLb) ? clamp(fuelLb, 0, cap) : cap;
     this.fuelLb = load;
-    this.fraction = load / MAX_FUEL_LB;
+    this.fraction = cap > 0 ? load / cap : 0;
     this.burnRateLbSec = 0;
     this.bingo = load <= BINGO_LB;
     this.empty = load <= 0.1;
@@ -149,11 +175,12 @@ export class FuelSystem {
     const refueling = tankerContact === true;
     if (refueling) fuel += AIR_REFUEL_LB_S * step;
 
-    fuel = clamp(fuel, 0, MAX_FUEL_LB);
+    const cap = this.capacityLb;
+    fuel = clamp(fuel, 0, cap);
 
     const wasBingo = this.bingo;
     this.fuelLb = fuel;
-    this.fraction = fuel / MAX_FUEL_LB;
+    this.fraction = cap > 0 ? fuel / cap : 0;
     this.burnRateLbSec = fuel <= 0 ? 0 : flow;
     this.bingo = fuel <= BINGO_LB;
     this.empty = fuel <= 0.1;
@@ -161,7 +188,7 @@ export class FuelSystem {
 
     return {
       fuelLb: this.fuelLb,
-      maxFuelLb: MAX_FUEL_LB,
+      maxFuelLb: this.capacityLb,
       fraction: this.fraction,
       burnRateLbSec: this.burnRateLbSec,
       bingo: this.bingo,

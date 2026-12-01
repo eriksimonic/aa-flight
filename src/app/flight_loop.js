@@ -116,6 +116,8 @@ export class AppLoopMethods {
           lo.aim9 = this.weapons?.ammo?.AIM9 ?? 0;
           lo.mk82 = this.weapons?.ammo?.MK82 ?? 0;
           lo.bffg = this.weapons?.ammo?.BFFG ?? 0;
+          // Tanks are the loadout flown at the last start/respawn (no mid-air change).
+          lo.tanks = (this._flightLoadout ?? this.loadout)?.tanks === true;
           f.setLoadout(lo);
         }
         // Weather mirrors the sky for this frame. The sun direction/colour are
