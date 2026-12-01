@@ -898,12 +898,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be + 12ba17e carved into the fin aerofoil), user to check in hangar |
-| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | IN-PROGRESS (af_geo, Fable): BFFG slides on a fixed pylon |
+| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | LANDED-UNVERIFIED (a6b18fb) |
 | I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | IN-PROGRESS (af_tex, Fable) |
 | I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | LANDED-UNVERIFIED (fefae09 fins + adebb21 closed tail), user to check in hangar |
 | I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
-| I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | IN-PROGRESS (af_geo, Fable): wing move + spec measurements |
+| I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | LANDED-UNVERIFIED (a6b18fb) |
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
 | I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
@@ -1412,3 +1412,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 - User (typed, 2026-12-01): "another defect shting the gun the plane shakes like a mad dog I don't know if this is ral if i would be the plane would fall apart."
 - Cause candidate: `src/app/flight_loop.js:226` adds `juice.addImpulse(0.16, 0.14)` for every fired gun step; `src/sim/juice.js` sums up to 24 overlapping impulses, so a held burst stacks to several times one punch, and the camera moves `shake * 1.6` m at ~50 Hz plus roll.
 - Plan (no go yet): while the trigger is held the gun drives one capped sustained vibration (small, fast buzz, mostly in the cockpit view, almost no roll) instead of stacking impulses, with a short punch only at burst start; strength exposed as a live tunable (juice.gunShake) for the user to set.
+
+### I-C64 / I-C59 landed a6b18fb (af_geo)
+- Wing TE z 3.10->3.40, area 29.3->27.87 m2, semi-span 4.725->4.572, span over rails 9.61 m; stab tip chord 0.60->0.95, tip TE z 7.12; radome 2.21->1.81 m (joint z -5.55); LERX widened (+chineDrop ring option); main gear z 1.15->1.75, nose gear -3.10->-2.25 (wheelbase 4.00). Intake lip and speedbrakes left (within ~0.3 m, not clearly wrong).
+- I-C59: BFFG_SHIFT removed; pylon at its original station, store slides 0.66 m forward, bffgRelease = store position (test).
+- 16 checker replays: no holes. COCKPIT unchanged.
+- Follow-ups (not done): wingtip vapour origin `src/sim/vfx/vapor_mach.js:30` WINGTIP_LOCAL (±4.96,0.04,2.95) vs new rail tail (±4.68,0.02,3.70); flight-model wheel contact points if they are separate from the visual gear (visual mains now 0.6 m aft, nose 0.85 m aft).
+- I-C60: af_tex finished (per-part jet-space panel sheets + gen-AI detail map); sent back to rebase onto a6b18fb/cb1c811, re-align the panel layout to the new planform, and expose F16_SKIN amount/tile as live tunables before landing.
