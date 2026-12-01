@@ -907,7 +907,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
 | I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
-| I-C68 | Gun firing shakes the camera far too hard | OPEN (no go yet) |
+| I-C68 | Gun firing shakes the camera far too hard | IN-PROGRESS (gs1, Sonnet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1419,3 +1419,4 @@ Timestamps below are the transcript times (UTC, as recorded).
 - 16 checker replays: no holes. COCKPIT unchanged.
 - Follow-ups (not done): wingtip vapour origin `src/sim/vfx/vapor_mach.js:30` WINGTIP_LOCAL (±4.96,0.04,2.95) vs new rail tail (±4.68,0.02,3.70); flight-model wheel contact points if they are separate from the visual gear (visual mains now 0.6 m aft, nose 0.85 m aft).
 - I-C60: af_tex finished (per-part jet-space panel sheets + gen-AI detail map); sent back to rebase onto a6b18fb/cb1c811, re-align the panel layout to the new planform, and expose F16_SKIN amount/tile as live tunables before landing.
+- Go 2026-12-01: "start the gun shake find the data online with sonet". Worker gs1 (Sonnet, spec .temp/tasks/gs1.md): research real M61A1/F-16 firing vibration, replace per-round stacking with one capped sustained buzz + burst-start kick, tunables juice.gunShake/gunShakeHz/gunKick.
