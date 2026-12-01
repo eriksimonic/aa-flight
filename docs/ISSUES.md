@@ -891,6 +891,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
 | I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN (catalog batch 20261201; no go yet) |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | OPEN (catalog batch 20261201; no go yet) |
+| I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | OPEN (catalog batch 20261201; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1144,5 +1145,14 @@ Timestamps below are the transcript times (UTC, as recorded).
   2. lower left fuselage further forward, above the main gear / centreline stores: a curved open shell edge, see-through (single-sided or missing belly faces). PART fuselage (local x -0.36 y -0.26 z 3.36).
 - Expected: closed belly between the main gear bay and the nozzle; ventral fins seated flush on the skin; no back-face/see-through from below.
 - Related: I-C50 (same class of defect: non-watertight fuselage mesh), fix in the same pass.
+- Status: OPEN (catalog batch 20261201; no go yet).
+
+### I-C52 Hangar F-16: see-through MK-82 / TER stores
+- Source: annotation 20261201-183338-1iq (hangar.html, camera 3,2,7 hdg 340 pitch -3 fov 38: low behind the right wing, looking forward).
+- User said: "transaprency and see trought"
+- Marks:
+  1. circle around the green MK-82 cluster on the right wing's TER (ter_rack_R / pylon_ter_R): looking from behind, the bomb bodies show round holes and open shells (backgrounds visible through them); fins look like loose slivers. The mark ray missed the mesh (reported "sky"), which itself suggests open/back-face-culled faces at that spot.
+- Expected: MK-82 bodies closed (capped tail/nose, double-sided or correctly wound faces), fins attached to the body; same for the left TER (green bombs visible in cs3 too).
+- Related: I-C50, I-C51 (same see-through class, plane/stores meshes).
 - Status: OPEN (catalog batch 20261201; no go yet).
 
