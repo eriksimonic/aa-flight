@@ -900,7 +900,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be + 12ba17e carved into the fin aerofoil), user to check in hangar |
 | I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | LANDED-UNVERIFIED (9fed959 pf3: BFFG_SHIFT 1.21 m), user to check in hangar |
 | I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
-| I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | LANDED-UNVERIFIED (fefae09 DoubleSide AIM-9 fins), user to check in hangar |
+| I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | OPEN: fefae09 fins fixed; user zl9: AIM-9 body open at the tail end (catalog, no go yet) |
 | I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | OPEN (decision needed: moving the wing moves pylons, stores, main gear) |
@@ -1347,5 +1347,13 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Mark 1: circle at the very aft end of the canopy, right side, where the glass tapers into the spine (canopy x 0.22 y 1.08 z -1.26). The user says the same happens on the left.
 - Seen: the new aft deck (9fed959) closes the middle, but in the last ~0.3 m of the canopy the outer corners between the deck edge, the sill and the tapering glass are still open, and the apron shows through the glass there.
 - Expected: the deck (or the sill fairing) follows the canopy's tapering plan all the way to the aft bulkhead, so no corner gaps remain on either side; check from above-left, above-right and directly above.
+- Status: OPEN (catalog batch 20261201d; no go yet).
+
+### Follow-up annotation 20261201-194312-zl9 → I-C61 (after fefae09)
+- Source: annotation 20261201-194312-zl9 (hangar.html, camera -5,2,6 hdg 37 pitch -2 fov 38: low, behind-left, close to the left outboard AIM-9).
+- User said: "the sidewinders from the back are see trought"
+- Mark 1: pin on the tail end of the left outboard AIM-9 (aim9_outboard_L). The ray went through the missile and hit the airframe behind it (x -3.27 y -0.62 z 2.48).
+- Seen: the fins are solid now (DoubleSide), but the missile body's aft end is an open tube: from behind you look into or through the body. The motor nozzle end has no cap or nozzle.
+- Expected: close the aft end of every AIM-9 body (dark motor nozzle recess + end cap), with correct winding; check the nose/seeker end and the wingtip and right-side rounds too; buildAim9x / latheZ in stores.js (capped profile like the MK-82 fix in f80a32f).
 - Status: OPEN (catalog batch 20261201d; no go yet).
 
