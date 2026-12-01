@@ -490,8 +490,8 @@ const HEAVY = { fuelLb: 4916, aim9: 2, mk82: 6, bffg: 2 };
   for (let i = 0; i < 60; i++) {
     const a = plain.update(1 / 60, state);
     const b = buffeted.update(1 / 60, { ...state, buffet: 0.8 });
-    ampPlain += Math.abs(a.shakeX) + Math.abs(a.shakeY) + Math.abs(a.shakeRoll);
-    ampBuffet += Math.abs(b.shakeX) + Math.abs(b.shakeY) + Math.abs(b.shakeRoll);
+    ampPlain += Math.abs(a.shakeX + a.rumbleX) + Math.abs(a.shakeY + a.rumbleY) + Math.abs(a.shakeRoll);
+    ampBuffet += Math.abs(b.shakeX + b.rumbleX) + Math.abs(b.shakeY + b.rumbleY) + Math.abs(b.shakeRoll);
   }
   ok(ampBuffet > ampPlain * 1.5, 'buffet 0.8 increases shake amplitude over buffet 0',
     `${ampBuffet.toFixed(4)} vs ${ampPlain.toFixed(4)}`);

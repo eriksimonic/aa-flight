@@ -30,6 +30,19 @@ defineTunable('juice.gunKick', {
   default: 0.004, min: 0, max: 0.05, step: 0.0005,
 });
 
+for (const [id, label, def, max] of [
+  ['juice.abShake', 'Afterburner buzz (m, cockpit)', 0.0025, 0.03],
+  ['juice.groundShake', 'Ground roll buzz (m, cockpit)', 0.002, 0.03],
+  ['juice.buffetShake', 'Buffet buzz at full buffet (m, cockpit)', 0.004, 0.04],
+  ['juice.machShake', 'Mach pulse buzz (m, cockpit)', 0.003, 0.04],
+]) {
+  defineTunable(id, { group: 'Juice', label, default: def, min: 0, max, step: 0.0001 });
+}
+defineTunable('juice.rumbleHz', {
+  group: 'Juice', label: 'Rumble buzz frequency (Hz)',
+  default: 37, min: 10, max: 100, step: 1,
+});
+
 const MIN_BLACKOUT_G = 5.8;
 const SEVERE_G = 7.5;
 const BLACKOUT_RECOVER_G = 4.5;
@@ -75,6 +88,8 @@ export class FlightJuiceSystem {
     this.shakeX = 0;
     this.shakeY = 0;
     this.shakeRoll = 0;
+    this.rumbleX = 0;
+    this.rumbleY = 0;
     this.prevMach = 0;
     this.machCooldown = 0;
     this.lastGLoad = 1;
@@ -208,13 +223,14 @@ export class FlightJuiceSystem {
 
     // Continuous rumble: afterburner buzz, fast taxi/runway roll, Mach 1 edge,
     // plus aerodynamic buffet (AoA onset / transonic shock rumble).
+    // Metres in the cockpit: a fine few-mm buzz, no slow wobble.
     let rumble = 0;
-    if (afterburner) rumble += 0.012 + Math.min(0.02, speed / 40000);
-    if (onGround && speed > 30) rumble += 0.01 + Math.min(0.012, speed / 6000);
-    if (this.machPulse > 0) rumble += this.machPulse * 0.006;
-    if (buffet > 0) rumble += buffet * 0.045;
+    if (afterburner) rumble += getTunable('juice.abShake') * (0.8 + 0.2 * Math.min(1, speed / 300));
+    if (onGround && speed > 30) rumble += getTunable('juice.groundShake') * Math.min(1, speed / 80);
+    if (this.machPulse > 0) rumble += this.machPulse * getTunable('juice.machShake');
+    if (buffet > 0) rumble += buffet * getTunable('juice.buffetShake');
 
-    const hi = impulseAmp + rumble;
+    const hi = impulseAmp;
     const t = this.time;
     this.shakeX =
       (Math.sin(t * 51.7) * 0.65 + Math.sin(t * 27.3 + 1.1) * 0.35) * hi;
@@ -222,7 +238,10 @@ export class FlightJuiceSystem {
       (Math.sin(t * 43.1 + 2.3) * 0.55 + Math.sin(t * 17.9 + 0.4) * 0.45) * hi;
     this.shakeRoll =
       (Math.sin(t * 37.7 + 3.7) * 0.7 + Math.sin(t * 11.3 + 1.9) * 0.3) *
-      (impulseAmp * 0.05 + rumble * 0.02);
+      (impulseAmp * 0.05);
+    const rp = t * getTunable('juice.rumbleHz') * Math.PI * 2;
+    this.rumbleX = Math.sin(rp) * rumble;
+    this.rumbleY = Math.sin(rp * 1.37 + 2.1) * rumble;
 
     return {
       blackout: this.blackout,
@@ -234,6 +253,8 @@ export class FlightJuiceSystem {
       shakeRoll: this.shakeRoll,
       gunX: this.gunX,
       gunY: this.gunY,
+      rumbleX: this.rumbleX,
+      rumbleY: this.rumbleY,
       shockwaveCrossed,
     };
   }

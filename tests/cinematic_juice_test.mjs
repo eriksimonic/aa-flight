@@ -139,7 +139,7 @@ function proj(id, type, x, y, z, vx, vy, vz) {
   // Afterburner rumble: continuous, subtle, no impulses.
   const rumble = step(new FlightJuiceSystem(), 0.5,
     { gLoad: 1, mach: 0.7, speed: 300, afterburner: true });
-  ok(Math.abs(rumble.shakeX) > 0, 'afterburner produces continuous rumble');
+  ok(Math.abs(rumble.rumbleX) > 0, 'afterburner produces continuous rumble');
   ok(Math.abs(rumble.shakeX) < 0.1, 'afterburner rumble stays subtle',
     `shakeX=${rumble.shakeX.toFixed(4)}`);
 

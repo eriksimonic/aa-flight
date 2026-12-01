@@ -482,8 +482,8 @@ export class AppLoopMethods {
         this.camera.rotation.z += juice.shakeRoll;
         // Vulcan buzz: millimetres in the cockpit, less on the free chase cam.
         const gunScale = this.aircraft.mode === 'cockpit' ? 1 : 0.3;
-        this.camera.position.x += (juice.gunX || 0) * gunScale;
-        this.camera.position.y += (juice.gunY || 0) * gunScale;
+        this.camera.position.x += ((juice.gunX || 0) + (juice.rumbleX || 0)) * gunScale;
+        this.camera.position.y += ((juice.gunY || 0) + (juice.rumbleY || 0)) * gunScale;
       }
 
       this.camera.updateMatrixWorld();
