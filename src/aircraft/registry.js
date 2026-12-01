@@ -13,6 +13,10 @@ export const AIRCRAFT = Object.freeze([
     role: 'Multirole fighter',
     stats: { maxMach: 2.0, ceilingFt: 50000, thrustLbf: 29000 },
     loadout: true, // supports the ARMAMENT panel (src/aircraft/loadout.js)
+    // Hangar preview framing (src/hangar/menu_preview.js): camera distance (m),
+    // camera height (m), look-at height (m), azimuth from the nose (deg, 0 = dead
+    // ahead, 90 = beam; the camera sits on the front-left side for positive values).
+    preview: { distance: 30, height: 5, lookHeight: 2, azimuthDeg: 40 },
   },
 ]);
 

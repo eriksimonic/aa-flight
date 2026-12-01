@@ -115,3 +115,70 @@ export function createApron() {
   apron.add(line);
   return apron;
 }
+
+/**
+ * Plain hangar interior for the menu showroom (menu_preview.js): a round back
+ * wall, a roof with cross beams, ceiling lamp panels and floor markings. Cheap
+ * on purpose: a few dozen boxes and one cylinder, no textures.
+ * Returns { group, lampMat } so the caller can dim or brighten the lamps.
+ */
+export function createHangarShell(opts) {
+  const radius = (opts && opts.radius) || 42;
+  const height = (opts && opts.height) || 24;
+  const group = new THREE.Group();
+  group.name = 'hangar-shell';
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.85, metalness: 0.1, side: THREE.BackSide });
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 48, 1, true), wallMat);
+  wall.position.y = height / 2;
+  wall.receiveShadow = true;
+  group.add(wall);
+
+  // Dark wainscot band around the bottom of the wall.
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0x4a5257, roughness: 0.9, side: THREE.BackSide });
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.05, radius - 0.05, 3, 48, 1, true), bandMat);
+  band.position.y = 1.5;
+  group.add(band);
+
+  // Roof: flat cap plus cross beams that run chord-wise every 6 m.
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x6d757a, roughness: 0.9, side: THREE.DoubleSide });
+  const roof = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), roofMat);
+  roof.rotation.x = Math.PI / 2;
+  roof.position.y = height;
+  group.add(roof);
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x4b5358, roughness: 0.7, metalness: 0.4 });
+  for (let i = -3; i <= 3; i++) {
+    const z = i * 6;
+    const half = Math.sqrt(Math.max(0, radius * radius - z * z)) * 0.98;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(2 * half, 0.8, 0.6), beamMat);
+    beam.position.set(0, height - 0.5, z);
+    group.add(beam);
+  }
+
+  // Ceiling lamp panels: emissive, so they read as lit without extra light cost.
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff4dc, toneMapped: false });
+  const lampGeo = new THREE.BoxGeometry(5, 0.15, 1.6);
+  for (let ix = -1; ix <= 1; ix++) {
+    for (let iz = -2; iz <= 2; iz++) {
+      const lamp = new THREE.Mesh(lampGeo, lampMat);
+      lamp.position.set(ix * 12, height - 1.2, iz * 8);
+      group.add(lamp);
+    }
+  }
+
+  // Floor markings: a painted hangar spot ring and two parking stripes.
+  const paint = new THREE.MeshStandardMaterial({ color: 0xe6c84a, roughness: 0.8 });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(9.5, 9.8, 96), paint);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.012;
+  ring.receiveShadow = true;
+  group.add(ring);
+  for (const sx of [-1, 1]) {
+    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 26), paint);
+    stripe.rotation.x = -Math.PI / 2;
+    stripe.position.set(sx * 12, 0.013, 0);
+    stripe.receiveShadow = true;
+    group.add(stripe);
+  }
+  return { group, lampMat };
+}

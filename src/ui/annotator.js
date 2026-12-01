@@ -472,6 +472,12 @@ class Annotator {
     const ctx = out.getContext('2d');
     if (!ctx) throw new Error('no 2D context for frame capture');
     ctx.drawImage(source, 0, 0, w, h);
+    // I-C44: the hangar showroom (#hangar-canvas) sits over the world on the menu.
+    // drawInto renders it once and copies it in the same task; false while hidden.
+    try {
+      const hangar = app.hangarPreview;
+      if (hangar && typeof hangar.drawInto === 'function') hangar.drawInto(ctx, w, h);
+    } catch (err) { warn('hangar copy failed', err); }
     const overlays = [document.getElementById('hud') || (app.hud && app.hud.canvas), document.getElementById('tactical')];
     for (const el of overlays) {
       if (el && el.width && el.height) {
