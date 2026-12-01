@@ -898,9 +898,9 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | IN-PROGRESS (pf2_air, batch 20261201b) |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be rudder part + hinge), user to check in hangar |
-| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | IN-PROGRESS (pf2_stores, batch 20261201b) |
+| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | LANDED-UNVERIFIED (fefae09 BFFG +0.55 m forward), user to check in hangar |
 | I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
-| I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | IN-PROGRESS (pf2_stores, batch 20261201b) |
+| I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | LANDED-UNVERIFIED (fefae09 DoubleSide AIM-9 fins), user to check in hangar |
 | I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | IN-PROGRESS (pf2_air, batch 20261201b) |
 | I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | IN-PROGRESS (pf2_air, batch 20261201b) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
