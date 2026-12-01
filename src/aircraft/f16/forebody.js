@@ -572,6 +572,51 @@ export function buildForebody(group, M, navLights) {
   canopyInner.visible = false;
   group.add(canopyInner);
 
+  // Aft turtle deck under the glass (I-C50 q1j): a closed dark hump filling the
+  // bay between the cockpit's rear bulkhead (z -1.52) and the aft wall
+  // (z -0.99), 3.5-4 cm inside the bubble, with skirts down to the aft deck.
+  // Without it a view from above-right crossed the bay and left through the
+  // far side: either through the far glass above the sill, or through the far
+  // sill fairing's culled back face (z -1.10..-0.99, behind the cockpit side
+  // panels), showing the wing, pylon and apron as a light patch in the glass.
+  {
+    const zs = [-1.52, -1.40, -1.25, -1.10, -0.99];
+    const NA = 20;
+    const n = NA + 3;
+    const pos = [];
+    for (const z of zs) {
+      const c = ringAt(canopyRings, z);
+      const rx = c.rx - 0.035;
+      const ry = c.ry - 0.040;
+      pos.push(rx, 0.44, z);
+      for (let i = 0; i <= NA; i++) {
+        const a = (i / NA) * Math.PI;
+        pos.push(rx * Math.cos(a), c.y + ry * Math.sin(a), z);
+      }
+      pos.push(-rx, 0.44, z);
+    }
+    const idx = [];
+    for (let k = 0; k < zs.length - 1; k++) {
+      for (let i = 0; i < n - 1; i++) {
+        const a = k * n + i;
+        const b = a + 1;
+        const c = a + n;
+        const d = c + 1;
+        idx.push(a, b, c, b, d, c); // outward (+Y on the crown)
+      }
+    }
+    // Flat forward face (own vertices so its normals stay -Z).
+    const base = pos.length / 3;
+    for (let i = 0; i < n; i++) pos.push(pos[i * 3], pos[i * 3 + 1], zs[0]);
+    for (let i = 1; i < n - 1; i++) idx.push(base, base + i + 1, base + i);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const turtleDeck = new THREE.Mesh(geo, darkTrimMat);
+    turtleDeck.name = 'aftTurtleDeck';    group.add(turtleDeck);
+  }
+
   // Lofted canopy sill fairings: a smooth, outward-bulging skin from the
   // fuselage flank (y = 0.42) up under the bubble's base, plus a slim dark
   // canopy frame strip along the edge (the windscreen itself is frameless).
