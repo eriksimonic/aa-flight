@@ -82,21 +82,39 @@ const flight = {
 // ---- air effects preview (vapor ribbons, LERX condensation, transonic Mach cone) ----
 // Same CombatVFX the game runs, same scene graph / depth / render order. URL:
 //   hangar.html?vapor=1            585 kts, 12 deg AoA, 6 G  (wingtip + LERX ribbons)
-//   hangar.html?mach=1             Mach 1.0 transonic cone
-//   hangar.html?speed=KTS&aoa=DEG&g=G   explicit simulated state (any subset)
-// The jet stands still, so the relative wind is fed as the weather drift that
-// carries the trail nodes aft, exactly as the airflow would in flight.
+//   hangar.html?mach=M             transonic vapour cone at Mach M (mach=1, 0.95, 1.05 ...)
+//   hangar.html?speed=KTS&alt=FT&aoa=DEG&g=G   explicit simulated state (any subset)
+//   ...&humid=0..1                 air humidity (0 = clear sky, 1 = overcast), default 0.55
+//   ...&cam=COCKPIT&look=YAW,PITCH cockpit head angle in degrees (look=150,0 looks aft)
+// speed is INDICATED knots, as on the HUD: with alt it becomes the true airspeed
+// and Mach of the ISA atmosphere, like the flight model (585 kts at 6174 ft is
+// Mach 0.99). The jet stands still, so the relative wind (true airspeed along
+// the jet's tail) is fed as the drift that carries the world-space trail nodes
+// aft; in the jet's frame the trails then move exactly as they do in flight.
 const vfx = new CombatVFX(scene);
-const fx = { kts: 0, aoaDeg: 0, g: 1 };
-const fxFlight = { position: jet.position, quaternion: jet.quaternion, speed: 0, gForce: 1, aoa: 0, onGround: false };
+const fx = { kts: 0, aoaDeg: 0, g: 1, altFt: 0, humid: 0.55 };
+const fxFlight = { position: jet.position, quaternion: jet.quaternion, speed: 0, mach: 0, gForce: 1, aoa: 0, onGround: false };
 const _wind = new THREE.Vector3();
 const fxWeather = { state: { windX: 0, windZ: 0, coverage: 0.5, density: 0.3, rain: 0 }, night: 0 };
+// ISA troposphere: [density ratio, speed of sound m/s] at an altitude in feet.
+function isaAt(altFt) {
+  const T = 288.15 - 0.0065 * Math.min(11000, Math.max(0, altFt * 0.3048));
+  return [Math.pow(T / 288.15, 4.2559), Math.sqrt(1.4 * 287.053 * T)];
+}
+function ktsForMach(m, altFt) {
+  const [sigma, a] = isaAt(altFt);
+  return (m * a * Math.sqrt(sigma)) / 0.514444;
+}
 function fxUpdate(dt) {
   const on = fx.kts > 0;
-  fxFlight.speed = fx.kts * 0.514444;
+  const [sigma, a] = isaAt(fx.altFt);
+  fxFlight.speed = (fx.kts * 0.514444) / Math.sqrt(sigma);
+  fxFlight.mach = fxFlight.speed / a;
   fxFlight.gForce = fx.g;
   fxFlight.aoa = Math.max(flight.aoa, fx.aoaDeg * Math.PI / 180);
-  _wind.set(0, 0, flight.speed).applyQuaternion(jet.quaternion);
+  fxWeather.state.coverage = fx.humid;
+  fxWeather.state.density = fx.humid;
+  _wind.set(0, 0, fxFlight.speed).applyQuaternion(jet.quaternion);
   fxWeather.state.windX = _wind.x;
   fxWeather.state.windZ = _wind.z;
   fxWeather.night = tod === 'night' ? 1 : tod === 'dusk' ? 0.45 : 0;
@@ -297,14 +315,21 @@ $('spin').addEventListener('click', () => { spin = !spin; updateButtons(); });
     const [a, m, b] = q.get('stores').split(',').map(Number);
     setStores(a, m, b);
   }
+  if (q.has('alt')) fx.altFt = parseFloat(q.get('alt')) || 0;
+  if (q.has('humid')) fx.humid = THREE.MathUtils.clamp(parseFloat(q.get('humid')) || 0, 0, 1);
   if (q.get('vapor') === '1') Object.assign(fx, { kts: 585, aoaDeg: 12, g: 6 });
-  if (q.get('mach') === '1') Object.assign(fx, { kts: 661, aoaDeg: 2, g: 1 });
+  if (parseFloat(q.get('mach')) > 0) Object.assign(fx, { kts: ktsForMach(parseFloat(q.get('mach')), fx.altFt), aoaDeg: 2, g: 1 });
   if (q.has('speed')) fx.kts = parseFloat(q.get('speed'));
   if (q.has('aoa')) fx.aoaDeg = parseFloat(q.get('aoa'));
   if (q.has('g')) fx.g = parseFloat(q.get('g'));
   applyTimeOfDay(TIME_OF_DAY[q.get('tod')] ? q.get('tod') : 'day');
   const cam = (q.get('cam') || '').replace('_', ' ');
   setCam(CAMS[cam] ? cam : Object.keys(CAMS).find((k) => k.startsWith(cam.toUpperCase())) || 'FRONT ¾');
+  if (q.has('look')) {
+    const [yaw, pitch] = q.get('look').split(',').map(Number);
+    lookYaw = (yaw || 0) * Math.PI / 180;
+    if (Number.isFinite(pitch)) lookPitch = pitch * Math.PI / 180;
+  }
   // Headless shots only run a handful of frames: pre-roll the trails so they have full length.
   if (fx.kts > 0) for (let i = 0; i < 90; i++) fxUpdate(1 / 60);
   window.__pre = `${fx.kts}/${vfx.vaporIntensity.toFixed(2)}/${vfx.ribbons[0].filled}`;
@@ -327,7 +352,7 @@ function fxSet(k, a, g) {
   for (const [id, key] of [['fxSpd', 'kts'], ['fxAoa', 'aoaDeg'], ['fxG', 'g']]) { $(id).value = fx[key]; $(id + 'V').textContent = fx[key]; }
 }
 $('fxVapor').addEventListener('click', () => fxSet(585, 12, 6));
-$('fxMach').addEventListener('click', () => fxSet(661, 2, 1));
+$('fxMach').addEventListener('click', () => fxSet(Math.round(ktsForMach(1, fx.altFt)), 2, 1));
 $('fxOff').addEventListener('click', () => fxSet(0, 0, 1));
 
 // ---- F8 annotator adapter ------------------------------------------------

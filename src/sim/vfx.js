@@ -180,7 +180,18 @@ export class CombatVFX {
     // --- Mach cone & sonic boom ------------------------------------------
     let sonicBoom = false;
     const speed = this._flightSpeed(flight);
-    const machNow = speed / SPEED_OF_SOUND;
+    // True Mach from the flight model's ISA air data when it has it: the HUD
+    // speed is indicated, so 585 KIAS at 6000 ft is already Mach 0.99, not the
+    // 0.88 that TAS / 340 at sea level would suggest.
+    const machNow = flight && Number.isFinite(flight.mach) && flight.mach > 0
+      ? flight.mach
+      : speed / SPEED_OF_SOUND;
+    const humid = state
+      ? clamp(
+        (state.coverage || 0) * 0.5 + (state.density || 0) * 0.3 + (state.rain || 0) * 0.45,
+        0, 1,
+      )
+      : 0.15;
     if (flight) {
       if (machNow >= 1.0) {
         if (!this._wasSupersonic && this.sonicCooldown <= 0) {
@@ -207,10 +218,16 @@ export class CombatVFX {
       this.mach.mesh.visible = true;
       this.mach.mesh.position.copy(flight.position);
       this.mach.mesh.quaternion.copy(flight.quaternion);
-      const k = (0.94 + this.machIntensity * 0.12) * getTunable('vapor.size');
-      this.mach.mesh.scale.set(k, k, k);
-      this.mach.mat.uniforms.uOpacity.value = 0.42 * this.machIntensity * getTunable('vapor.intensity');
-      this.mach.mat.uniforms.uNear.value = getTunable('vapor.cockpitFade');
+      // The cloud only condenses in humid air (clear sky: vapor.dryAir of it).
+      const dry = getTunable('vapor.dryAir');
+      const wet = dry + (1 - dry) * smoothstep(0.03, 0.34, humid);
+      const mu = this.mach.mat.uniforms;
+      mu.uSize.value = (0.86 + this.machIntensity * 0.14) * getTunable('vapor.size');
+      mu.uOpacity.value = 0.62 * this.machIntensity * wet
+        * getTunable('vapor.intensity') * getTunable('vapor.cone');
+      mu.uNear.value = getTunable('vapor.cockpitFade');
+      mu.uTime.value = this.vaporTime;
+      mu.uNight.value = weather && Number.isFinite(weather.night) ? clamp(weather.night, 0, 1) : 0;
     } else {
       this.mach.mesh.visible = false;
     }
@@ -221,12 +238,6 @@ export class CombatVFX {
     if (flight) {
       const g = Number.isFinite(flight.gForce) ? Math.abs(flight.gForce) : 1;
       const aoa = Number.isFinite(flight.aoa) ? Math.abs(flight.aoa) : 0;
-      const humid = state
-        ? clamp(
-          (state.coverage || 0) * 0.5 + (state.density || 0) * 0.3 + (state.rain || 0) * 0.45,
-          0, 1,
-        )
-        : 0.15;
       const airborne = !flight.onGround && speed > 90;
       const condition = airborne && (g > 3.4 || aoa > 0.17);
       if (condition) {

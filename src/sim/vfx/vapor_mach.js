@@ -2,7 +2,7 @@
 // Split from src/sim/vfx.js; mixed into CombatVFX via applyMixin.
 
 import * as THREE from 'three';
-import { clamp, smoothstep } from '../../world/noise.js';
+import { smoothstep } from '../../world/noise.js';
 import { hasPose } from './common.js';
 import { defineTunable, getTunable } from '../../core/tunables.js';
 
@@ -10,7 +10,9 @@ import { defineTunable, getTunable } from '../../core/tunables.js';
 // from the eye the vapour fades out so it never paints over the cockpit.
 defineTunable('vapor.intensity', { group: 'vapor', label: 'Vapor intensity', default: 1, min: 0, max: 2, step: 0.05 });
 defineTunable('vapor.size', { group: 'vapor', label: 'Vapor size', default: 1, min: 0.3, max: 2.5, step: 0.05 });
-defineTunable('vapor.cockpitFade', { group: 'vapor', label: 'Fade near eye (m)', default: 7, min: 0, max: 25, step: 0.5 });
+defineTunable('vapor.cone', { group: 'vapor', label: 'Transonic cone strength', default: 1, min: 0, max: 2, step: 0.05 });
+defineTunable('vapor.dryAir', { group: 'vapor', label: 'Cone in dry air (0 = humid only)', default: 0.12, min: 0, max: 1, step: 0.01 });
+defineTunable('vapor.cockpitFade',{ group: 'vapor', label: 'Fade near eye (m)', default: 7, min: 0, max: 25, step: 0.5 });
 
 // Render mesh resolution of a vortex ribbon. The trail itself is captured at
 // RIBBON_HISTORY nodes (one per simulated frame) and resampled onto these 64
@@ -43,6 +45,20 @@ const LERX_LOCAL = [
   new THREE.Vector3(1.08, 0.14, -0.75),
   new THREE.Vector3(-1.08, 0.14, -0.75),
 ];
+
+// Prandtl-Glauert condensation cone, airframe-local metres (z aft). It starts
+// behind the canopy (canopy ends near z = -0.6, pilot eye near z = -3.5) and
+// outside the fuselage + strake, and ends at the shock near the wing trailing
+// edge. vapor.size scales the flare and length, never the root.
+const CONE_Z0 = 0.35;
+const CONE_LEN = 3.3;
+const CONE_R0 = 1.3;
+const CONE_R1 = 4.0;
+const CONE_RIN = 0.3;
+const CONE_Y0 = 0.15;
+const CONE_FLARE = 0.9;
+// Radius growth of the inner sheet relative to the outer one.
+const CONE_INNER = 0.62;
 
 const _head = new THREE.Vector3();
 
@@ -265,17 +281,64 @@ export class VaporMachMethods {
     }
   }
 
+  // Prandtl-Glauert condensation cone. In humid transonic air the expansion
+  // over the mid fuselage and wing drops the pressure enough to condense; the
+  // cloud grows aft as a flaring cone and is cut off flat by the recompression
+  // shock near the wing trailing edge. The whole volume starts AFT of the
+  // canopy (CONE_Z0) and outside the fuselage radius (CONE_R0), so it can never
+  // wrap the cockpit or show through the canopy: the old shell was centred on
+  // the jet, 0.85 m around the pilot (I-C71).
   _buildMachCone() {
-    const profile = [
-      new THREE.Vector2(0.001, 7.0),
-      new THREE.Vector2(0.85, 3.5),
-      new THREE.Vector2(1.5, 0.3),
-      new THREE.Vector2(1.35, -1.5),
-      new THREE.Vector2(0.6, -3.6),
-      new THREE.Vector2(0.001, -5.5),
-    ];
-    const geo = new THREE.LatheGeometry(profile, 28);
-    geo.rotateX(-Math.PI / 2);
+    const NA = 22; // rings along the cone
+    const NR = 8; // rings across the aft shock disc
+    const NS = 56; // segments around
+    const rows = (NA + 1) * 2 + NR + 1;
+    const cols = NS + 1;
+    const positions = new Float32Array(rows * cols * 3);
+    const params = new Float32Array(rows * cols * 3); // t, angle, kind
+    const indices = [];
+    let v = 0;
+    const pushRow = (t, kind) => {
+      for (let s = 0; s <= NS; s++) {
+        const ang = (s / NS) * Math.PI * 2;
+        // Nominal positions only (bounds / headless); the vertex shader places
+        // the vertices so vapor.size can flare the cone without moving its root.
+        const r = kind !== 1
+          ? CONE_R0 + (CONE_R1 - CONE_R0) * Math.pow(t, CONE_FLARE) * (kind === 2 ? CONE_INNER : 1)
+          : CONE_RIN + (CONE_R1 - CONE_RIN) * t;
+        const z = kind !== 1 ? CONE_Z0 + CONE_LEN * t : CONE_Z0 + CONE_LEN;
+        positions[v * 3] = Math.cos(ang) * r;
+        positions[v * 3 + 1] = CONE_Y0 + Math.sin(ang) * r;
+        positions[v * 3 + 2] = z;
+        params[v * 3] = t;
+        params[v * 3 + 1] = ang;
+        params[v * 3 + 2] = kind;
+        v++;
+      }
+    };
+    for (let a = 0; a <= NA; a++) pushRow(a / NA, 0);
+    for (let r = 0; r <= NR; r++) pushRow(r / NR, 1);
+    // A second, tighter sheet inside the first gives the cloud some depth.
+    for (let a = 0; a <= NA; a++) pushRow(a / NA, 2);
+    const quads = (row0, n) => {
+      for (let a = 0; a < n; a++) {
+        for (let s = 0; s < NS; s++) {
+          const i0 = (row0 + a) * cols + s;
+          const i1 = i0 + 1;
+          const i2 = i0 + cols;
+          const i3 = i2 + 1;
+          indices.push(i0, i2, i1, i1, i2, i3);
+        }
+      }
+    };
+    quads(0, NA);
+    quads(NA + 1, NR);
+    quads(NA + NR + 2, NA);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aParam', new THREE.BufferAttribute(params, 3));
+    geo.setIndex(indices);
 
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -284,32 +347,132 @@ export class VaporMachMethods {
       uniforms: {
         uOpacity: { value: 0 },
         uNear: { value: 7 },
-        uColor: { value: new THREE.Color(0xeaf4ff) },
+        uSize: { value: 1 },
+        uTime: { value: 0 },
+        uNight: { value: 0 },
+        uColor: { value: new THREE.Color(0xf2f7fc) },
       },
       vertexShader: /* glsl */`
+        attribute vec3 aParam;
+        uniform float uSize;
+        uniform float uTime;
         varying vec3 vN;
         varying vec3 vView;
+        varying vec3 vLocal;
+        varying float vT;
+        varying float vKind;
+        varying float vDist;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          vN = normalize(normalMatrix * normal);
-          vView = normalize(-mv.xyz);
+          float t = aParam.x;
+          float c = cos(aParam.y);
+          float s = sin(aParam.y);
+          float r1 = ${CONE_R0.toFixed(3)} + ${(CONE_R1 - CONE_R0).toFixed(3)} * uSize;
+          float len = ${CONE_LEN.toFixed(3)} * uSize;
+          float r;
+          float z;
+          vec3 n;
+          if (aParam.z < 0.5 || aParam.z > 1.5) {
+            float grow = (r1 - ${CONE_R0.toFixed(3)}) * (aParam.z > 1.5 ? ${CONE_INNER.toFixed(3)} : 1.0);
+            // Slow lumpy billow so the outline is a cloud edge, not a lathe.
+            float ph = aParam.z * 2.3 + uTime * 0.9;
+            float lump = 1.0 + t * (0.040 * sin(aParam.y * 3.0 + ph)
+              + 0.028 * sin(aParam.y * 7.0 - ph * 1.7 + t * 5.0)
+              + 0.016 * sin(aParam.y * 13.0 + ph * 2.3 + t * 9.0));
+            r = ${CONE_R0.toFixed(3)} + grow * pow(t, ${CONE_FLARE.toFixed(3)}) * lump;
+            z = ${CONE_Z0.toFixed(3)} + len * t;
+            n = normalize(vec3(c, s, -grow / len));
+          } else {
+            r = mix(${CONE_RIN.toFixed(3)}, r1, t);
+            z = ${CONE_Z0.toFixed(3)} + len;
+            n = vec3(0.0, 0.0, 1.0);
+          }
+          vec3 p = vec3(c * r, ${CONE_Y0.toFixed(3)} + s * r, z);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          vN = normalize(normalMatrix * n);
+          vView = -mv.xyz;
+          vDist = length(mv.xyz);
+          vLocal = p;
+          vT = t;
+          vKind = aParam.z;
           gl_Position = projectionMatrix * mv;
         }
       `,
       fragmentShader: /* glsl */`
-        precision mediump float;
+        precision highp float;
         uniform float uOpacity;
         uniform vec3 uColor;
         uniform float uNear;
+        uniform float uTime;
+        uniform float uNight;
         varying vec3 vN;
         varying vec3 vView;
+        varying vec3 vLocal;
+        varying float vT;
+        varying float vKind;
         varying float vDist;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        // Seamless around the cone: two planar projections of the local
+        // position, stretched along the airflow (z) and streaming aft.
+        // Each octave is sheared differently so the value-noise lattice never
+        // lines up into straight facets.
+        float wisps(float freq, float flow, float skew) {
+          float zz = vLocal.z * freq * 0.42 - uTime * flow;
+          vec2 pa = vec2(vLocal.x * freq + zz * skew, zz - vLocal.y * freq * skew);
+          vec2 pb = vec2(vLocal.y * freq + 7.3 - zz * skew, zz + 3.1 + vLocal.x * freq * skew);
+          return 0.5 * (vnoise(pa) + vnoise(pb));
+        }
+
         void main() {
           float rim = 1.0 - abs(dot(normalize(vN), normalize(vView)));
-          float near = uNear > 0.0 ? smoothstep(uNear * 0.6, uNear * 1.8, vDist) : 1.0;
-          float a = uOpacity * (0.10 + 0.90 * rim * rim * rim) * near;
+          float nA = wisps(0.9, 2.2, 0.37);
+          float nB = wisps(2.3, 4.0, -0.61);
+          float nC = wisps(5.3, 7.0, 0.83);
+          float fbm = nA * 0.50 + nB * 0.32 + nC * 0.18;
+          float a;
+          if (vKind < 0.5 || vKind > 1.5) {
+            // Torn wisps at the leading edge that close up into a dense cloud
+            // just ahead of the shock: the noise threshold drops along the cone.
+            float th = mix(0.50, 0.24, smoothstep(0.0, 0.85, vT));
+            float cloud = smoothstep(th, th + 0.30, fbm) * smoothstep(0.0, 0.14, vT);
+            float body = cloud * (0.35 + 0.65 * vT);
+            // Thin streaks where the recompression shock ends the cloud.
+            float shock = smoothstep(0.93, 0.99, vT) * smoothstep(0.38, 0.62, nB * 0.5 + nC * 0.5);
+            // Densest face-on, feathered to nothing at the silhouette: the two
+            // nested sheets then read as a soft puff, not a glass shell.
+            float path = 1.0 - smoothstep(0.42, 0.97, rim);
+            a = (body * 1.15 + 0.38 * shock) * path;
+            if (vKind > 1.5) a *= 0.7;
+          } else {
+            // Aft face of the cloud: a torn ring, thin toward the fuselage so
+            // the chase camera still sees the jet through it.
+            float ring = (0.05 + 0.95 * vT * vT) * (1.0 - smoothstep(0.90, 1.0, vT));
+            a = 0.55 * ring * smoothstep(0.30, 0.62, fbm);
+          }
+          float near = uNear > 0.0 ? smoothstep(uNear * 0.35, uNear, vDist) : 1.0;
+          a *= uOpacity * near * (1.0 - 0.40 * uNight);
           if (a < 0.003) discard;
-          gl_FragColor = vec4(uColor, a);
+          vec3 col = mix(vec3(0.74, 0.81, 0.89), uColor, clamp(a * 2.2, 0.0, 1.0));
+          col *= (0.92 + 0.14 * nA) * (1.0 - 0.45 * uNight);
+          gl_FragColor = vec4(col, min(a, 0.92));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
     });
