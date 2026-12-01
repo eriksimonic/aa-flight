@@ -86,15 +86,88 @@ html, body {
 }
 
 /* ---------------------------------------------------------------- menu */
-/* One focused column. The screen scrolls when the column is taller than the
-   viewport (720p laptops, phones); margin:auto keeps it centred when it fits. */
+/* Three zones: a left column (SORTIE, CONDITIONS, START), an open centre stage
+   with the plane selector (the hangar canvas from hg1 sits behind it), and a
+   right ARMAMENT panel. #menu itself paints no opaque backdrop: only soft
+   gradients at the two edges, so the centre shows the hangar.
+   Below 1000px, or on touch, the zones stack and the screen scrolls. */
 #menu {
-  align-items: flex-start; overflow-y: auto;
-  padding: 24px 16px;
+  display: grid;
+  grid-template-columns: minmax(380px, 440px) minmax(0, 1fr) 300px;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch; justify-items: stretch;
+  padding: 0; overflow: hidden;
+  background: linear-gradient(90deg, rgba(3, 6, 5, 0.3), rgba(3, 6, 5, 0) 22%, rgba(3, 6, 5, 0) 78%, rgba(3, 6, 5, 0.28));
+  backdrop-filter: none;
 }
+/* Title: two deliberate lines (ALPE-ADRIA / FLIGHT) so it fits the 440px column at any height. */
+.menu-col .menu-head h1 { font-size: 44px; }
+/* Left column: translucent so the text reads over a bright hangar. Scrolls itself if short. */
 .menu-col {
-  width: min(780px, 100%); margin: auto;
+  height: auto; min-height: 0; max-height: 100%; overflow-y: auto;
+  padding: 32px 36px 28px 40px;
+  background: linear-gradient(90deg, rgba(6, 12, 9, 0.86), rgba(6, 12, 9, 0.74));
+  border-right: 1px solid var(--line);
+  scrollbar-width: thin;
 }
+/* Centre: the plane selector sits at the bottom centre; the rest stays open. */
+.plane-stage {
+  position: relative; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+  padding: 24px 16px 40px;
+  pointer-events: none; /* drag-to-orbit on the hangar canvas underneath stays live */
+}
+.plane-stage button { pointer-events: auto; }
+.plane-bar { display: flex; align-items: center; gap: 14px; }
+.plane-arrow {
+  width: 42px; height: 42px; flex: 0 0 auto;
+  font-family: var(--mono); font-size: 14px; line-height: 1; padding: 0;
+  color: #d7ffe5; background: rgba(6, 12, 9, 0.6);
+  border: 1px solid rgba(141, 255, 180, 0.35); border-radius: 2px; cursor: pointer;
+}
+.plane-arrow:hover { border-color: rgba(141, 255, 180, 0.7); background: rgba(141, 255, 180, 0.12); }
+.plane-arrow.is-idle { opacity: 0.35; cursor: default; }
+.plane-arrow.is-idle:hover { border-color: rgba(141, 255, 180, 0.35); background: rgba(6, 12, 9, 0.6); }
+.plane-text {
+  min-width: 260px; max-width: 360px; text-align: center; pointer-events: none;
+  padding: 12px 18px 11px;
+  background: rgba(6, 12, 9, 0.6); border: 1px solid var(--line);
+}
+.plane-name {
+  font-family: var(--mono); font-size: 15px; letter-spacing: 0.2em; color: #f2fff6;
+}
+.plane-fullname {
+  margin-top: 3px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: #c7dbd0;
+}
+.plane-role {
+  margin-top: 1px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.18em;
+  text-transform: uppercase; color: var(--muted);
+}
+.plane-meta {
+  margin-top: 9px; padding-top: 8px; border-top: 1px solid rgba(141, 255, 180, 0.14);
+  font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: #a9c4b5;
+}
+/* Toasts would land on the plane selector while the menu is up: move them to the top centre. */
+#menu:not(.hidden) ~ #toast { top: 64px; bottom: auto; }
+/* Right: ARMAMENT, translucent, same section language as SORTIE / CONDITIONS. */
+.arm-panel {
+  align-self: start; margin: 32px 28px 0 0;
+  width: 100%; max-height: calc(100% - 32px); overflow-y: auto;
+  padding: 16px 18px 18px;
+  background: rgba(6, 12, 9, 0.74); border: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.arm-panel .menu-sec { border-top: 0; margin-top: 0; padding-top: 0; }
+.arm-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.arm-custom {
+  font-family: var(--mono); font-size: 9px; letter-spacing: 0.2em; color: var(--amber);
+  border: 1px solid rgba(255, 196, 107, 0.45); padding: 2px 6px; border-radius: 2px;
+}
+.arm-presets { margin: 8px 0 6px; gap: 5px; }
+.arm-presets button { padding: 6px 8px; font-size: 9px; letter-spacing: 0.1em; }
+.arm-rows { margin-top: 4px; }
+.arm-rows .option-row { grid-template-columns: 84px minmax(0, 1fr); gap: 10px; margin: 8px 0; }
+.arm-rows .sel { font-size: 10px; letter-spacing: 0.08em; padding: 6px 30px 6px 10px; min-height: 30px; }
 .eyebrow {
   font-family: var(--mono); font-size: 10px; letter-spacing: 0.3em;
   color: var(--green-dim); text-transform: uppercase; margin-bottom: 14px;
@@ -105,9 +178,6 @@ html, body {
   margin: 0 0 14px; color: #f2fff6; text-shadow: 0 6px 40px rgba(0, 0, 0, 0.6);
 }
 .menu-head h1 span { color: var(--green); font-weight: 300; margin: 0 0.04em; }
-.lede {
-  max-width: 640px; font-size: 13px; line-height: 1.6; color: #a9bdb2; margin: 0 0 20px;
-}
 
 .menu-sec {
   border-top: 1px solid rgba(141,255,180,0.14);
@@ -223,6 +293,10 @@ kbd {
 .start span { font-weight: 400; opacity: 0.6; }
 .start.small { max-width: 320px; font-size: 11px; padding: 14px 18px; }
 .menu-actions .start { flex: 1 1 280px; max-width: none; }
+/* In the left column START and CONTROLS share one row at 440px. */
+.menu-col .menu-actions { flex-wrap: nowrap; margin-top: 18px; }
+.menu-col .menu-actions .start { flex: 1 1 0; min-width: 0; font-size: 12px; letter-spacing: 0.18em; padding: 17px 16px; }
+.menu-col .ctrl-btn { padding: 0 14px; }
 .ctrl-btn {
   flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
   padding: 0 18px; font-size: 10px; white-space: nowrap;
@@ -673,18 +747,54 @@ kbd {
 @media (max-width: 960px) {
   .panel { padding: 24px; }
   .help-panel { padding: 22px; }
-  .lede { font-size: 12px; }
   .option-row { grid-template-columns: 96px minmax(0, 1fr); }
   .cm-groups { grid-template-columns: 1fr; }
 }
 /* 720p laptops: keep the whole column visible without scrolling */
 @media (max-height: 760px) {
   .menu-head h1 { font-size: 46px; }
-  .lede { margin-bottom: 14px; }
+  .menu-col { padding-top: 22px; padding-bottom: 18px; }
   .menu-sec { padding-top: 8px; margin-top: 6px; }
   .option-row { margin: 6px 0; }
   .menu-actions { margin-top: 14px; }
   .start-hint { margin-top: 8px; }
+  .arm-panel { margin-top: 22px; }
+  .plane-stage { padding-bottom: 28px; }
+}
+/* Stacked: narrow windows (under 1000px) and touch screens. The column runs full width,
+   the plane selector takes a band of open hangar (min-height), and ARMAMENT sits below. */
+@media (max-width: 1000px), (hover: none) and (pointer: coarse) {
+  #menu {
+    display: flex; flex-direction: column;
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    background: linear-gradient(180deg, rgba(3, 6, 5, 0.2), rgba(3, 6, 5, 0) 40%);
+  }
+  #menu > * { flex: 0 0 auto; }
+  .menu-col {
+    max-height: none; overflow: visible;
+    padding: 24px 20px 20px;
+    padding-left: calc(20px + env(safe-area-inset-left));
+    padding-right: calc(20px + env(safe-area-inset-right));
+    border-right: 0; border-bottom: 1px solid var(--line);
+  }
+  .menu-col .menu-actions { flex-wrap: wrap; }
+  .menu-col .menu-actions .start { flex: 1 1 280px; font-size: 13px; letter-spacing: 0.24em; padding: 17px 22px; }
+  .menu-col .ctrl-btn { padding: 0 18px; }
+  .plane-stage { min-height: 38vh; justify-content: flex-end; padding: 20px 12px 24px; }
+  .plane-text { min-width: 0; width: min(300px, 70vw); padding: 10px 14px 9px; }
+  .plane-meta, .plane-role { display: none; }
+  .arm-panel {
+    align-self: auto; width: auto; margin: 0 16px calc(24px + env(safe-area-inset-bottom)); max-height: none; overflow: visible;
+    background: rgba(6, 12, 9, 0.82);
+  }
+}
+/* Phones and small windows: the plane selector collapses to one compact row. */
+@media (max-width: 600px), (hover: none) and (pointer: coarse) and (max-height: 520px) {
+  .plane-stage { min-height: 0; padding: 12px 12px 14px; }
+  .plane-fullname { display: none; }
+  .plane-name { font-size: 12px; letter-spacing: 0.14em; }
+  .plane-text { padding: 8px 12px; }
+  .plane-arrow { width: 36px; height: 36px; }
 }
 /* ---------------------------------------------------------------- touch (phones) */
 /* src/ui/touch_controls.js. Sits under the .screen overlays (z 20) so pause /
@@ -887,10 +997,9 @@ html.touch-device .screen button { min-height: 40px; }
 html.touch-device #atc { display: none !important; }
 /* compact menu / pause on phones: everything reachable, START always visible */
 @media (max-height: 520px) {
-  html.touch-device #menu { padding: calc(8px + env(safe-area-inset-top)) 12px 0; }
+  html.touch-device .menu-col { padding-top: calc(8px + env(safe-area-inset-top)); }
   html.touch-device .menu-head h1 { font-size: 30px; margin-bottom: 6px; }
   html.touch-device .eyebrow { margin-bottom: 4px; }
-  html.touch-device .lede { display: none; }
   html.touch-device .option-row { margin: 6px 0; gap: 4px; }
   html.touch-device .pills button { padding: 7px 10px; font-size: 9px; min-height: 30px; }
   html.touch-device .menu-actions {

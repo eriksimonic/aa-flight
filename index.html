@@ -35,10 +35,7 @@
     <div class="menu-col">
       <header class="menu-head">
         <div class="eyebrow">F-16C BLOCK 50 · VIPAVA VALLEY, SLOVENIA</div>
-        <h1>ALPE-ADRIA<span>/</span>FLIGHT</h1>
-        <p class="lede">The Vipava valley between the Karst and the Trnovo plateau: real terrain,
-          ortho imagery and living towns from Ajdovščina to Nova Gorica. Fly the Falcon low under
-          Nanos, ride the burja and land at Ajdovščina.</p>
+        <h1>ALPE-ADRIA<br /><span>/</span>FLIGHT</h1>
       </header>
 
       <section class="menu-sec" aria-labelledby="sec-sortie">
@@ -132,6 +129,33 @@
       </div>
       <div class="start-hint">Click to capture mouse in the cockpit · ESC for menu · H or ? for controls</div>
     </div>
+
+    <!-- Plane selector (I-C39). Text is painted from src/aircraft/registry.js; the centre
+         stays open so the hangar canvas (hg1) shows through. Only the buttons take clicks. -->
+    <section id="plane-stage" class="plane-stage" aria-label="Aircraft selection">
+      <div class="plane-bar">
+        <button type="button" id="plane-prev" class="plane-arrow" aria-label="Previous aircraft">◀</button>
+        <div class="plane-text">
+          <div id="plane-name" class="plane-name"></div>
+          <div id="plane-fullname" class="plane-fullname"></div>
+          <div id="plane-role" class="plane-role"></div>
+          <div id="plane-meta" class="plane-meta"></div>
+        </div>
+        <button type="button" id="plane-next" class="plane-arrow" aria-label="Next aircraft">▶</button>
+      </div>
+    </section>
+
+    <!-- ARMAMENT (I-C42 / I-C44). Presets and store selects are built in src/ui/menu.js. -->
+    <aside id="armament" class="arm-panel" aria-labelledby="sec-arm">
+      <section class="menu-sec">
+        <div class="arm-head">
+          <h3 class="sec-title" id="sec-arm">ARMAMENT</h3>
+          <span class="arm-custom" id="opt-loadout-custom" hidden>CUSTOM</span>
+        </div>
+        <div class="pills arm-presets" id="opt-loadout-preset"></div>
+        <div class="arm-rows" id="opt-loadout-rows"></div>
+      </section>
+    </aside>
   </div>
 
   <!-- pause -->

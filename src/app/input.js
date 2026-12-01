@@ -116,6 +116,12 @@ export class AppInputMethods {
         if (!e.repeat) this.ui.toggleHelp();
       } else if (code === 'Escape' && this.ui.helpOpen()) {
         this.ui.hideHelp();
+      } else if (code === 'BracketLeft' || code === 'BracketRight') {
+        // [ / ] step the plane selector (I-C39). Brackets are free in the menu.
+        this.ui.stepPlane?.(code === 'BracketLeft' ? -1 : 1);
+      } else if ((code === 'ArrowLeft' || code === 'ArrowRight') && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName || '')) {
+        // Arrow keys step the plane unless a select or date field has focus.
+        this.ui.stepPlane?.(code === 'ArrowLeft' ? -1 : 1);
       }
       return;
     }

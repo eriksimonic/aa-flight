@@ -5,6 +5,10 @@ import { mountTexLabPanel } from './texlab_panel.js';
 import {
   DEFAULT_GEO, formatDayLabel, localClockToMs, moonIllumination, sunTimes,
 } from '../sim/astro.js';
+import {
+  DEFAULT_LOADOUT, LOADOUT_OPTIONS, LOADOUT_PRESETS, matchPreset, normalizeLoadout,
+} from '../aircraft/loadout.js';
+import { AIRCRAFT, DEFAULT_AIRCRAFT, aircraftById, stepAircraft } from '../aircraft/registry.js';
 // Visual keyboard + categorized reference control map shared by Menu and ESC Pause.
 
 /** "YYYY-MM-DD" from a {y, m, d} triple. */
@@ -28,6 +32,19 @@ export function shiftYmd(s, days) {
 
 // Missions offered in the menu dropdown. The engine keeps sead/strike (MISSIONS).
 const MENU_MISSIONS = ['free', 'cap', 'soca_run', 'nanos_sead', 'adriatic_cap'];
+
+// ARMAMENT panel rows: [loadout key, row label]. Choices come from LOADOUT_OPTIONS.
+const LOADOUT_STORES = [
+  ['aim9', 'AIM-9X'],
+  ['mk82', 'MK-82'],
+  ['bffg', 'BFFG-9000'],
+  ['tanks', 'EXT TANKS'],
+];
+
+/** 1280 -> "1,280" (no locale dependence, so the menu reads the same everywhere). */
+function thousands(n) {
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
 
 const CONTROL_GROUPS = [
   {
@@ -153,6 +170,14 @@ export class UI {
     this._bindTimeSlider();
     this._bindDateRow();
 
+    // I-C42 / I-C39: ARMAMENT panel (default CLEAN) and plane selector (one aircraft today).
+    this.loadout = { ...DEFAULT_LOADOUT };
+    this.plane = DEFAULT_AIRCRAFT;
+    this._buildLoadoutPanel();
+    this._bindPlaneStage();
+    this._paintLoadout();
+    this._paintPlane();
+
     this.$('start-btn').addEventListener('click', () => this.cb.onStart?.());
     this.$('resume-btn').addEventListener('click', () => this.cb.onResume?.());
     this.$('respawn-btn').addEventListener('click', () => this.cb.onRespawn?.());
@@ -201,6 +226,115 @@ export class UI {
     const sel = this.$(id);
     if (!sel) return;
     sel.addEventListener('change', () => cb(sel.value, sel));
+  }
+
+  /** Builds the store selects (LOADOUT_OPTIONS) and preset pills (LOADOUT_PRESETS) and wires them. */
+  _buildLoadoutPanel() {
+    const rows = this.$('opt-loadout-rows');
+    if (rows) {
+      rows.innerHTML = LOADOUT_STORES.map(([key, label]) => `
+        <div class="option-row">
+          <label class="option-label" for="opt-lo-${key}">${label}</label>
+          <select id="opt-lo-${key}" class="sel">
+            ${LOADOUT_OPTIONS[key].map((o) => `<option value="${o.v}">${o.label}</option>`).join('')}
+          </select>
+        </div>`).join('');
+    }
+    const presets = this.$('opt-loadout-preset');
+    if (presets) {
+      presets.innerHTML = Object.entries(LOADOUT_PRESETS)
+        .map(([id, p]) => `<button type="button" data-v="${id}">${p.label}</button>`).join('');
+    }
+    this._bindPills('opt-loadout-preset', (v) => this._applyPreset(v));
+    for (const [key] of LOADOUT_STORES) {
+      this._bindSelect(`opt-lo-${key}`, () => this._commitLoadout(this._readLoadoutSelects()));
+    }
+  }
+
+  /** Reads the four store selects into a loadout object (not yet normalised). */
+  _readLoadoutSelects() {
+    const count = (key) => Number(this.$(`opt-lo-${key}`)?.value);
+    return {
+      aim9: count('aim9'),
+      mk82: count('mk82'),
+      bffg: count('bffg'),
+      tanks: this.$('opt-lo-tanks')?.value === 'true',
+    };
+  }
+
+  _applyPreset(id) {
+    const p = LOADOUT_PRESETS[id];
+    if (p) this._commitLoadout(p.loadout);
+  }
+
+  /** Store a new loadout, repaint the panel and tell the app (App.setLoadout via main.js). */
+  _commitLoadout(lo) {
+    this.loadout = normalizeLoadout(lo);
+    this._paintLoadout();
+    this.cb.onLoadout?.(normalizeLoadout(this.loadout));
+  }
+
+  /** Paint this.loadout onto the selects and the preset highlight; CUSTOM tag when no preset matches. */
+  _paintLoadout() {
+    const lo = this.loadout;
+    for (const [key] of LOADOUT_STORES) {
+      const sel = this.$(`opt-lo-${key}`);
+      if (sel) sel.value = String(lo[key]);
+    }
+    const preset = matchPreset(lo);
+    for (const b of this.$('opt-loadout-preset')?.querySelectorAll('button') || []) {
+      b.classList.toggle('on', b.dataset.v === preset);
+    }
+    const tag = this.$('opt-loadout-custom');
+    if (tag) tag.hidden = preset !== null;
+  }
+
+  /** Show a loadout without firing onLoadout (boot restore, bridge). */
+  setLoadout(lo) {
+    this.loadout = normalizeLoadout(lo);
+    this._paintLoadout();
+  }
+
+  /** Plane selector arrows and ◀ ▶ keys. Fires onPlane only when the choice changes. */
+  stepPlane(dir) {
+    const next = stepAircraft(this.plane, dir);
+    if (next === this.plane) return; // one aircraft: nothing to step to
+    this.plane = next;
+    this._paintPlane();
+    this.cb.onPlane?.(next);
+  }
+
+  /** Show a plane without firing onPlane (boot restore, hangar). */
+  setPlane(id) {
+    this.plane = aircraftById(id).id;
+    this._paintPlane();
+  }
+
+  _bindPlaneStage() {
+    this.$('plane-prev')?.addEventListener('click', () => this.stepPlane(-1));
+    this.$('plane-next')?.addEventListener('click', () => this.stepPlane(1));
+  }
+
+  /** Paint the selector text from the registry entry; arrows dim while the ring has one aircraft. */
+  _paintPlane() {
+    const a = aircraftById(this.plane);
+    const setText = (id, text) => { const el = this.$(id); if (el) el.textContent = text; };
+    setText('plane-name', a.label);
+    setText('plane-fullname', a.name);
+    setText('plane-role', a.role);
+    setText('plane-meta', [
+      `MACH ${a.stats.maxMach.toFixed(1)}`,
+      `${thousands(a.stats.ceilingFt)} FT`,
+      `${thousands(a.stats.thrustLbf)} LBF`,
+    ].join(' · '));
+    const idle = AIRCRAFT.length < 2;
+    for (const id of ['plane-prev', 'plane-next']) {
+      const b = this.$(id);
+      if (!b) continue;
+      b.classList.toggle('is-idle', idle);
+      b.setAttribute('aria-disabled', idle ? 'true' : 'false');
+      b.title = idle ? 'More aircraft coming' : '';
+    }
   }
 
   /** Place for ephemerides: the chosen theatre's origin, else the Vipava default. */
