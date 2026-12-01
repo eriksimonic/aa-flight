@@ -1,4 +1,13 @@
 {
+  "canopy.base": 0.035,
+  "canopy.fresnel": 0.12,
+  "canopy.haze": 0.035,
+  "canopy.outFace": 0.3,
+  "canopy.scratches": 0.08,
+  "canopy.tint": 0.95,
+  "juice.gunKick": 0.005,
+  "juice.gunShake": 0,
+  "juice.gunShakeHz": 5,
   "night.bake.glowGain": 1.2,
   "night.bake.glowGamma": 2.4,
   "night.bake.urbanGain": 0.2,
@@ -31,5 +40,13 @@
   "night.spill.haze": 0.08,
   "night.streets.gain": 3.9,
   "night.windows.gain": 2.2,
-  "render.exposure": 0.77
+  "render.exposure": 0.77,
+  "skin.chipTile": 2,
+  "skin.chips": 0.36,
+  "skin.speckle": 0.32,
+  "skin.streakLength": 4.15,
+  "skin.streakWidth": 2.45,
+  "skin.streaks": 0.28,
+  "skin.tone": 0.23,
+  "skin.toneTile": 2.1
 }
