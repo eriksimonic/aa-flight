@@ -889,7 +889,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
-| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN: 12ba17e landed; user b5o: aft canopy bay behind the seat still shows through the fuselage (catalog, no go yet) |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | IN-PROGRESS (pf3, Sonnet): b5o aft canopy bay see-through |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
@@ -898,7 +898,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be + 12ba17e carved into the fin aerofoil), user to check in hangar |
-| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | LANDED-UNVERIFIED (fefae09 BFFG +0.55 m forward), user to check in hangar |
+| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | IN-PROGRESS (pf3, Sonnet): user d3d: move further forward |
 | I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
 | I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | LANDED-UNVERIFIED (fefae09 DoubleSide AIM-9 fins), user to check in hangar |
 | I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
@@ -1333,4 +1333,11 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Seen: looking down through the canopy glass behind the seat there is no floor/deck/bulkhead. You see straight through the fuselage to the wing and apron below. The new cockpit cutout (12ba17e, cut on ring lines out to z -1.00) and the aft bulkhead leave the bay between the seat back and the canopy's aft end open from above.
 - Expected: a closed aft cockpit deck/turtle-deck under the canopy behind the seat (avionics bay shelf, dark), meeting the aft bulkhead and both sills, so nothing below is visible through the glass from any angle (ref 13, 14).
 - Status: OPEN (catalog batch 20261201c; no go yet).
+
+### Follow-up annotation 20261201-192832-d3d → I-C59 (after fefae09)
+- Source: annotation 20261201-192832-d3d (hangar.html, dusk, camera 19,7,-19 hdg 226 pitch -13 fov 38: front-right, far).
+- User said: "the bff needs to be moed 20% forward as alredy seed"
+- Mark 1: pin on the tail end of bffg_R (cyan rings), just ahead of the right main wheel (local x 1.86 y -0.50 z 0.20).
+- fefae09 moved it 0.55 m (20% of the 3.3 m store). The user still wants it further forward. Batch c go (user: "do the work with sonet as this fixes should be easy"): move another ~20% of the store length (+0.66 m, total 1.21 m), keeping the pylon under the wing and clear of the intake/tank/gear.
+- Status: IN-PROGRESS (pf3, Sonnet).
 
