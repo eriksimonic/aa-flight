@@ -895,7 +895,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
 | I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | LANDED-UNVERIFIED (19c40a3 cockpit + hood narrowed), user to check in hangar |
 | I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | LANDED-UNVERIFIED (19c40a3 splitter 0.92 m), user to check in hangar |
-| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | LANDED-UNVERIFIED (caaf74a collar flush, dark idle; still bright at the hangar default 65% throttle), user to check in hangar |
+| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | OPEN: caaf74a landed; user t6u: see-through gaps between petals/collar/fuselage after the resize (catalog, no go yet) |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be rudder part + hinge), user to check in hangar |
 | I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | OPEN: f80a32f landed; user j71: move BFFGs 20% forward (catalog, no go yet) |
@@ -1255,5 +1255,15 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: annotation 20261201-185811-wbp, marks 6 and 7.
 - Marks: 6 = tail fins of the left outboard AIM-9 (aim9_outboard_L); 7 = tail fins of the left wingtip AIM-9 (aim9_wingtip_L). Both mark rays went to the sky, so the fins are single-sided/transparent from this view.
 - Expected: AIM-9 fins solid from every angle (thickness or double-sided, correct winding); check canards and the right-side missiles too. Code: `stores.js` buildAim9x / finGeo / finCross.
+- Status: OPEN (catalog batch 20261201b; no go yet).
+
+### Follow-up annotation 20261201-185826-t6u → I-C56 (nozzle, after caaf74a)
+- Source: annotation 20261201-185826-t6u (hangar.html, camera 1,2,12 hdg 354 pitch -1 fov 38: straight behind the jet, low).
+- User said: "see trought"
+- Marks:
+  1. lower right edge of the nozzle, between the outer petals and the aft fuselage skin (fuselage x 0.16 y -0.27 z 6.55): a see-through sliver.
+  2. upper right edge, between the petals and the collar (flameHolder x 0.31 y 0.37 z 6.59): the same see-through gap.
+- Seen in the shot (not marked): a thin ring floats just outside the nozzle, offset from it (a leftover outer ring/lip that wasn't resized with the collar); at the hangar default 65% throttle the interior is still a flat bright orange web (open question to the user: should the hangar open at idle?).
+- Expected: shrinking the collar in caaf74a opened gaps. Close the annulus between the boat-tail skin, the collar and the petals (overlap them or add a closing ring/end cap), and remove or resize the floating ring. Solid from every rear angle.
 - Status: OPEN (catalog batch 20261201b; no go yet).
 
