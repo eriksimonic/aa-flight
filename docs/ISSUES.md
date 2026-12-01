@@ -889,6 +889,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN (catalog batch 20261201; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1122,3 +1123,15 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Side note: the HUD stores line shows AIM-9 0 / MK-82 0 / BFFG 0, so the CLEAN default works in flight.
 - Status: OPEN (for later; no go yet).
 - 2026-12-01 hx1 landed (9ee706f): F8 in `hangar.html` (dev builds or `?annotate=1`). Orbit and turntable freeze while annotating. Marks ray-cast the jet and report the part plus jet-local metres (`-> PART tank_L (local x … )`). The note carries the orbit pose, stores and time of day. Named parts: tank_L/R, pylon_tank/ter/aim9_L/R, ter_rack_L/R, aim9_wingtip/outboard_L/R, bffg_L/R, sniper_pod_R, hts_pod_L, ventral_fin_L/R, nozzle, tailFin, wingL/R, stabL/R. Canopy, intake, gear, rudder and fuselage still report `airframe` (name them when we work on those parts). No MCP bridge in hangar.html. Gate green; the live browser check was not done by the worker.
+
+### I-C50 Hangar F-16: non-closed geometry at the canopy sill / wing root
+- Source: annotation 20261201-183230-x6h (hangar.html, camera 3,6,-3 hdg 232 pitch -51 fov 38, looking down on the right side of the cockpit and the right wing root).
+- User said: "4 defect , 1.2.3 non closed geometry see trought needs to be fixed"
+- Marks:
+  1. canopy sill / forward canopy frame, right side, where the frame meets the fuselage: gap you can see through. Resolves to PART cockpitAnodised (local x 0.58 y 0.77 z -1.08).
+  2. right fuselage side below the canopy rail: open seam/sliver, see-through. PART fuselage (local x 0.58 y 0.41 z -1.15).
+  3. just ahead of mark 1 on the fuselage side (strake/LERX blend toward the canopy): open triangular sliver. PART fuselage (local x 0.56 y 0.43 z -0.73).
+  4. right wing leading-edge root where it meets the fuselage/LERX: a loose triangular flap with a dark/red sliver (wrong or missing faces). PART wingR (local x 0.93 y 0.04 z -1.07).
+- Expected: closed, watertight joins between canopy frame, fuselage side, LERX and wing root; no see-through slivers from any angle.
+- Status: OPEN (catalog batch 20261201; no go yet).
+
