@@ -421,7 +421,7 @@ export class PhotoModeController {
    * Composite the live frame onto an offscreen canvas with a corner stamp and
    * download it as a PNG. Returns the data URL, or null without a DOM.
    */
-  captureSnapshot(canvas, filename = 'falcon-infinite.png') {
+  captureSnapshot(canvas, filename = 'aa-flight.png') {
     if (typeof document === 'undefined' || !canvas) return null;
     try {
       const w = canvas.width || 1280;
@@ -447,7 +447,7 @@ export class PhotoModeController {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
       ctx.font = `600 ${fs}px "Helvetica Neue", Arial, sans-serif`;
       ctx.textBaseline = 'bottom';
-      ctx.fillText('FALCON / INFINITE \u00b7 VIPAVA VALLEY', pad, h - pad);
+      ctx.fillText('ALPE-ADRIA / FLIGHT \u00b7 VIPAVA VALLEY', pad, h - pad);
       ctx.restore();
 
       const url = out.toDataURL('image/png');

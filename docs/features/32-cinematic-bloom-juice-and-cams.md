@@ -60,7 +60,7 @@ Export `class WeaponCamSystem` and `class PhotoModeController`:
   - `exit()` — restores normal flight.
   - `orbit(dx, dy)` & `zoom(delta)` & `adjustFov(delta)`.
   - `updateCamera(camera)` — positions `camera` smoothly around target anchor without touching aircraft physics.
-  - `captureSnapshot(canvas, filename)` — browser-safe helper that composites a subtle corner `FALCON / INFINITE · VIPAVA VALLEY` stamp onto an offscreen canvas (if `document` exists) and triggers a clean `.png` download.
+  - `captureSnapshot(canvas, filename)` — browser-safe helper that composites a subtle corner `ALPE-ADRIA / FLIGHT · VIPAVA VALLEY` stamp onto an offscreen canvas (if `document` exists) and triggers a clean `.png` download.
 
 ### 4. Tests (`tests/cinematic_juice_test.mjs`)
 - Verify `FlightJuiceSystem`: sustained `8.5 G` builds `blackout > 0.5` and recovers at `1 G`; sustained `-3.5 G` builds `redout > 0.3`; crossing `mach` `0.95 -> 1.05` triggers `shockwaveCrossed` and `machPulse > 0`; `addImpulse` produces non-zero shake that decays to 0.

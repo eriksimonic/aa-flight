@@ -1,6 +1,6 @@
-# FALCON / INFINITE — "Back to Baghdad" Combat & Immersion Feature Plan
+# ALPE-ADRIA / FLIGHT — "Back to Baghdad" Combat & Immersion Feature Plan
 
-Inspired by **F-16: Back to Baghdad**, this roadmap upgrades `FALCON / INFINITE` from a free-flight sandbox into a tactile, high-intensity tactical fighter experience while preserving its clean zero-asset procedural ES-module architecture.
+Inspired by **F-16: Back to Baghdad**, this roadmap upgrades `ALPE-ADRIA / FLIGHT` from a free-flight sandbox into a tactile, high-intensity tactical fighter experience while preserving its clean zero-asset procedural ES-module architecture.
 
 ## Execution Topology (Parallel-Safe Design)
 

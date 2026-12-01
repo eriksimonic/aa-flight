@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// FALCON / INFINITE — local MCP server (Feature 11).
+// ALPE-ADRIA / FLIGHT — local MCP server (Feature 11).
 //
 //   MCP client  ──stdio JSON-RPC 2.0──▶  this process  ──127.0.0.1 HTTP──▶  browser
 //
@@ -68,7 +68,7 @@ function initializeResult(params) {
     capabilities: { tools: { listChanged: false } },
     serverInfo: { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
     instructions:
-      'FALCON / INFINITE local cockpit bridge. Start the simulator in Vite dev mode (or append ' +
+      'ALPE-ADRIA / FLIGHT local cockpit bridge. Start the simulator in Vite dev mode (or append ' +
       '?mcp=1) so window.__falcon is bridged, then use get_telemetry to inspect the jet, ' +
       'set_environment to change weather/time/camera, set_flight_state to teleport or configure ' +
       'autopilot, and send_radio to talk to the pilot. Commands go to the active (visible) simulator ' +
@@ -256,7 +256,7 @@ function parseArgs(argv) {
     else if (flag === '--quiet') options.quiet = true;
     else if (flag === '--help' || flag === '-h') {
       process.stderr.write(
-        'FALCON / INFINITE local MCP server\n\n' +
+        'ALPE-ADRIA / FLIGHT local MCP server\n\n' +
           'Usage: node mcp/server.mjs [--port 5179] [--timeout 8000] [--quiet]\n\n' +
           'MCP is spoken over stdin/stdout (JSON-RPC 2.0). The browser bridge listens on\n' +
           '127.0.0.1 only. Start the sim with "npm run dev" (or ?mcp=1) to attach it.\n' +

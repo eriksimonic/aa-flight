@@ -1,7 +1,7 @@
 # Feature 30 — Vipava Valley Hero Scenarios, Soča Canyon Run & Authentic *Burja* Wind
 
 ## Goal
-Make the real 100×100 km **Vipava Valley** theater the star showcase of FALCON / INFINITE by adding:
+Make the real 100×100 km **Vipava Valley** theater the star showcase of ALPE-ADRIA / FLIGHT by adding:
 1. Authentic **Vipava *Burja*** northeast katabatic wind preset (`WIND.burja`) with fixed NE heading (`045°`) and violent lee-wave rotor turbulence.
 2. **3 bespoke Vipava Valley missions** anchored to real baked landmarks (`soca_run`, `nanos_sead`, `adriatic_cap`).
 3. A 3D glowing sky-gate course module (`src/combat/canyon_run.js`) for the *Top Gun: Maverick*-style **Soča & Vipava Canyon Run**.

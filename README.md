@@ -1,8 +1,9 @@
-# FALCON / INFINITE
+# ALPE-ADRIA / FLIGHT
 
-A browser-based F-16 flight simulator over an endless procedural world: airports,
-cities and towns, roads, weather, clouds, day/night and time acceleration. No
-weapons. Three.js + Vite, plain ES modules, modular systems.
+A browser-based F-16 flight simulator centred on Slovenia and its neighbours, the
+Alpe-Adria region (about 1000 km across). Real terrain and ortho imagery, starting
+with the Vipava valley; airports, cities and towns, roads, weather, clouds, day/night
+and time acceleration. Three.js + Vite, plain ES modules, modular systems.
 
 ## Run
 

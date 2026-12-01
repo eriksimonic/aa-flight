@@ -1,4 +1,4 @@
-name: Deploy FALCON / INFINITE to GitHub Pages
+name: Deploy Alpe-Adria Flight to GitHub Pages
 
 on:
   push:

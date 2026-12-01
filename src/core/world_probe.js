@@ -1,4 +1,4 @@
-// FALCON / INFINITE — world probe: screen point -> world point -> human-readable
+// ALPE-ADRIA / FLIGHT — world probe: screen point -> world point -> human-readable
 // position / distance facts. Shared by the agent dev bridge (probe_screen,
 // get_position, measure) and the F8 annotator.
 //

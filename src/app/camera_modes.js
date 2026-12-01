@@ -77,7 +77,7 @@ export class AppCameraModeMethods {
     if (!this.photoMode.active) return null;
     this.postfx.render(this.scene, this.camera);
     const n = this.photoMode.snapshotCount + 1;
-    const url = this.photoMode.captureSnapshot(this.canvas, `falcon-infinite-vipava-${n}.png`);
+    const url = this.photoMode.captureSnapshot(this.canvas, `aa-flight-vipava-${n}.png`);
     this.audio.click();
     this.ui.toast(url ? 'SNAPSHOT · PNG SAVED' : 'SNAPSHOT · FAILED');
     return url;

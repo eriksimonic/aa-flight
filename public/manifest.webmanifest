@@ -1,6 +1,7 @@
 {
-  "name": "FALCON / INFINITE",
-  "short_name": "Falcon",
+  "name": "ALPE-ADRIA / FLIGHT",
+  "short_name": "AA Flight",
+  "description": "Alpe-Adria Flight: an F-16 flight simulator over Slovenia and its neighbours, with real terrain and ortho imagery.",
   "start_url": "./",
   "display": "fullscreen",
   "orientation": "landscape",

@@ -459,7 +459,7 @@ function proj(id, type, x, y, z, vx, vy, vz) {
     'linger angle is ~65 m back / 28 m up');
   ok(/PRIORITY = \{ BFFG: 0, MK82: 1, AIM9: 2 \}/.test(camSrc),
     'ordnance priority is BFFG > MK82 > AIM9');
-  ok(/FALCON \/ INFINITE/.test(camSrc), 'snapshot stamp carries the wordmark');
+  ok(/ALPE-ADRIA \/ FLIGHT/.test(camSrc), 'snapshot stamp carries the wordmark');
 }
 
 // ---------------------------------------------------------------------------

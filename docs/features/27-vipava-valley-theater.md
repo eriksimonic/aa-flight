@@ -1,7 +1,7 @@
 # Feature 27 — Real 100×100 km Vipava Valley DEM Theater
 
 ## Goal
-Add **`VIPAVA VALLEY`** (`vipava`) as a 3rd selectable Theater in `FALCON / INFINITE` (alongside `TEMPERATE` and `DESERT STRIKE`), powered by the real baked **100 km × 100 km** elevation dataset (`public/media/vipava_dem.png`, `1024×1024` lossless 16-bit RG-encoded DEM centered on Ajdovščina Airfield `LJAJ` at `45.8878°N, 13.8869°E`).
+Add **`VIPAVA VALLEY`** (`vipava`) as a 3rd selectable Theater in `ALPE-ADRIA / FLIGHT` (alongside `TEMPERATE` and `DESERT STRIKE`), powered by the real baked **100 km × 100 km** elevation dataset (`public/media/vipava_dem.png`, `1024×1024` lossless 16-bit RG-encoded DEM centered on Ajdovščina Airfield `LJAJ` at `45.8878°N, 13.8869°E`).
 
 ## File Ownership (STRICT)
 Create / modify ONLY:

@@ -1,4 +1,4 @@
-# FALCON / Infinite — module contract
+# ALPE-ADRIA / FLIGHT — module contract
 
 A browser flight simulator: F-16C, procedural infinite world, airports, cities,
 weather, day/night, time acceleration. Three.js + Vite, plain ES modules.

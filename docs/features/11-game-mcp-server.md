@@ -1,7 +1,7 @@
 # Feature 11 — Local MCP Server & Live Game Control Bridge
 
 ## Why This Makes Sense
-Exposing **FALCON / INFINITE** through a local **Model Context Protocol (MCP)** server lets any AI agent (Antigravity, Hermes, Pi, etc.) act as a live **AI Co-Pilot / WSO / AWACS / Flight Test Engineer** — reading real-time telemetry, flying maneuvers, switching weather/wind/missions/theaters, firing weapons, teleporting to test scenarios, and capturing live canvas screenshots.
+Exposing **ALPE-ADRIA / FLIGHT** through a local **Model Context Protocol (MCP)** server lets any AI agent (Antigravity, Hermes, Pi, etc.) act as a live **AI Co-Pilot / WSO / AWACS / Flight Test Engineer** — reading real-time telemetry, flying maneuvers, switching weather/wind/missions/theaters, firing weapons, teleporting to test scenarios, and capturing live canvas screenshots.
 
 ## Architecture (Zero-Friction Local Bridge)
 ```

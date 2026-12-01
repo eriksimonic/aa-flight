@@ -1,4 +1,4 @@
-// FALCON / INFINITE — Vite dev-server host for the agent bridge.
+// ALPE-ADRIA / FLIGHT — Vite dev-server host for the agent bridge.
 //
 // Starts one GameBridge inside the Vite process so `npm run dev` alone gives the
 // agent a bridge (POST /call, GET /clients) on 127.0.0.1:5179 with no separate

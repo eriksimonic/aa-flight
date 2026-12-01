@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// FALCON / INFINITE — AI WSO / co-pilot runner (Feature 14).
+// ALPE-ADRIA / FLIGHT — AI WSO / co-pilot runner (Feature 14).
 //
 //   browser  ──HTTP──▶  mcp/server.mjs  ──stdio JSON-RPC──▶  this process
 //
