@@ -888,7 +888,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C46 | Workers in tmux: watchable, messageable, easier to manage | LANDED-UNVERIFIED (worker.sh + worker_hook.mjs; smoke-tested start/tell/wait/ls) |
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
-| I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
+| I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | IN-PROGRESS (af_canopy, Fable) |
 | I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | LANDED-UNVERIFIED (12ba17e + 9fed959 + pf5_canopy aftTurtleDeck; ray-cast verified both sides), user to check in hangar |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
@@ -898,12 +898,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be + 12ba17e carved into the fin aerofoil), user to check in hangar |
-| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | OPEN: user 8qj: only the BFFG should move forward, not its pylon (catalog, no go yet) |
-| I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
+| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | IN-PROGRESS (af_geo, Fable): BFFG slides on a fixed pylon |
+| I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | IN-PROGRESS (af_tex, Fable) |
 | I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | LANDED-UNVERIFIED (fefae09 fins + adebb21 closed tail), user to check in hangar |
 | I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
-| I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | OPEN (decision needed: moving the wing moves pylons, stores, main gear) |
+| I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | IN-PROGRESS (af_geo, Fable): wing move + spec measurements |
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
@@ -1390,4 +1390,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Options (user): (1) enlarge/correct the canopy so it encloses the pilot's eye for the cockpit view; (2) a shader so the view reads as through glass/plastic.
 - Agent view: do both, in this order. The real canopy reaches down to the sills on both sides and behind the head, so from the eye point everything above the sill line is glass. Fix the geometry first (canopy/eye position so the canopy always encloses the eye at the cockpit FOV, incl. 140°). Then give the glass a proper material: fresnel tint (stronger at grazing angles), faint reflections of the cockpit/sky, subtle scratches/haze (I-C49), lighter tint than now. A screen-space overlay alone would fake the edge but break as soon as you look around.
 - Status: OPEN (catalog; no go yet).
+
+### Airframe batch 20261201f go
+- User: "do all of airframe in one go." Three parallel Fable workers (specs .temp/tasks/af_*.md): af_geo (I-C64 wing to spec + re-stationed pylons/stores/gear, stabs, radome/LERX/intake measurements; I-C59 BFFG slides 0.66 m forward on a fixed pylon), af_canopy (I-C49: canopy encloses the cockpit eye at fov ≤140°, lighter fresnel glass with reflections + scratches), af_tex (I-C60 + texturing half of I-C57: code-drawn per-part panel layout + gen-AI tileable plate/grime/aluminium detail). Not in scope: a one-piece mesh rebuild (I-C57 geometry), since the airframe is now closed part by part.
 
