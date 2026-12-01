@@ -889,7 +889,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
-| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | LANDED-UNVERIFIED (2d576be pf_aft mark 4 + 19c40a3 pf_fore marks 1-3; left side of sill unchecked), user to check in hangar |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN: right side + wing root landed (2d576be, 19c40a3); user j71: LEFT side behind the canopy still see-through (catalog, no go yet) |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (2d576be ventral fins + 19c40a3 intake end cap; mark-2 location to confirm), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
@@ -898,7 +898,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | LANDED-UNVERIFIED (caaf74a collar flush, dark idle; still bright at the hangar default 65% throttle), user to check in hangar |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be rudder part + hinge), user to check in hangar |
-| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
+| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | OPEN: f80a32f landed; user j71: move BFFGs 20% forward (catalog, no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1232,4 +1232,11 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### Batch 20261201 plane fixes: landing note
 - Landed: f80a32f (pf_stores), caaf74a (pf_engine), 2d576be (pf_aft), 19c40a3 (pf_fore). Gate green on main after all four; hangar_shot replays of every annotation view in `.temp/shots/pf_final/` (contact.png) reviewed by the primary.
 - Remaining checks: I-C50 left-side sill, I-C51 mark 2 actual location (worker capped the intake loft end at z 1.30, the mark said z 3.36), the UHF/IFF blades close-up, I-C56 hangar default throttle 65% still shows a bright interior (open question: hangar opens at idle?).
+
+### Follow-up annotation 20261201-185716-j71 (verification of batch 20261201)
+- Source: annotation 20261201-185716-j71 (hangar.html, camera -8,3,-7 hdg 127 pitch -7 fov 38: left side, front ¾, low).
+- User said: "1. move forward 20%\n2. still see trought missing triangles"
+- Mark 1 → **I-C59**: on the left BFFG (bffg_L local x -1.85 y -0.48 z 0.70), now under the wing in front of the main gear. Move the BFFGs (and their pylons) forward by 20% (read as: ~20% of the store/pylon length, about 0.5-0.6 m forward; confirm at go if unclear). Keep them clear of the main gear and TER/tank.
+- Marks 2 + 3 → **I-C50 (left side)**: just behind the aft end of the canopy on the LEFT side, where the canopy rail/sill meets the spine and fuselage side (fuselage local x -0.43 y 0.60 z -0.80; mark 2 ray went to sky, so there is a real hole). Small missing triangles, see-through. The right-side fix (19c40a3) was not mirrored or does not cover this station.
+- Status: OPEN (catalog, no go yet).
 
