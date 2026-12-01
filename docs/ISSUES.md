@@ -907,7 +907,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
 | I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
-| I-C68 | Gun firing shakes the camera far too hard | IN-PROGRESS (gs1, Sonnet) |
+| I-C68 | Gun firing shakes the camera far too hard | LANDED-UNVERIFIED (98f77bc) |
+| I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1, Fable) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1420,3 +1421,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Follow-ups (not done): wingtip vapour origin `src/sim/vfx/vapor_mach.js:30` WINGTIP_LOCAL (±4.96,0.04,2.95) vs new rail tail (±4.68,0.02,3.70); flight-model wheel contact points if they are separate from the visual gear (visual mains now 0.6 m aft, nose 0.85 m aft).
 - I-C60: af_tex finished (per-part jet-space panel sheets + gen-AI detail map); sent back to rebase onto a6b18fb/cb1c811, re-align the panel layout to the new planform, and expose F16_SKIN amount/tile as live tunables before landing.
 - Go 2026-12-01: "start the gun shake find the data online with sonet". Worker gs1 (Sonnet, spec .temp/tasks/gs1.md): research real M61A1/F-16 firing vibration, replace per-round stacking with one capped sustained buzz + burst-start kick, tunables juice.gunShake/gunShakeHz/gunKick.
+- Landed 98f77bc: gun drives one sustained buzz (33 Hz, 1.2 mm cockpit, chase 0.3x) + 4 mm burst-start kick; 2 s burst peak 0.69 m -> 3.8 mm (tests/gun_shake_test.mjs). Tunables juice.gunShake / gunShakeHz / gunKick. NOT sourced online: the worker had no web search tool, numbers from recall (M61A1 ~6000 rpm, ~20 kN recoil). No nose/yaw kick.
+
+### I-C69 Cockpit interior too spacious
+- User (typed 2026-12-01): "dispach another feable worker to design the interior to the desing and images I provded before now the interior is not ok, the pilot must be closer to the dashbord if you look the sample images the cockpit is tight sace not so spacius as is rendered here"
+- Worker ci1 (Fable, spec .temp/tasks/ci1.md): measure vs refs 12/13/16 + real numbers, pilot closer to the dash, tighter tub/consoles/sills, FOV/fisheye framing proposal as tunables.
