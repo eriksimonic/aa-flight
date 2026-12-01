@@ -15,6 +15,7 @@
 import { snapshotCamera, probeScreen } from '../core/world_probe.js';
 import { buildTelemetry, viewOf } from '../core/mcp_bridge.js';
 import { paintMarks } from './annot_paint.js';
+import { captureDomScreens, hitElementRecord } from './dom_capture.js';
 
 const STYLE_ID = 'falcon-annotator-style';
 const ROOT_ID = 'falcon-annotator';
@@ -108,7 +109,7 @@ function validMark(m) {
 }
 
 function cloneMark(m) {
-  return {
+  const out = {
     n: m.n,
     kind: m.kind,
     label: typeof m.label === 'string' ? m.label : '',
@@ -116,6 +117,22 @@ function cloneMark(m) {
     points: m.points.map(([u, v]) => [u, v]),
     anchor: { u: m.anchor.u, v: m.anchor.v },
   };
+  // Only present when the mark sat over a DOM element (menu/pause/help rows).
+  if (m.element && typeof m.element === 'object') {
+    out.element = { id: m.element.id || null, tag: m.element.tag || null, text: String(m.element.text || '') };
+  }
+  return out;
+}
+
+// Snapshot fields kept in a draft. mode/paused/screens/domCapture are added only
+// when set, so drafts saved before they existed keep their old shape.
+function cloneSnap(s) {
+  const out = { cam: s.cam || null, view: s.view || null, telemetry: s.telemetry || null };
+  if (s.mode != null) out.mode = s.mode;
+  if (s.paused) out.paused = true;
+  if (Array.isArray(s.screens) && s.screens.length > 0) out.screens = s.screens.slice();
+  if (typeof s.domCapture === 'string') out.domCapture = s.domCapture;
+  return out;
 }
 
 /** True when a draft is worth keeping: at least one mark or some note text. */
@@ -135,9 +152,7 @@ export function serialiseDraft(state, rawBlob = null, savedAt = null) {
     note: typeof state.note === 'string' ? state.note : '',
     color: typeof state.color === 'string' ? state.color : COLORS[0],
     marks: (state.marks || []).filter(validMark).map(cloneMark),
-    snap: state.snap && typeof state.snap === 'object'
-      ? { cam: state.snap.cam || null, view: state.snap.view || null, telemetry: state.snap.telemetry || null }
-      : null,
+    snap: state.snap && typeof state.snap === 'object' ? cloneSnap(state.snap) : null,
     rawBlob,
   };
 }
@@ -403,9 +418,11 @@ class Annotator {
   // Swallows every key while open. Only keydown carries logic; typing still
   // reaches text fields because the default action is not prevented.
   _onKey(e) {
-    if (!this.isOpen) return;
+    // While the overlay is being built (_opening) keys are swallowed too, so
+    // Enter/H/Esc never reach the menu or flight controls in that gap.
+    if (!this.isOpen && !this._opening) return;
     e.stopImmediatePropagation();
-    if (e.type !== 'keydown') return;
+    if (!this.isOpen || e.type !== 'keydown') return;
     const key = e.key;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && key === 'Enter') {
@@ -475,7 +492,14 @@ class Annotator {
     try { cam = snapshotCamera(app.camera); } catch (err) { warn('camera snapshot failed', err); }
     try { view = viewOf(app); } catch (err) { warn('view snapshot failed', err); }
     try { telemetry = buildTelemetry(app); } catch (err) { warn('telemetry snapshot failed', err); telemetry = null; }
-    return { cam, view, telemetry };
+    // mode/paused say which screen the pilot was on; screens/domCapture are filled in by open().
+    return {
+      cam, view, telemetry,
+      mode: app.mode ?? null,
+      paused: !!app.paused,
+      screens: [],
+      domCapture: null,
+    };
   }
 
   // Probe cache for one frozen camera snapshot. Labels and note.json both use it,
@@ -497,8 +521,20 @@ class Annotator {
   }
 
   open(opts = {}) {
-    if (this.isOpen) return true;
+    if (this.isOpen || this._opening) return true;
     if (typeof document === 'undefined' || !document.body) return false;
+    this._opening = true;
+    // Swallow keys from now on: the DOM screens are rasterised asynchronously
+    // below, and the menu must not see Enter/H/Esc in that window.
+    this._addListener(window, 'keydown', this._onKey, { capture: true });
+    this._addListener(window, 'keyup', this._onKey, { capture: true });
+    this._openFlow(opts).finally(() => { this._opening = false; });
+    return true;
+  }
+
+  // Freezes the frame, rasterises the visible DOM screens over it, then builds
+  // the overlay. Resolves to true when the overlay is open.
+  async _openFlow(opts) {
     const app = this.app;
     const pending = this.pendingDraft;
     const fromDraft = !!(pending && pending.source);
@@ -527,6 +563,17 @@ class Annotator {
       app._annotatorFreeze = true;
       try { document.exitPointerLock?.(); } catch { /* ignore */ }
       try { app.input?.down?.clear?.(); } catch { /* ignore */ }
+      let domNote = '';
+      if (!fromDraft) {
+        // Async: the menu/pause/help/crash screen is drawn over the WebGL frame.
+        // A draft's frame already has it baked in, so it is not captured again.
+        const dom = await captureDomScreens(this.rawCanvas.width, this.rawCanvas.height);
+        if (dom.canvas) this.rawCanvas.getContext('2d').drawImage(dom.canvas, 0, 0);
+        this.snap = { ...this.snap, screens: dom.screens, domCapture: dom.status };
+        if (dom.status.startsWith('failed')) {
+          domNote = 'Screen not captured (' + dom.status.slice(7) + '); marks sit on the 3D frame only';
+        }
+      }
       root = this._build();
       this.root = root;
       this.isOpen = true;
@@ -537,6 +584,8 @@ class Annotator {
       this._redraw();
       if (pending && !fromDraft) {
         this._status('Saved frame unavailable: marks restored onto a fresh capture', false);
+      } else if (domNote) {
+        this._status(domNote, false);
       }
       this.textarea.focus();
       return true;
@@ -547,6 +596,7 @@ class Annotator {
       this.root = null;
       this.pendingDraft = pending;
       this._setButtonHidden(false);
+      for (const fn of this._cleanups.splice(0)) { try { fn(); } catch { /* ignore */ } }
       return false;
     }
   }
@@ -680,7 +730,12 @@ class Annotator {
   }
 
   _addMark(kind, points, anchor) {
-    const m = { n: this.marks.length + 1, kind, label: '', color: this.color, points, anchor };
+    // Element under the mark's anchor (menu button, pause row, ...). Null over the 3D scene.
+    let element = null;
+    try {
+      element = hitElementRecord(document, anchor.u * window.innerWidth, anchor.v * window.innerHeight, this.root);
+    } catch (err) { warn('element hit failed', err); }
+    const m = { n: this.marks.length + 1, kind, label: '', color: this.color, points, anchor, element };
     this.marks.push(m);
     this._redraw();
     this._scheduleDraftSave();
@@ -952,6 +1007,7 @@ class Annotator {
         points: m.points.map(([u, v]) => [r4(u), r4(v)]),
         anchor: { u: r4(m.anchor.u), v: r4(m.anchor.v) },
         probe: this._probeAt(m.anchor.u, m.anchor.v),
+        element: m.element || null,
       }));
       const rawPng = this.rawCanvas.toDataURL('image/png').replace(PNG_PREFIX, '');
       const annotatedPng = this._compose(this.rawCanvas, this.marks, note);
@@ -965,6 +1021,10 @@ class Annotator {
         camera: snap.cam,
         view: snap.view,
         telemetry: snap.telemetry,
+        mode: snap.mode ?? null,
+        paused: !!snap.paused,
+        screens: Array.isArray(snap.screens) ? snap.screens : [],
+        domCapture: snap.domCapture || null,
         marks,
         annotatedPng,
         rawPng,
