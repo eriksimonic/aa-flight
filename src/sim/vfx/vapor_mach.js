@@ -451,9 +451,14 @@ export class VaporMachMethods {
             // just ahead of the shock: the noise threshold drops along the cone.
             float th = mix(0.50, 0.24, smoothstep(0.0, 0.85, vT));
             float cloud = smoothstep(th, th + 0.30, fbm) * smoothstep(0.0, 0.14, vT);
-            float body = cloud * (0.35 + 0.65 * vT);
-            // Thin streaks where the recompression shock ends the cloud.
-            float shock = smoothstep(0.93, 0.99, vT) * smoothstep(0.38, 0.62, nB * 0.5 + nC * 0.5);
+            // vT is 0..1 over the real (size-scaled) length, so the fade-out is
+            // normalised to the geometry: noise erodes the aft edge, alpha is
+            // exactly zero by vT = 1 (no straight rim, no visible end ring).
+            float erode = vT + (fbm - 0.5) * 0.34;
+            float tail = 1.0 - smoothstep(0.50, 0.97, erode);
+            tail *= 1.0 - smoothstep(0.93, 1.0, vT);
+            float body = cloud * (0.35 + 0.65 * vT) * tail;
+            float shock = 0.0;
             // Densest face-on, feathered to nothing at the silhouette: the two
             // nested sheets then read as a soft puff, not a glass shell.
             float path = 1.0 - smoothstep(0.42, 0.97, rim);
@@ -462,8 +467,8 @@ export class VaporMachMethods {
           } else {
             // Aft face of the cloud: a torn ring, thin toward the fuselage so
             // the chase camera still sees the jet through it.
-            float ring = (0.05 + 0.95 * vT * vT) * (1.0 - smoothstep(0.90, 1.0, vT));
-            a = 0.55 * ring * smoothstep(0.30, 0.62, fbm);
+            float ring = (0.05 + 0.95 * vT * vT) * (1.0 - smoothstep(0.45, 0.95, vT + (fbm - 0.5) * 0.4));
+            a = 0.22 * ring * smoothstep(0.34, 0.66, fbm);
           }
           float near = uNear > 0.0 ? smoothstep(uNear * 0.35, uNear, vDist) : 1.0;
           a *= uOpacity * near * (1.0 - 0.40 * uNight);
