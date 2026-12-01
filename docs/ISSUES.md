@@ -911,6 +911,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1 landed 85f3f7d; ci2 layout pass, Fable) |
 | I-C70 | Afterburner camera shake too strong, no tunable | LANDED-UNVERIFIED (32fd1b5) |
 | I-C71 | Overspeed/transonic air turbulence (vapor) passes through the canopy and the airframe, needs better detail + design | IN-PROGRESS (vp1, Sonnet; escalate to Fable if it fails) |
+| I-C72 | Game does not load at all on iPhone 13 Pro; optimise for mobile while keeping as much visual fidelity as possible | OPEN (catalog; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1452,3 +1453,9 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Worker direction from the user: Sonnet first, escalate to Fable if it fails. Plan (no go yet): live repro at transonic speed, depth-test/occlude vapor against the airframe and canopy (or fade it in the cockpit view), better ribbon shape/detail, emitters re-aligned to the new wingtip rails.
 - User: "the effect can be added to the hangar view." Plan: hangar.html gets an effect preview (URL param + panel toggle, e.g. vapor=1 / mach=1) that runs the vapor ribbons and Mach cone on the hangar jet with a simulated speed/AoA/G, so the worker can repro and shoot it without flying and the user can review it there.
 - Go: "go". vp1 (Sonnet, .temp/tasks/vp1.md): hangar effect preview first, repro, then occlusion + detail/design.
+
+### I-C72 Run on iPhone 13 Pro (does not load), keep fidelity
+- User (typed 2026-12-01): "another task if I would like to run this game on my pone how we go about optimizing it now it does not load at all? iphone 13 pro" then "with retaining as much as posible the visual fedelity".
+- Facts: public/ is 191 MB (public/media), dist 193 MB; postfx renders into a 4x multisampled HDR target (src/sim/postfx.js); main.js already has an isTouch path (antialias on touch, _pixelRatio()) and src/ui/touch_controls.js.
+- Candidate causes: iOS Safari memory kill (decoded textures, big HDR/MSAA targets), HDR/float render-target support, startup shader compile storm, 191 MB download on mobile data. Unknown until the real error is seen.
+- Plan (no go yet): (1) get the real failure (Safari remote debug console / memory log from the phone; user to say what the screen shows); (2) a "mobile" tier chosen automatically that SCALES rather than removes (texture resolution tier, render scale, MSAA/HDR format fallback, cheaper post chain, draw distance, deferred shader compile), each knob a tunable so fidelity can be traded back up; (3) staged asset loading so a first screen appears fast; (4) measure memory + fps on the device after each step.
