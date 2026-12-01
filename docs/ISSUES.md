@@ -883,6 +883,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C40 | Remove procedural theaters; rename the game/theater to Alpe-Adria + "Flight" (repo + GitHub Pages too) for a Slovenia + neighbours (1000 km) scope | PARTIAL: rename landed (733274f + follow-up); procedural removal OPEN |
 | I-C41 | Vite file watcher ENOSPC from .temp/ worktrees | LANDED-UNVERIFIED (see commit) |
 | I-C42 | Menu armament/loadout selection, incl. flying without external tanks | OPEN (next wave, no go) |
+| I-C43 | F8 annotator does not work on the main menu | OPEN (worker f8m) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
@@ -1051,3 +1052,11 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Where: main menu (src/ui/menu.js, index.html), loadout/weapons and the F-16 model stores (src/aircraft/f16*, combat).
 - Expected: the menu lets the pilot choose the stores carried (weapons per station, external tanks on/off). Flying clean, without tanks, is possible. Weight and drag presumably follow the choice (to confirm).
 - Status: OPEN. Next wave, no go given. Related: the plane selector / hangar (I-C39 pending note, prepared for more aircraft).
+
+### I-C43 F8 annotator does not work on the main menu
+- Source: chat 2026-12-01 | "the anotation f8 does not work on the menu I would tell you what to do."
+- Where: src/ui/annotator.js (`_onHotkey`, `open()`, frame capture), the menu screen.
+- Expected: F8 opens the annotator on the main menu (and pause and other DOM screens). The frozen frame must show the menu itself, so marks land on menu elements. The user wants to direct menu changes through annotations.
+- Notes: the hotkey handler itself does not check the mode. Possible causes are a mode gate in `open()`, focus inside a `<select>` swallowing keys, or the capture being WebGL + HUD only (the bridge `capture_screenshot` has the same limit), so the DOM menu would be missing from the frame. Not diagnosed yet.
+- Chat 2026-12-01: "please fix the f8". Worker f8m (Haiku, worktree f8m): diagnose, open on DOM screens, composite the DOM into the frame, record which UI element each mark is on.
+- Status: OPEN. f8m running.
