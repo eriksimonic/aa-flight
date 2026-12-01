@@ -894,7 +894,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
 | I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | LANDED-UNVERIFIED (19c40a3 cockpit + hood narrowed), user to check in hangar |
-| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | LANDED-UNVERIFIED (19c40a3 splitter 0.92 m), user to check in hangar |
+| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | OPEN: 19c40a3 splitter landed; user ytt: translucent skin at the radome/intake join (catalog, no go yet) |
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | OPEN: caaf74a landed; user t6u: see-through gaps between petals/collar/fuselage after the resize (catalog, no go yet) |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be rudder part + hinge), user to check in hangar |
@@ -1300,5 +1300,13 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Marks: 1 = pin on the right flaperon (wingR x 2.94 y 0.02 z 3.01); 2 = yellow outline of the flaperon area on the right wing's trailing edge, inboard to mid-span (wingR x 2.84 y 0.04 z 2.65), showing where the surface should be.
 - Expected: same treatment as the rudder (I-C58): each flaperon is the aft section of the wing's own aerofoil, flush with the same thickness, with a visible hinge line/gap at the outline in mark 2, on its own pivot so roll/flap input rotates it; named `flaperonL/R` for the annotator. Both wings. Check that the f16.js control-surface update still drives it. Consider the stabilators/LEF too for consistency.
 - Related: I-C58 (rudder; user's 266 shot suggests the rudder still reads as a second slab, so don't copy that look), I-C57.
+- Status: OPEN (catalog batch 20261201b; no go yet).
+
+### Follow-up annotation 20261201-190121-ytt → I-C55 (radome / intake join, close-up)
+- Source: annotation 20261201-190121-ytt (hangar.html, camera 1,1,-7 hdg 185 pitch -1 fov 38: about 1 m in front of and under the nose, looking aft).
+- User said: "translucnence"
+- Mark 1: circle under the right side of the radome base, where the radome, the grey forebody skin and the flat splitter plate above the intake meet. PART radome (local x 0.24 y -0.15 z -5.70).
+- Seen: the grey forebody skin curls down past the radome as a thin, single-sided sheet: it is translucent/see-through from this angle, with the splitter plate and the radome base showing through it, and its edge hangs free below the radome. The flat splitter plate still reads as a slab under the nose, and the intake mouth is a flat black disc.
+- Expected: the radome base and the forebody skin form one closed surface (no single-sided flaps, no free edges); the skin ends on or under the radome, not past it; the splitter tucks into the skin. Fix together with I-C62 (diverter) in forebody.js.
 - Status: OPEN (catalog batch 20261201b; no go yet).
 
