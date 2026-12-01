@@ -1111,4 +1111,5 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### I-C48 Plane work in the hangar: rotate freely + annotate
 - Source: chat 2026-12-01 | "next thign I want to work on the plane, we have a hangard setup so I can comment and anotate and rotate the plane as I wish"
 - Expected: a hangar mode (menu hangar preview, or hangar.html) where the user can orbit/zoom the F-16 freely and press F8 to annotate the model, with marks that resolve to plane parts. Note: drag-orbit was skipped in hg1. hangar.html has OrbitControls but no F8 annotator/bridge.
+- User 2026-12-01: "no there is another view in game for debuggin __hangar or something we can use that one." That view is the standalone showroom `hangar.html` (`src/hangar/hangar.js`): OrbitControls, apron, stores/engine/time controls, `window.__hangar = { jet, flight, camera, setCam, applyTimeOfDay, setStores }`. Plan: use it for I-C48 (add F8 annotator + bridge there) rather than the menu preview.
 - Status: OPEN (next focus, no go yet).
