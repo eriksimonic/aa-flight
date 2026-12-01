@@ -906,7 +906,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | IN-PROGRESS (af_geo, Fable): wing move + spec measurements |
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
-| I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | IN-PROGRESS (ex1, Sonnet) |
+| I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1400,3 +1400,4 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Annotation 20261201-201116-mu3 (game, chase cam, night, 68% throttle, no AB): "the exost at non afterburner throtle is hard cut off use sonet for the fix."
 - Mark 1 circles the orange dry-exhaust shell behind the nozzle; it ends in a straight-edged block instead of fading out.
 - Likely cause: `src/aircraft/f16/engine.js` DRY_FRAG fades as `exp(-v*uFade)` (≈0.09 left at v=1 at MIL) on an open cone (`plumeShell(0.33,0.62,4.2,24,1)`), so the tail rim is visible. Worker ex1 (Sonnet, spec .temp/tasks/ex1.md).
+- Landed d685880: DRY_FRAG `along *= 1 - smoothstep(0.45, 1, v)` so the glow reaches zero before the open cone rim; hangar now sets `jet.userData.night` from tod (it was always 0, so the dry glow showed at day level only). Hangar side view at night, thr 0.89, brightened 5x: before = box with hard end ~4 m aft, after = smooth fade (.temp/tasks/ex1_shots/{before2,after2}). Awaiting the user's in-game check.
