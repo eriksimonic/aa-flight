@@ -80,9 +80,13 @@ export class AppTheaterMethods {
         console.warn('VIPAVA · dataset load failed, keeping procedural terrain', err);
       }
 
+      const _t0 = performance.now();
+      const mark = (s) => window.__bootStage?.(`  · ${s} +${Math.round(performance.now() - _t0)}ms`);
+      mark('data downloaded');
       const customAirports = dem?.meta?.airports || null;
       if (dem) {
         setActiveDEM(dem);
+        mark('setActiveDEM');
         // Procedural site caches may hold settlements chosen against the old
         // procedural land (now open sea); rebuild them on the real terrain.
         clearSettlementCaches();
@@ -103,7 +107,9 @@ export class AppTheaterMethods {
         this.world.terrain.setStreetMeshRange(streets ? STREET_MESH_RANGE : 0);
         // Real OSM footprints (walls + roofs) stream near the camera; null
         // keeps the box-only look.
+        mark('buildings/streets set');
         this.world.buildings.setFootprints(footprints);
+        mark('footprints set');
         // Distant 3D night-light sprites: one additive THREE.Points cloud built
         // from the same OSM urban zones plus the individual building records,
         // so far towns have real parallax depth at night where the 3D houses
@@ -116,6 +122,7 @@ export class AppTheaterMethods {
           buildingsBin?.records || osm?.buildings || null,
           streets || null,
         );
+        mark('night light sources');
         this.world.terrain.bindNightSky(this.sky);
         this.world.roads.setCustomRoads(osm?.roads || null);
         // Feature 31/33/40: hand the H4 + valley arteries (with bridge tags)
@@ -128,7 +135,9 @@ export class AppTheaterMethods {
         // water has to be built after setActiveDEM/setCustomAirports above.
         // World forwards the same extract to the vegetation water mask, which
         // keeps every tree out of the lake beds and river channels.
+        mark('roads set');
         this.world.setWaterData(water);
+        mark('water data');
         // Strict 3D tree exclusion: the baked OSM road centrelines (halfWidth
         // + 4.5 m shoulder, plus each crown's radius) so no tree or canopy
         // ever sits on a carriageway. The CPU SDF/sea rasters stream in after
@@ -198,6 +207,7 @@ export class AppTheaterMethods {
             this._vipavaPlaces.push({ name, x: p.x, z: p.z, kind: p.kind || 'village' });
           }
         }
+        mark('places');
         this._vipavaArea = placesFile?.area || null;
         // Night village fallback (I-A45): empty place nodes get synthetic lights.
         this.world.buildings?.houseLights?.setPlaces(this._vipavaPlaces);

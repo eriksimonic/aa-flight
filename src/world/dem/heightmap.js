@@ -403,6 +403,17 @@ function isSampleableDEM(dem) {
     && typeof dem.blendWeight === 'function';
 }
 
+// Browser-only; 0 (off) in Node and on desktop. Mobile tier: ?quality=mobile or touch UA.
+const DEM_MAX_SIDE = (() => {
+  if (typeof location === 'undefined' || typeof navigator === 'undefined') return 0;
+  const q = new URLSearchParams(location.search);
+  if (q.has('demmax')) return Number(q.get('demmax')) | 0;
+  const f = q.get('quality');
+  const touch = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '')
+    || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.userAgent || ''));
+  return f === 'mobile' || (f == null && touch) ? 2048 : 0;
+})();
+
 export async function decodeImagePixels(blob) {
   let source = null;
   if (typeof createImageBitmap === 'function') {
@@ -428,15 +439,20 @@ export async function decodeImagePixels(blob) {
     });
   }
 
-  const width = source.width || source.naturalWidth;
-  const height = source.height || source.naturalHeight;
+  const srcW = source.width || source.naturalWidth;
+  const srcH = source.height || source.naturalHeight;
+  // I-C72 mobile tier: nearest-neighbour decimate (height is RGB-encoded, so
+  // no filtering) to <= DEM_MAX_SIDE; a 4096² read-back is 64 MB + canvas.
+  const dsc = DEM_MAX_SIDE ? Math.min(1, DEM_MAX_SIDE / Math.max(srcW, srcH)) : 1;
+  const width = Math.max(1, Math.round(srcW * dsc));
+  const height = Math.max(1, Math.round(srcH * dsc));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('DEM: 2d canvas context unavailable');
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(source, 0, 0);
+  ctx.drawImage(source, 0, 0, width, height);
   if (source.close) source.close();
   const image = ctx.getImageData(0, 0, width, height);
   return { width, height, pixels: image.data };

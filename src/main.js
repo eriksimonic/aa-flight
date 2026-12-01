@@ -1,3 +1,5 @@
+import './diag.js';
+import { MOBILE_TIER } from './core/mobile_tier.js';
 import './ui/style.css';
 import * as THREE from 'three';
 import { CONFIG, QUALITY, WEATHER, WIND, THEATERS } from './config.js';
@@ -67,7 +69,10 @@ class App {
     this._savedSettings = savedSettings;
     // Phones default to the low preset until the player picks one in the menu.
     this.isTouch = isTouchDevice();
+    // I-C72: ?quality=mobile on desktop forces the phone tier for testing.
+    if (MOBILE_TIER && !this.isTouch) this.isTouch = true;
     if (this.isTouch && !savedSettings.quality) savedSettings.quality = 'low';
+    if (new URLSearchParams(location.search).get('quality') === 'mobile') savedSettings.quality = 'low';
     this.preset = (savedSettings.quality && QUALITY[savedSettings.quality]) || QUALITY.medium;
     if (this.isTouch) this.preset = tunePresetForPhone(this.preset);
     // Phones only: 30 fps frame cap and a lower dynamic-resolution floor
@@ -112,6 +117,17 @@ class App {
     });
     this.renderer.setPixelRatio(this._pixelRatio());
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    // I-C72: live render stats for the diag relay (tier, dpr, size, draw load).
+    window.__diagExtra = () => {
+      const i = this.renderer.info;
+      const sz = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      return {
+        tier: MOBILE_TIER ? 'mobile' : 'desktop', touch: this.isTouch, preset: this.preset.name,
+        dpr: +this.renderer.getPixelRatio().toFixed(2), dyn: +this._dynScale.toFixed(2),
+        buf: `${sz.x}x${sz.y}`, calls: i.render.calls, tris: i.render.triangles,
+        geos: i.memory.geometries, texs: i.memory.textures, post: !!this.postfx?.enabled,
+      };
+    };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = CONFIG.render.exposure;
@@ -524,6 +540,8 @@ class App {
 
   async init() {
     const raf = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    const _sbp = this.ui.setBootProgress.bind(this.ui);
+    this.ui.setBootProgress = (f, t) => { window.__bootStage?.(`${(f * 100) | 0}% ${t}`); return _sbp(f, t); };
     try {
       this.ui.setBootProgress(0.06, 'INITIALISING FLIGHT SYSTEMS');
       await raf();
@@ -608,6 +626,7 @@ class App {
       requestAnimationFrame(this.loop);
     } catch (err) {
       console.error(err);
+      window.__diag?.errors.push('init: ' + (err && err.stack || err)); window.__diag?.send?.('init-error', String(err && err.stack || err)); window.__diag?.show?.();
       this.ui.setBootProgress(0.2, 'WEBGL / INIT ERROR — SEE CONSOLE');
       const s = document.createElement('pre');
       s.style.cssText = 'position:fixed;bottom:20px;left:20px;color:#ff8a7a;font:10px monospace;z-index:99;max-width:90vw;white-space:pre-wrap';

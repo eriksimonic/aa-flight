@@ -2,6 +2,7 @@
 // TerrainView prototype by terrainview.js (see applyMixin).
 import * as THREE from 'three';
 import { TERRAIN_DETAILS } from './palettes.js';
+import { makeTextureLoad } from '../../core/mobile_tier.js';
 import { ORTHO_TIERS, WATER_TIERS, COAST_TIER, LAND_TIERS, LANDUSE_TIERS, LAKE_TIER, LAKE_META_URL, waterBoundsVec4, orthoBoundsVec4 } from './textures.js';
 import { OrthoTileStreamer, ORTHO_TILES_META_URL, ORTHO_NEAR_META_URL } from './ortho_tiles.js';
 import { buildUrbanNightLights, buildTownGlowSources } from './night_lights.js';
@@ -397,7 +398,7 @@ export class TerrainTextureMethods {
     this._waterState = 'loading';
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
-    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    const load = makeTextureLoad(loader);
     fetch(this._waterMetaUrl)
       .then((res) => (res.ok ? res.json() : null))
       .catch(() => null)
@@ -460,7 +461,7 @@ export class TerrainTextureMethods {
     this._landState = 'loading';
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
-    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    const load = makeTextureLoad(loader);
     fetch(this._landMetaUrl)
       .then((res) => (res.ok ? res.json() : null))
       .catch(() => null)
@@ -499,7 +500,7 @@ export class TerrainTextureMethods {
     this._landuseState = 'loading';
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
-    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    const load = makeTextureLoad(loader);
     fetch(this._landuseMetaUrl)
       .then((res) => (res.ok ? res.json() : null))
       .catch(() => null)
@@ -584,7 +585,7 @@ export class TerrainTextureMethods {
     this._orthoState = 'loading';
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin('anonymous');
-    const load = (url) => new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    const load = makeTextureLoad(loader);
     const getJson = (url) => fetch(url).then((res) => (res.ok ? res.json() : null)).catch(() => null);
     Promise.all([getJson(this._orthoMetaUrl), getJson(ORTHO_TILES_META_URL), getJson(ORTHO_NEAR_META_URL)])
       .then(([meta, tileMeta, nearMeta]) => {

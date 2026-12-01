@@ -6,6 +6,7 @@ import { falconDevBridgePlugin } from './mcp/vite_plugin.mjs';
 import { annotationsDevPlugin } from './mcp/annotations.mjs';
 import { texLabDevPlugin } from './mcp/texlab.mjs';
 import { tunablesDevPlugin } from './mcp/tunables_plugin.mjs';
+import { clientLogDevPlugin } from './mcp/clientlog_plugin.mjs';
 import { reviewDevPlugin } from './mcp/review/plugin.mjs';
 
 // Dev-only endpoint that lets the in-game Terrain & Color Paint Editor write its
@@ -98,7 +99,7 @@ export default defineConfig({
   base: './',
   // Dev-only: agent bridge on 127.0.0.1:5179 + F8 annotation store (docs/features/42-*).
   // Texture Lab at /__texlab/ (docs/features/43-*), dev server only.
-  plugins: [terrainEditsDevSavePlugin(), falconDevBridgePlugin(), annotationsDevPlugin(), texLabDevPlugin(), tunablesDevPlugin(), reviewDevPlugin()],
+  plugins: [terrainEditsDevSavePlugin(), falconDevBridgePlugin(), annotationsDevPlugin(), texLabDevPlugin(), tunablesDevPlugin(), clientLogDevPlugin(), reviewDevPlugin()],
   server: {
     ...(https ? { https } : {}),
     // .temp/ holds agent worktrees (.temp/wt/*, each a full checkout), shot runs and
