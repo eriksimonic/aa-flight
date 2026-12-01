@@ -20,11 +20,11 @@ export const STATIONS = {
 // BFFG-9000 hung on its own pylon under each wing (aircraft-local). The body
 // centre sits under the wing at y -0.48 (clear of the ground and the gear
 // wheels, which are at x ±1.18 and y ≤ -0.94). The nose is at z -0.25: the
-// round was moved forward 20% of its 3.3 m length (I-C59, 0.55 m) from z 0.30.
+// round was moved forward twice by 20% of its 3.3 m length (I-C59: 0.55 m, then 1.21 m total) from z 0.30.
 // Its outer x (1.55..1.89) still clears the main wheels (x ≈ 1.18) and the
 // 370-gal tank (inner x 2.02).
 export const BFFG_Y = -0.48;
-export const BFFG_SHIFT = 0.55; // forward move of the BFFG and its pylon (m)
+export const BFFG_SHIFT = 1.21; // (I-C59 again: 40% of the store) forward move of the BFFG and its pylon (m)
 export const BFFG_Z = 0.3 - BFFG_SHIFT;
 
 // Mk-82 positions on one TER-9A (side = +1 right): outboard shoulder,

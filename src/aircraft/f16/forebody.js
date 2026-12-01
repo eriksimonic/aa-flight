@@ -379,6 +379,15 @@ export function buildForebody(group, M, navLights) {
     group.add(wall);
   }
 
+  // Aft avionics deck: closed dark shelf behind the seat, from the aft
+  // bulkhead forward, spanning sill to sill, so nothing below shows through the
+  // canopy glass (I-C50 b5o).
+  {
+    const aftDeck = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.03, 1.30), darkTrimMat);
+    aftDeck.position.set(0, 0.46, -1.64);
+    group.add(aftDeck);
+  }
+
   // Aerial-refuelling slipway door behind the cockpit.
   {
     const slipway = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.014, 0.50), darkTrimMat);
