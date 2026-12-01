@@ -882,8 +882,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C39 | Main menu redesign: mission dropdown, controls only on request, Vipava-only theater + new description | LANDED-UNVERIFIED (363a1aa), user validating |
 | I-C40 | Remove procedural theaters; rename the game/theater to Alpe-Adria + "Flight" (repo + GitHub Pages too) for a Slovenia + neighbours (1000 km) scope | PARTIAL: rename landed (733274f + follow-up); procedural removal OPEN |
 | I-C41 | Vite file watcher ENOSPC from .temp/ worktrees | LANDED-UNVERIFIED (see commit) |
-| I-C42 | Menu armament/loadout selection, incl. flying without external tanks | IN PROGRESS (lo1 + mm2; contract on main) |
-| I-C44 | Plane selector with hangar preview (one aircraft now, ready for more) | IN PROGRESS (hg1 + mm2) |
+| I-C42 | Menu armament/loadout selection, incl. flying without external tanks | LANDED-UNVERIFIED (b94ead0 lo1, 34f9b82 mm2), user to check the menu |
+| I-C44 | Plane selector with hangar preview (one aircraft now, ready for more) | LANDED-UNVERIFIED (b5c912f hg1, 34f9b82 mm2); hangar look never seen by anyone yet |
 | I-C45 | Annotation reader as a tool, not ad-hoc scripts | LANDED-UNVERIFIED (annot_show.mjs + note.md UI element lines) |
 | I-C46 | Workers in tmux: watchable, messageable, easier to manage | LANDED-UNVERIFIED (worker.sh + worker_hook.mjs; smoke-tested start/tell/wait/ls) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
@@ -1090,3 +1090,14 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Plan (proposed, awaiting go): run each worker as an interactive `claude` in a named tmux session (`tmux attach -t <name>` to watch or type), so the primary can message it with `tmux send-keys`. Same Haiku model, worktree and `wt_finish.sh` landing. Completion is signalled by the worker writing `.temp/tasks/<name>.out`. Fallback: an inbox file + PostToolUse hook. Do it after lo1/mm2/hg1 land, so they are not interrupted.
 - Done 2026-12-01: `scripts/agents/worker.sh` (start|tell|ls|wait|report|attach|stop) + `worker_hook.mjs` (Stop/UserPromptSubmit hooks write .state and .out). Smoke-tested with a throwaway worker: start, tool allowlist in dontAsk mode, report capture, tell mid-session, wait, ls. wt_finish.sh kills the tmux session. AGENTS.md §1b, the aa-session skill and session_status.mjs updated. haiku_task.sh kept for headless jobs.
 - Status: LANDED-UNVERIFIED (first real use: the next wave of workers).
+
+### Wave ih9 landed 2026-12-01 (lo1 b94ead0, mm2 34f9b82, hg1 b5c912f); gate green on main
+- Menu: lede gone, column on the left (440 px), plane selector ◀ F-16C ▶ bottom-centre (arrows dimmed, one plane), ARMAMENT panel on the right (presets CLEAN/FERRY/AIR-TO-AIR/STRIKE/FULL LOAD + per-store selects, CUSTOM tag). Keys [ ] and ←/→ step the plane.
+- Loadout: default CLEAN (no stores, no tanks). Tanks: +150 kg each, Cd 0.0055 each, +2,500 lb fuel each (capacity 12,000 vs 7,000 lb). Racks hide when empty; with 2 × AIM-9 the wingtips show. The AIM-9 release order was fixed to match the model. Loadout and plane are saved in the sticky settings. Changes made in flight apply at the next start.
+- Hangar: `#hangar-canvas` (z 12) behind the menu, own renderer, hangar shell + F-16 on a 6°/s turntable centred at 58% width; tunable `hangar.lamps`; included in F8 captures.
+- Follow-ups (not done):
+  1. hangar visuals were never seen: hg1 could not start a dev server, so framing and lighting are guesses;
+  2. the main world still renders under the hangar: make flight_loop skip it while `app._hangarCoversScreen`;
+  3. `src/core/mcp_bridge.js` FUEL_CAPACITY_LB = 7160 ignores tank capacity;
+  4. missions do not warn when the stores they need are missing (SEAD/strike need A/G, CAP needs AIM-9);
+  5. menu not checked at 1000–1100 px; pills and keys not clicked in a browser.
