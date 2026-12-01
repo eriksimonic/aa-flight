@@ -889,20 +889,21 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
-| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | IN-PROGRESS (pf2_air, batch 20261201b) |
-| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | IN-PROGRESS (pf2_air, batch 20261201b) |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
+| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
 | I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | LANDED-UNVERIFIED (19c40a3 cockpit + hood narrowed), user to check in hangar |
-| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | IN-PROGRESS (pf2_air, batch 20261201b) |
-| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | IN-PROGRESS (pf2_air, batch 20261201b) |
+| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
+| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
-| I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be rudder part + hinge), user to check in hangar |
+| I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be + 12ba17e carved into the fin aerofoil), user to check in hangar |
 | I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | LANDED-UNVERIFIED (fefae09 BFFG +0.55 m forward), user to check in hangar |
 | I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
 | I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | LANDED-UNVERIFIED (fefae09 DoubleSide AIM-9 fins), user to check in hangar |
-| I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | IN-PROGRESS (pf2_air, batch 20261201b) |
-| I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | IN-PROGRESS (pf2_air, batch 20261201b) |
+| I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
+| I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
+| I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | OPEN (decision needed: moving the wing moves pylons, stores, main gear) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1313,4 +1314,15 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### Batch 20261201b go (2026-12-01)
 - User: "use a fable worker for this fixes as haiku is not up to speed for the airframe, it should review it and make it up to f16 specs". Airframe → pf2_air (Fable, `WORKER_MODEL=claude-fable-5-2`): open defects I-C50/51/55/56/58/62/63 plus a spec review against the user's reference images (`.temp/refs/f16/`, 15 images, not committed: third-party/watermarked). Stores → pf2_stores (Haiku): I-C59 forward 20%, I-C61 AIM-9 fins.
 - Not in this pass: I-C60 gen-AI panel textures, I-C57 textured solid-mesh rebuild (pf2_air may re-loft sections geometrically).
+
+### Batch 20261201b landing note
+- Landed: fefae09 (pf2_stores: I-C59 BFFG +0.55 m forward, I-C61 DoubleSide AIM-9 fins), 12ba17e (pf2_air, Fable: canopy/spine join rebuilt on ring lines with an aft bulkhead and sill fairings to z 1.9 on both sides; ventral pivot back to y -0.34 with the root extended up; rudder, flaperons (flaperonL/R) and LEFs carved from their own aerofoils with hinge gaps; radome base shares the first fuselage ring, splitter box removed; diverter = dark wedge in the slot + grey roof-to-belly fairing; nozzle collar as a closed shell, petals hinge at a fixed root and morph; fin planform to spec (chord 2.75 m, LE 47.5°, tip TE z 7.00); windscreen starts at z -4.78; 4 IFF blades ahead of the windscreen). Gate green on main; replays of every batch-b annotation view in `.temp/shots/pf2_final/contact.png` reviewed by the primary.
+- References: `.temp/refs/f16/` (16 images + README; not committed).
+
+### I-C64 F-16 spec review leftovers (from pf2_air)
+- Wing sits about 0.3-0.5 m too far forward against both top-view drawings (TE z 3.10 vs ~3.4 / ~3.65); wing area 29.3 m² vs 27.9 m² (+5%). Moving the wing also moves every pylon, store, station constant and the main gear: needs one coordinated task (wings.js + stores.js + stations.js + gear.js).
+- Stabilator: root LE z 4.40 vs ~4.85 in ref 03, tip chord 0.60 m vs ~1.0 m (read off a small drawing, ±0.2 m).
+- Not measured yet: radome length/shape, canopy bubble height + cross-section (ref 15), LERX planform, chin intake size, speedbrakes, gear stance.
+- Deflected control surfaces and the AB nozzle only checked numerically (hangar has no deflection URL params).
+- Status: OPEN (decision needed).
 
