@@ -11,6 +11,7 @@
 //                   free port, shoot, then kill it. A fresh server cannot be stale (I-C66).
 //   --ground checker|magenta   loud ground + sky (see-through check), default otherwise
 //   --hide a,b      hide named parts ('glass' = all transparent materials), e.g. glass,canopy,tank_L
+//   --query "k=v&k=v"  extra hangar URL params, e.g. "speed=585&aoa=12&g=5" (vapor/Mach preview), "mach=1"
 //   --ui 1          keep the panel visible (default hidden)
 //
 // --annot replays the annotation's camera position + orbit target, stores, time of day and (if
@@ -63,6 +64,8 @@ function queryFor(annot) {
   if (opt('--stores')) q.set('stores', opt('--stores'));
   if (opt('--ground')) q.set('ground', opt('--ground'));
   if (opt('--hide')) q.set('hide', opt('--hide'));
+  // Raw pass-through, e.g. --query "speed=585&aoa=12&g=5" or --query "vapor=1" (effect preview).
+  if (opt('--query')) for (const [k, v] of new URLSearchParams(opt('--query'))) q.set(k, v);
   return q;
 }
 

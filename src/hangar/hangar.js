@@ -13,6 +13,7 @@ import { createF16, updateF16Visual } from '../aircraft/f16.js';
 import { createCockpit } from '../aircraft/cockpit.js';
 import { createApron, createSkyDome, TIME_OF_DAY, GROUND_MODES, createGroundDebugMaterials } from './hangar_scene.js';
 import { CONFIG } from '../config.js';
+import { CombatVFX } from '../sim/vfx.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { LENS_GLSL } from '../sim/lens.js';
 import { attachAnnotator } from '../ui/annotator.js';
@@ -77,6 +78,30 @@ const flight = {
   quaternion: new THREE.Quaternion(),
   loadout: { aim9: 4, mk82: 6, bffg: 2 },
 };
+
+// ---- air effects preview (vapor ribbons, LERX condensation, transonic Mach cone) ----
+// Same CombatVFX the game runs, same scene graph / depth / render order. URL:
+//   hangar.html?vapor=1            585 kts, 12 deg AoA, 6 G  (wingtip + LERX ribbons)
+//   hangar.html?mach=1             Mach 1.0 transonic cone
+//   hangar.html?speed=KTS&aoa=DEG&g=G   explicit simulated state (any subset)
+// The jet stands still, so the relative wind is fed as the weather drift that
+// carries the trail nodes aft, exactly as the airflow would in flight.
+const vfx = new CombatVFX(scene);
+const fx = { kts: 0, aoaDeg: 0, g: 1 };
+const fxFlight = { position: jet.position, quaternion: jet.quaternion, speed: 0, gForce: 1, aoa: 0, onGround: false };
+const _wind = new THREE.Vector3();
+const fxWeather = { state: { windX: 0, windZ: 0, coverage: 0.5, density: 0.3, rain: 0 }, night: 0 };
+function fxUpdate(dt) {
+  const on = fx.kts > 0;
+  fxFlight.speed = fx.kts * 0.514444;
+  fxFlight.gForce = fx.g;
+  fxFlight.aoa = Math.max(flight.aoa, fx.aoaDeg * Math.PI / 180);
+  _wind.set(0, 0, flight.speed).applyQuaternion(jet.quaternion);
+  fxWeather.state.windX = _wind.x;
+  fxWeather.state.windZ = _wind.z;
+  fxWeather.night = tod === 'night' ? 1 : tod === 'dusk' ? 0.45 : 0;
+  vfx.update(dt, on ? fxFlight : null, fxWeather, camera);
+}
 
 // ---- post ----------------------------------------------------------------
 const composer = new EffectComposer(renderer);
@@ -272,9 +297,17 @@ $('spin').addEventListener('click', () => { spin = !spin; updateButtons(); });
     const [a, m, b] = q.get('stores').split(',').map(Number);
     setStores(a, m, b);
   }
+  if (q.get('vapor') === '1') Object.assign(fx, { kts: 585, aoaDeg: 12, g: 6 });
+  if (q.get('mach') === '1') Object.assign(fx, { kts: 661, aoaDeg: 2, g: 1 });
+  if (q.has('speed')) fx.kts = parseFloat(q.get('speed'));
+  if (q.has('aoa')) fx.aoaDeg = parseFloat(q.get('aoa'));
+  if (q.has('g')) fx.g = parseFloat(q.get('g'));
   applyTimeOfDay(TIME_OF_DAY[q.get('tod')] ? q.get('tod') : 'day');
   const cam = (q.get('cam') || '').replace('_', ' ');
   setCam(CAMS[cam] ? cam : Object.keys(CAMS).find((k) => k.startsWith(cam.toUpperCase())) || 'FRONT ¾');
+  // Headless shots only run a handful of frames: pre-roll the trails so they have full length.
+  if (fx.kts > 0) for (let i = 0; i < 90; i++) fxUpdate(1 / 60);
+  window.__pre = `${fx.kts}/${vfx.vaporIntensity.toFixed(2)}/${vfx.ribbons[0].filled}`;
   // Free orbit pose (e.g. replaying an F8 annotation): ?pos=x,y,z&target=x,y,z
   if (q.has('pos') && q.has('target')) {
     camera.position.set(...q.get('pos').split(',').map(Number));
@@ -282,6 +315,20 @@ $('spin').addEventListener('click', () => { spin = !spin; updateButtons(); });
     controls.update();
   }
 }
+
+for (const [id, key] of [['fxSpd', 'kts'], ['fxAoa', 'aoaDeg'], ['fxG', 'g']]) {
+  const el = $(id), out = $(id + 'V');
+  el.value = fx[key];
+  out.textContent = el.value;
+  el.addEventListener('input', () => { fx[key] = parseFloat(el.value); out.textContent = el.value; });
+}
+function fxSet(k, a, g) {
+  Object.assign(fx, { kts: k, aoaDeg: a, g });
+  for (const [id, key] of [['fxSpd', 'kts'], ['fxAoa', 'aoaDeg'], ['fxG', 'g']]) { $(id).value = fx[key]; $(id + 'V').textContent = fx[key]; }
+}
+$('fxVapor').addEventListener('click', () => fxSet(585, 12, 6));
+$('fxMach').addEventListener('click', () => fxSet(661, 2, 1));
+$('fxOff').addEventListener('click', () => fxSet(0, 0, 1));
 
 // ---- F8 annotator adapter ------------------------------------------------
 // attachAnnotator() reads an app-like object (see src/ui/annotator.js). Here it
@@ -483,8 +530,9 @@ function frame() {
   lu.uFisheye.value = inCockpit ? CONFIG.camera.cockpitFisheye : 0;
   lu.uTanHalfV.value = Math.tan((camera.fov * Math.PI) / 360);
   lu.uAspect.value = camera.aspect;
+  fxUpdate(dt);
   composer.render();
-  if (debugTitle) document.title = `ab=${jet.userData._ab.toFixed(3)} sz=${jet.userData.burnerGroup.scale.z.toFixed(3)} gi=${jet.userData.burnerGlow.material.uniforms.uIntensity.value.toFixed(2)} t=${jet.userData._time.toFixed(2)}`;
+  if (debugTitle) document.title = `pre=${window.__pre} vap=${vfx.vaporIntensity.toFixed(2)} fill=${vfx.ribbons[0].filled} vis=${vfx.ribbons[0].mesh.visible} fps=${(1 / dt).toFixed(0)} ab=${jet.userData._ab.toFixed(3)} sz=${jet.userData.burnerGroup.scale.z.toFixed(3)} gi=${jet.userData.burnerGlow.material.uniforms.uIntensity.value.toFixed(2)} t=${jet.userData._time.toFixed(2)}`;
   requestAnimationFrame(frame);
 }
 // A WebGL context lost during start-up (seen on headless Vulkan) leaves the
@@ -497,5 +545,5 @@ canvas.addEventListener('webglcontextlost', () => {
   }
 });
 setTimeout(() => sessionStorage.removeItem('hangarReloads'), 4000);
-window.__hangar = { jet, flight, camera, setCam, applyTimeOfDay, setStores, app };
+window.__hangar = { vfx, fx, jet, flight, camera, setCam, applyTimeOfDay, setStores, app };
 frame();

@@ -15,6 +15,7 @@ import { VaporMachMethods } from './vfx/vapor_mach.js';
 import { ExplosionMethods } from './vfx/explosions.js';
 import { DebrisMuzzleMethods } from './vfx/debris_muzzle.js';
 import { SmokeTrailMethods } from './vfx/smoke_trails.js';
+import { getTunable } from '../core/tunables.js';
 import { applyMixin } from '../core/mixin.js';
 
 const SPEED_OF_SOUND = 340;
@@ -206,9 +207,10 @@ export class CombatVFX {
       this.mach.mesh.visible = true;
       this.mach.mesh.position.copy(flight.position);
       this.mach.mesh.quaternion.copy(flight.quaternion);
-      const k = 0.94 + this.machIntensity * 0.12;
+      const k = (0.94 + this.machIntensity * 0.12) * getTunable('vapor.size');
       this.mach.mesh.scale.set(k, k, k);
-      this.mach.mat.uniforms.uOpacity.value = 0.42 * this.machIntensity;
+      this.mach.mat.uniforms.uOpacity.value = 0.42 * this.machIntensity * getTunable('vapor.intensity');
+      this.mach.mat.uniforms.uNear.value = getTunable('vapor.cockpitFade');
     } else {
       this.mach.mesh.visible = false;
     }

@@ -4,6 +4,13 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../../world/noise.js';
 import { hasPose } from './common.js';
+import { defineTunable, getTunable } from '../../core/tunables.js';
+
+// Live tunables (group "vapor"): overall strength, ribbon/cone size, and how far
+// from the eye the vapour fades out so it never paints over the cockpit.
+defineTunable('vapor.intensity', { group: 'vapor', label: 'Vapor intensity', default: 1, min: 0, max: 2, step: 0.05 });
+defineTunable('vapor.size', { group: 'vapor', label: 'Vapor size', default: 1, min: 0.3, max: 2.5, step: 0.05 });
+defineTunable('vapor.cockpitFade', { group: 'vapor', label: 'Fade near eye (m)', default: 7, min: 0, max: 25, step: 0.5 });
 
 // Render mesh resolution of a vortex ribbon. The trail itself is captured at
 // RIBBON_HISTORY nodes (one per simulated frame) and resampled onto these 64
@@ -18,9 +25,9 @@ const RIBBON_ALPHA = 0.55;
 
 // Condensation core half-width at the emitter (glassy, tight) and at the far
 // tail (a billowing turbulent plume), in metres.
-const RIBBON_W_TIP = 0.10;
+const RIBBON_W_TIP = 0.07;
 
-const RIBBON_W_TAIL = 0.70;
+const RIBBON_W_TAIL = 0.55;
 
 // Condensation vortex emitters in airframe-local metres (x right, y up, z aft).
 // Wingtip pair: the tips of the F-16C Block 50 LAU-129 missile rails, where the
@@ -28,8 +35,8 @@ const RIBBON_W_TAIL = 0.70;
 // root, which only condenses hard once the jet is genuinely loaded (>10 deg AoA
 // or >3.5G) and is otherwise dry.
 const WINGTIP_LOCAL = [
-  new THREE.Vector3(4.96, 0.04, 2.95),
-  new THREE.Vector3(-4.96, 0.04, 2.95),
+  new THREE.Vector3(4.68, 0.02, 3.70),
+  new THREE.Vector3(-4.68, 0.02, 3.70),
 ];
 
 const LERX_LOCAL = [
@@ -48,6 +55,20 @@ const _tan = new THREE.Vector3();
 const _toCam = new THREE.Vector3();
 
 const _side = new THREE.Vector3();
+
+const _loc = new THREE.Vector3();
+
+const _qInv = new THREE.Quaternion();
+
+// Soft airframe envelope in jet-local metres (x right, y up, z aft): 0 inside the
+// fuselage + canopy, 1 clear of it. Vapour is never drawn inside the jet, so a
+// ribbon cannot show through the canopy, spine or inlet from any camera.
+function airframeClear(x, y, z) {
+  if (z < -6.8 || z > 5.8) return 1;
+  const dy = (y - 0.25) / 0.95;
+  const r = Math.sqrt(x * x / 1.05 + dy * dy);
+  return smoothstep(0.82, 1.35, r);
+}
 
 export class VaporMachMethods {
   // ------------------------------------------------------------- construction
@@ -262,6 +283,7 @@ export class VaporMachMethods {
       side: THREE.DoubleSide,
       uniforms: {
         uOpacity: { value: 0 },
+        uNear: { value: 7 },
         uColor: { value: new THREE.Color(0xeaf4ff) },
       },
       vertexShader: /* glsl */`
@@ -278,11 +300,14 @@ export class VaporMachMethods {
         precision mediump float;
         uniform float uOpacity;
         uniform vec3 uColor;
+        uniform float uNear;
         varying vec3 vN;
         varying vec3 vView;
+        varying float vDist;
         void main() {
           float rim = 1.0 - abs(dot(normalize(vN), normalize(vView)));
-          float a = uOpacity * (0.16 + 0.84 * rim * rim);
+          float near = uNear > 0.0 ? smoothstep(uNear * 0.6, uNear * 1.8, vDist) : 1.0;
+          float a = uOpacity * (0.10 + 0.90 * rim * rim * rim) * near;
           if (a < 0.003) discard;
           gl_FragColor = vec4(uColor, a);
         }
@@ -400,6 +425,10 @@ export class VaporMachMethods {
     const widths = ribbon.widths;
     const cam = camera && camera.position ? camera.position : null;
     const last = filled - 1;
+    const sizeK = getTunable('vapor.size');
+    const nearFade = getTunable('vapor.cockpitFade');
+    level *= getTunable('vapor.intensity');
+    _qInv.copy(flight.quaternion).invert();
     const drawSegs = Math.max(
       1,
       Math.round((RIBBON_SEGMENTS - 1) * (last / (RIBBON_HISTORY - 1))),
@@ -456,7 +485,7 @@ export class VaporMachMethods {
       const spread = Math.pow(wNorm, 1.25);
       const half = (RIBBON_W_TIP + (RIBBON_W_TAIL - RIBBON_W_TIP) * spread)
         * (0.78 + 0.22 * level)
-        * ribbon.widthScale;
+        * ribbon.widthScale * sizeK;
       widths[s] = half;
 
       const p = s * 6;
@@ -469,8 +498,19 @@ export class VaporMachMethods {
 
       // Alpha thins toward the tail but never snaps to zero exactly where the
       // plume is widest: the shader's lacy noise finishes the dissipation.
-      const a = level * RIBBON_ALPHA * ribbon.alphaScale
+      let a = level * RIBBON_ALPHA * ribbon.alphaScale
         * (0.10 + 0.90 * Math.pow(1 - wNorm, 1.15));
+      // Never inside the airframe/canopy, and fade out close to the eye so a
+      // cockpit camera is not wrapped in vapour.
+      _loc.set(px - flight.position.x, py - flight.position.y, pz - flight.position.z)
+        .applyQuaternion(_qInv);
+      a *= airframeClear(_loc.x, _loc.y, _loc.z);
+      if (cam && nearFade > 0) {
+        const dx = cam.x - px;
+        const dy = cam.y - py;
+        const dz = cam.z - pz;
+        a *= smoothstep(nearFade * 0.5, nearFade * 1.5, Math.sqrt(dx * dx + dy * dy + dz * dz));
+      }
       alphas[s * 2] = a;
       alphas[s * 2 + 1] = a;
     }
