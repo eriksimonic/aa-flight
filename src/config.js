@@ -1,3 +1,17 @@
+import { defineTunable, getTunable } from './core/tunables.js';
+
+// Cockpit view knobs (tune panel group "cockpit view"). The defaults frame the
+// panel like the reference pilot's-eye photos: eye 0.57 m from the HUD glass
+// and a 122 deg render remapped by the 0.7 fisheye (centre scale of a ~94 deg
+// lens). It was a 140 deg render (~109 deg at the centre) from 0.70 m, which
+// made the tub read spacious.
+const G_CKPT = 'cockpit view';
+defineTunable('cockpit.eyeY', { group: G_CKPT, label: 'Eye height (m)', default: 1.30, min: 1.15, max: 1.38, step: 0.005 });
+defineTunable('cockpit.eyeZ', { group: G_CKPT, label: 'Eye fore/aft (m, more negative = closer to the dash)', default: -2.58, min: -2.80, max: -2.30, step: 0.01 });
+defineTunable('cockpit.lookPitch', { group: G_CKPT, label: 'Resting look pitch (rad, negative = down)', default: -0.17, min: -0.45, max: 0.10, step: 0.005 });
+defineTunable('cockpit.lensFov', { group: G_CKPT, label: 'Lens render FOV (deg vertical)', default: 122, min: 70, max: 140, step: 1 });
+defineTunable('cockpit.fisheye', { group: G_CKPT, label: 'Fisheye blend (0 = rectilinear)', default: 0.7, min: 0, max: 1, step: 0.01 });
+
 export const CONFIG = {
   seed: 20261125,
   version: '1.0.0',
@@ -52,17 +66,21 @@ export const CONFIG = {
     // stereographic blend. cockpitFov is the plain lens used when post-FX is
     // off (LOW quality).
     cockpitFov: 100,
-    cockpitLensFov: 140,
-    cockpitFisheye: 0.7,
+    // Live tunables (group "cockpit view", defined at the top of this file):
+    // aircraft.js / postfx.js / hangar.js read the lens and the eye each frame.
+    get cockpitLensFov() { return getTunable('cockpit.lensFov'); },
+    get cockpitFisheye() { return getTunable('cockpit.fisheye'); },
     // Scene buffer supersampling while the fisheye is live (it magnifies the
-    // centre ~1.7x, so this keeps the panel and HUD crisp).
+    // centre, so this keeps the panel and HUD crisp).
     cockpitLensRenderScale: 1.3,
     // Same for the external action-cam barrel (centre zoom ~1.37x).
     externalLensRenderScale: 1.3,
-    // F-16 design eye: ~0.70 m behind the HUD combiner, ~0.75 m from the MIP.
-    cockpitEyeY: 1.30,
-    cockpitEyeZ: -2.45,
-    cockpitLookPitch: -0.035,
+    // F-16 design eye: 0.57 m behind the HUD combiner (z -3.15), 0.64 m from
+    // the MIP face, 0.255 m above the glare-shield deck: the pilot sits close
+    // to the dash, like the reference pilot's-eye photos.
+    get cockpitEyeY() { return getTunable('cockpit.eyeY'); },
+    get cockpitEyeZ() { return getTunable('cockpit.eyeZ'); },
+    get cockpitLookPitch() { return getTunable('cockpit.lookPitch'); },
     externalFov: 66,
     mouseSensitivity: 0.0022,
   },

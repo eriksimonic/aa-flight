@@ -1,13 +1,15 @@
 // F-16C forward cockpit hood (reference: Block 50 front-office photos).
 //
-// The glare shield is a black, faceted shroud: a level deck over the UFC/ICP
-// (|x| < 0.47) whose side cheeks drop diagonally outward and down onto the
-// canopy sill rails (|x| 0.565, y 0.80) — the angular "∩" outline that frames
-// the main instrument panel. Under each cheek a dark side panel closes the
-// gap between the MIP edge (|x| 0.35) and the tub wall: switches and placards
-// on the left (IFF IDENT, LASER ARM, MASTER ARM, ALT REL), the fuel quantity
-// and EPU fuel dials on the right. Below the MIP, black louvered knee-
-// well grilles sit either side of the centre pedestal.
+// The glare shield is a black, faceted shroud no wider than the panel it
+// frames: a level deck over the UFC/ICP (|x| < 0.31), short cheek facets down
+// to the shoulders (|x| 0.385, y 0.94) and vertical skirts from there — the
+// angular "∩" outline around the main instrument panel. Either side of it the
+// pilot looks out over a sill-level black coaming that runs to the canopy
+// base and forward under the windscreen. Below the coaming, outboard of each
+// skirt, a small aux panel: switches on the left (IFF IDENT, LASER ARM,
+// MASTER ARM, ALT REL), the fuel quantity and EPU fuel dials on the right.
+// Below the MIP, black louvered knee-well grilles sit either side of the
+// centre pedestal.
 import * as THREE from 'three';
 
 /**
@@ -23,13 +25,31 @@ export function prism(poly, zAft, zFore) {
   return g;
 }
 
+/**
+ * Flat slab: the polygon `pts` ([[x, z], ...] in the XZ plane) between y0 and y1.
+ */
+export function slabXZ(pts, y0, y1) {
+  const s = new THREE.Shape();
+  pts.forEach(([x, z], i) => (i ? s.lineTo(x, -z) : s.moveTo(x, -z)));
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false });
+  g.rotateX(-Math.PI / 2); // shape (x, -z), depth -> world (x, depth, z)
+  g.translate(0, y0, 0);
+  return g;
+}
+
+// Ref 12 / 16: the real shroud is only about as wide as the panel it frames
+// (~0.55-0.6 m at the deck, ~0.75 m at the shoulders), and the outside world
+// is visible either side of it down to a sill-level coaming. It used to span
+// the whole tub (1.04 m), which made the cockpit read twice as wide.
 export const HOOD = {
-  deckHalf: 0.47, // level deck half-width
+  deckHalf: 0.31, // level deck half-width
   deckY: 1.045, // deck top
-  // Cheek foot sits on the sill rail top, inside the rail outer face (0.565)
-  // and the canopy base, so the glare-shield edge no longer pokes through.
-  cheekOuterX: 0.520,
-  cheekOuterY: 0.800,
+  // Shoulder: the cheek facet ends here and the skirt drops straight down.
+  shoulderX: 0.385,
+  shoulderY: 0.940,
+  // Sill-level coaming either side of / ahead of the shroud.
+  coamY: 0.840,
   zAft: -3.13,
   zFore: -3.50,
 };
@@ -38,55 +58,69 @@ export const HOOD = {
  * @param {object} b  { glare, dark, black, light, metal, switches } GeoBatches
  */
 export function buildHood(b) {
-  const { deckHalf: dh, deckY, cheekOuterX: ox, cheekOuterY: oy, zAft, zFore } = HOOD;
+  const { deckHalf: dh, deckY, shoulderX: sx, shoulderY: sy, coamY, zAft, zFore } = HOOD;
+
+  // ---- sill-level coaming --------------------------------------------------
+  // One black U-shaped shelf: beside the shroud it runs from the skirt out to
+  // the canopy base (forward coaming cheek closing the gap between the
+  // glare-shield edge and the canopy sill), ahead of it it is the deck under
+  // the windscreen. The outline stays ~1 cm inside the canopy shell at y 0.84.
+  b.glare.add(slabXZ([
+    [sx - 0.010, -3.105], [0.555, -3.105], [0.530, zFore], [0.495, -3.72], [0.415, -3.95], [0.300, -4.10],
+    [-0.300, -4.10], [-0.415, -3.95], [-0.495, -3.72], [-0.530, zFore], [-0.555, -3.105], [-(sx - 0.010), -3.105],
+    [-(sx - 0.010), -3.30], [sx - 0.010, -3.30],
+  ], 0.700, coamY)); // solid down to the forebody deck (y 0.697): no floating shelf seen from outside
+  // Front wall closing the shroud above the coaming.
+  b.glare.add(new THREE.BoxGeometry(2 * sx, deckY - coamY - 0.03, 0.03), 0, (deckY + coamY) / 2 - 0.03, zFore + 0.015);
+
   for (const s of [-1, 1]) {
-    // ---- diagonal hood cheek (40 mm thick facet) ---------------------------
+    // ---- cheek facet + vertical skirt (22 mm thick) -------------------------
     b.glare.add(prism([
-      [s * dh, deckY], [s * dh, deckY - 0.048],
-      [s * (ox - 0.022), oy - 0.035], [s * ox, oy],
+      [s * dh, deckY], [s * sx, sy], [s * sx, 0.47],
+      [s * (sx - 0.022), 0.47], [s * (sx - 0.022), sy - 0.012], [s * dh, deckY - 0.048],
     ], zAft, zFore));
     // Rolled aft lip along the cheek edge (catches the light like the real
     // shroud's edge radius).
-    const len = Math.hypot(ox - dh, deckY - oy);
-    const ang = Math.atan2(deckY - oy, ox - dh);
-    b.metal.add(new THREE.CylinderGeometry(0.009, 0.009, len, 8),
-      s * (dh + ox) / 2, (deckY + oy) / 2 - 0.004, zAft + 0.002, 0, 0, s * (Math.PI / 2 - ang));
-    // Annunciator strip set into the cheek facet (four lamp windows).
-    for (let i = 0; i < 4; i++) {
-      const t = 0.18 + i * 0.2;
-      const x = dh + (ox - dh) * t;
-      const y = deckY + (oy - deckY) * t - 0.03;
-      b.black.add(new THREE.BoxGeometry(0.040, 0.022, 0.012), s * x, y, zAft + 0.004, 0, 0, -s * ang);
+    const len = Math.hypot(sx - dh, deckY - sy);
+    const ang = Math.atan2(deckY - sy, sx - dh);
+    b.metal.add(new THREE.CylinderGeometry(0.007, 0.007, len, 8),
+      s * (dh + sx) / 2, (deckY + sy) / 2 - 0.004, zAft + 0.002, 0, 0, s * (Math.PI / 2 - ang));
+    // Annunciator strip set into the cheek facet (two lamp windows).
+    for (const t of [0.30, 0.70]) {
+      const x = dh + (sx - dh) * t;
+      const y = deckY + (sy - deckY) * t - 0.026;
+      b.black.add(new THREE.BoxGeometry(0.034, 0.018, 0.012), s * x, y, zAft + 0.004, 0, 0, -s * ang);
     }
 
-    // ---- dark side panel under the cheek -----------------------------------
-    // Polygon follows the MIP edge, the cheek underside and the tub wall.
+    // ---- dark closure behind the shroud edge --------------------------------
+    // Fills MIP edge (|x| 0.35) -> skirt, and below the coaming it carries on
+    // outboard to the tub wall as the forward aux panel.
     b.dark.add(prism([
-      [s * 0.350, 0.470], [s * 0.350, 0.930], [s * dh, deckY - 0.048],
-      [s * (ox - 0.022), oy - 0.035], [s * 0.510, 0.470],
+      [s * 0.350, 0.470], [s * 0.350, 0.930], [s * dh, deckY - 0.048], [s * sx, sy - 0.012],
+      [s * sx, coamY - 0.02], [s * 0.510, coamY - 0.02], [s * 0.510, 0.470],
     ], -3.105, -3.235));
-    // Dzus-fastened sub-panel plates.
-    b.light.add(new THREE.BoxGeometry(0.150, 0.180, 0.006), s * 0.440, 0.720, -3.102);
-    b.light.add(new THREE.BoxGeometry(0.150, 0.150, 0.006), s * 0.440, 0.540, -3.102);
+    // Dzus-fastened aux plate outboard of the skirt, under the coaming.
+    const ax = 0.437;
+    b.light.add(new THREE.BoxGeometry(0.094, 0.270, 0.006), s * ax, 0.655, -3.102);
 
     if (s < 0) {
       // Left: IFF IDENT button, LASER ARM / MASTER ARM / ALT REL switches.
-      b.light.add(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 14), -0.440, 0.785, -3.095, Math.PI / 2, 0, 0);
-      for (const [y, x] of [[0.735, -0.465], [0.690, -0.465], [0.640, -0.415]]) {
+      b.light.add(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 14), -ax, 0.760, -3.095, Math.PI / 2, 0, 0);
+      for (const [y, x] of [[0.715, -ax - 0.022], [0.670, -ax - 0.022], [0.625, -ax + 0.022]]) {
         b.metal.add(new THREE.CylinderGeometry(0.008, 0.008, 0.008, 10), x, y, -3.096, Math.PI / 2, 0, 0);
         b.switches.add(new THREE.CylinderGeometry(0.0022, 0.003, 0.026, 6), x, y + 0.006, -3.084, Math.PI / 2 - 0.5, 0, 0);
       }
-      b.black.add(new THREE.CylinderGeometry(0.010, 0.010, 0.010, 14), -0.405, 0.735, -3.095, Math.PI / 2, 0, 0);
-      for (const y of [0.585, 0.545, 0.505]) {
-        b.switches.add(new THREE.BoxGeometry(0.012, 0.012, 0.014), -0.460, y, -3.094);
-        b.switches.add(new THREE.BoxGeometry(0.012, 0.012, 0.014), -0.420, y, -3.094);
+      b.black.add(new THREE.CylinderGeometry(0.010, 0.010, 0.010, 14), -ax + 0.022, 0.715, -3.095, Math.PI / 2, 0, 0);
+      for (const y of [0.580, 0.550]) {
+        b.switches.add(new THREE.BoxGeometry(0.012, 0.012, 0.014), -ax - 0.020, y, -3.094);
+        b.switches.add(new THREE.BoxGeometry(0.012, 0.012, 0.014), -ax + 0.020, y, -3.094);
       }
     } else {
       // Right: fuel quantity (big) and EPU fuel dials (engine stack is on the MIP).
-      for (const [y, r] of [[0.735, 0.042], [0.585, 0.030]]) {
-        b.black.add(new THREE.CylinderGeometry(r, r, 0.010, 20), 0.440, y, -3.094, Math.PI / 2, 0, 0);
-        b.metal.add(new THREE.TorusGeometry(r, 0.0035, 5, 20), 0.440, y, -3.088);
-        b.light.add(new THREE.BoxGeometry(0.003, r * 0.8, 0.003), 0.440, y + r * 0.3, -3.086, 0, 0, -0.6 - y);
+      for (const [y, r] of [[0.725, 0.040], [0.600, 0.030]]) {
+        b.black.add(new THREE.CylinderGeometry(r, r, 0.010, 20), ax, y, -3.094, Math.PI / 2, 0, 0);
+        b.metal.add(new THREE.TorusGeometry(r, 0.0035, 5, 20), ax, y, -3.088);
+        b.light.add(new THREE.BoxGeometry(0.003, r * 0.8, 0.003), ax, y + r * 0.3, -3.086, 0, 0, -0.6 - y);
       }
     }
 
