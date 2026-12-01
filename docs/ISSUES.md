@@ -902,6 +902,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
 | I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | OPEN (catalog batch 20261201b; no go yet) |
 | I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | OPEN (catalog batch 20261201b; no go yet) |
+| I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | OPEN (catalog batch 20261201b; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1291,5 +1292,13 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Mark 1: pin on the upper right edge of the chin intake, where a long flat dark bar runs from the intake mouth back toward the main gear. PART airframe (local x 0.42 y -0.28 z -3.56).
 - What it is: the boundary-layer diverter fairing, `src/aircraft/f16/forebody.js` (~line 395), a plain `BoxGeometry(0.96, 0.07, 3.80)` in `darkTrimMat`. It is a 3.8 m long, 0.96 m wide black slab between the belly and the intake roof, and it sticks out past the intake sides as a hard black edge.
 - Expected: the diverter reads as part of the airframe: a narrow, recessed slot/channel (dark only inside the gap), with the intake roof blending into the belly in skin grey; nothing poking out sideways past the intake. Fix together with I-C55 (splitter) in forebody.js.
+- Status: OPEN (catalog batch 20261201b; no go yet).
+
+### I-C63 Flaperons carved into the wing (like the rudder)
+- Source: annotation 20261201-190042-7n0 (hangar.html, camera -1,12,5 hdg 8 pitch -61 fov 38: above and behind, looking down on the wings).
+- User said: "Rol has the same problem as yaw need to be carved in the wing. liek 2"
+- Marks: 1 = pin on the right flaperon (wingR x 2.94 y 0.02 z 3.01); 2 = yellow outline of the flaperon area on the right wing's trailing edge, inboard to mid-span (wingR x 2.84 y 0.04 z 2.65), showing where the surface should be.
+- Expected: same treatment as the rudder (I-C58): each flaperon is the aft section of the wing's own aerofoil, flush with the same thickness, with a visible hinge line/gap at the outline in mark 2, on its own pivot so roll/flap input rotates it; named `flaperonL/R` for the annotator. Both wings. Check that the f16.js control-surface update still drives it. Consider the stabilators/LEF too for consistency.
+- Related: I-C58 (rudder; user's 266 shot suggests the rudder still reads as a second slab, so don't copy that look), I-C57.
 - Status: OPEN (catalog batch 20261201b; no go yet).
 
