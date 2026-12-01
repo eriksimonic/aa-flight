@@ -71,6 +71,12 @@ function buildAim9x(S) {
   dome.rotateX(-Math.PI / 2); // pole -> -Z
   parts.push(part(dome, S.seeker, 0, 0, r));
   parts.push({ geo: latheZ([[r, r * 0.97], [r + 0.04, r], [2.96, r], [3.02, r * 0.86]], 18), mat: S.missile });
+  // Closed tail: dark motor-nozzle recess + end cap (same approach as the MK-82),
+  // so the aft end is never an open tube (I-C61 zl9).
+  parts.push({
+    geo: latheZ([[3.02, r * 0.86], [3.02, r * 0.62], [2.95, r * 0.5], [2.95, 0.0]], 18),
+    mat: S.nozzle,
+  });
   parts.push({ geo: band(r * 1.012, 0.58, 0.66, 18), mat: S.yellow }); // live warhead
   parts.push({ geo: band(r * 1.012, 1.02, 1.10, 18), mat: S.brown }); // live rocket motor
   parts.push({ geo: band(r * 1.004, 2.96, 3.02, 18), mat: S.nozzle });
