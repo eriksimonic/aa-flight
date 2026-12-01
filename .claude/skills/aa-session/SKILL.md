@@ -32,6 +32,25 @@ The game must be running with `npm run dev`, which the user starts. The bridge l
 - CLI equivalent: `node scripts/dev/falcon.mjs tabs|pos|look u v|shot|<tool> '<json>'`.
 - Fixed-view captures: `node scripts/shot.mjs --live --views <json> --out .temp/shots/<run>` (its own `?agentshot=` window). Diffs: `python3 scripts/img_diff.py`. Review batches: `node scripts/review/make_review.mjs … --open`.
 
+## 3b. Local AI texture generator (texgen, SDXL in Docker): currently PARKED
+Do not run it unless the user asks. AI generation is on hold (2026-12-01).
+- **Docker image:** `falcon-texgen:latest` (~9.9 GB, in Docker's own storage). Check it with `docker image inspect falcon-texgen:latest`. Rebuild from `tools/texgen/Dockerfile` + `docker-compose.yml` with `TEXGEN_REBUILD=1 scripts/texgen.sh --list`. The first build downloads a ~5 GB base image.
+- **Model weights (HF cache):** `.temp/texgen/hf_cache` (~7 GB, in the MAIN checkout). Worktrees symlink it; never delete it. Outputs go to `.temp/texgen/out/<stamp>_<preset>/`, and img2img inputs to `.temp/texgen/in/`.
+- **Run:** `scripts/texgen.sh --list` · `scripts/texgen.sh --preset <name> --seeds 4 --normal --check-seams` · `--preset all --seeds 2`. Run only ONE container at a time: a second one dies silently because it runs out of VRAM, and the game shares the GPU.
+- **Prompts/presets:** `tools/texgen/presets.json`. Generator: `tools/texgen/generate.py` (txt2img, img2img enhance, free prompt, ortho crop helper). Docs: `docs/features/43-local-texture-generation.md`. Inspect tiles in the Texture Lab at `/__texlab/` (`npm run dev`), or with the `texlab_preview` MCP tool.
+- **Parked, unlanded work** (archived 2026-12-01 in `.temp/archive/worktrees-20261201/`; each folder holds `changes.patch` (apply with `git apply`), `untracked.tgz`, `tasks/`, `base.txt`):
+  - `fm1/`: farmland presets (`meadow_hay_unmown`, `wheat_stubble`, tweaks to others) + generated wheat tiles in `texgen_out/` (I-A42).
+  - `gi1/`: in-game generated-tile layer for bare rock/scree (`gen_tiles.js`, `rock_tunables.js`, `public/media/gen_tiles/rock.jpg`, a test, doc 46) (I-A53).
+  - `ot1/`: full-theatre z15 ortho rebake parameters (superseded by the nt1 near tier; kept for the bake-script flags).
+  - Also: `w1` (old city-lights tweak), `cs1`, `f1`, `l1`, and `t2_tasks` (reports only).
+
+## 3c. Watching a worker live
+Workers run `claude -p`, so `.temp/tasks/<name>.out` only gets the final report. The live transcript is
+`~/.claude/projects/-home-erik-Documents-falcon-infinite--temp-wt-<name>/<session>.jsonl`. To follow it:
+```bash
+scripts/agents/watch.sh <name>     # e.g. scripts/agents/watch.sh f8m
+```
+
 ## 4. Re-read the rules (short)
 - `CLAUDE.md`: **wait for the go**. When the user types, reply just "ok", log the note, and start no work until an explicit go.
 - `AGENTS.md`: delegate implementation AND diagnosis to Haiku workers (`scripts/agents/haiku_task.sh --worktree <name> .temp/tasks/<task>.md .temp/tasks/<task>.out <turns>`). When a Haiku implementation fails, escalate to Opus with `WORKER_MODEL=claude-opus-5-5`. Land with `scripts/agents/wt_finish.sh <name> "msg" [--no-hash-check]` (flags go AFTER the message). Gate: `npm test && npm run build`.

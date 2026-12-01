@@ -883,7 +883,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C40 | Remove procedural theaters; rename the game/theater to Alpe-Adria + "Flight" (repo + GitHub Pages too) for a Slovenia + neighbours (1000 km) scope | PARTIAL: rename landed (733274f + follow-up); procedural removal OPEN |
 | I-C41 | Vite file watcher ENOSPC from .temp/ worktrees | LANDED-UNVERIFIED (see commit) |
 | I-C42 | Menu armament/loadout selection, incl. flying without external tanks | OPEN (next wave, no go) |
-| I-C43 | F8 annotator does not work on the main menu | OPEN (worker f8m) |
+| I-C43 | F8 annotator does not work on the main menu | LANDED-UNVERIFIED (61b6e06), user to test |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
@@ -1059,4 +1059,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: F8 opens the annotator on the main menu (and pause and other DOM screens). The frozen frame must show the menu itself, so marks land on menu elements. The user wants to direct menu changes through annotations.
 - Notes: the hotkey handler itself does not check the mode. Possible causes are a mode gate in `open()`, focus inside a `<select>` swallowing keys, or the capture being WebGL + HUD only (the bridge `capture_screenshot` has the same limit), so the DOM menu would be missing from the frame. Not diagnosed yet.
 - Chat 2026-12-01: "please fix the f8". Worker f8m (Haiku, worktree f8m): diagnose, open on DOM screens, composite the DOM into the frame, record which UI element each mark is on.
-- Status: OPEN. f8m running.
+- Chat 2026-12-01 (on main, before f8m landed): "f8 still closes the menu". Symptom: F8 on the menu hides or closes the menu instead of opening the annotator over it. Acceptance check for f8m: after F8 the menu stays visible under the annotator and is still there after send or cancel.
+- Root cause (f8m): `_captureFrame()` froze only the WebGL + HUD layers and drew that frame over the whole page, so on the menu F8 looked like it closed the menu.
+- Landed 61b6e06. New `src/ui/dom_capture.js` rasterises the visible `.screen` elements via SVG foreignObject over the frame (fail-soft to WebGL-only, with a status note). Keys are swallowed while the overlay builds. Marks record `element` {id, tag, text}; the snapshot records mode, paused, screens and domCapture. Test `tests/annotator_dom_capture_test.mjs` (17) is in npm test.
+- Verified headless on the menu: `.temp/tasks/f8m/menu_page_after_f8.png` (the worktree is now removed) shows the menu under the annotator toolbar, and Enter does not start the flight. NOT verified: pause, help and crash screens; in-flight F8 regression; note.md does not print the element yet (mcp/annotations.mjs renderNoteMarkdown untouched; note.json has it).
+- Status: LANDED-UNVERIFIED. User to press F8 on the menu after a reload.
