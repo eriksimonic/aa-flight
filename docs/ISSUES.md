@@ -1276,3 +1276,11 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Also seen (not marked): from this angle the vertical fin reads as two parallel slabs. The new rudder (I-C58, 2d576be) looks like a second fin beside the first, not a flush aft section. Check the rudder thickness/offset in the same pass.
 - Status: OPEN (catalog batch 20261201b; no go yet).
 
+### Follow-up annotation 20261201-185930-b2r → I-C50 (aft canopy / spine junction, top view)
+- Source: annotation 20261201-185930-b2r (hangar.html, camera -2,14,-1 hdg 102 pitch -81 fov 38: almost straight down on the cockpit).
+- User said: "still see trought"
+- Mark 1: circle on the aft end of the canopy where it meets the dorsal spine. PART airframe (local x -0.05 y 0.94 z -0.83), probably the spine's forward bulkhead (forebody.js ~282, "Forward bulkhead closing the spine arch") and the aft canopy/sill ends.
+- Seen: under the canopy, the aft end shows a row of jagged sawtooth triangles (spikes) with the apron visible between them, on both sides of the centreline; the same sawtooth spikes stick out along both sills just ahead of the wing root (also visible in j71 and in the x6h replay).
+- Expected: a closed, smooth bulkhead/fairing between the canopy's aft end and the spine; no spikes, no see-through from above or the sides. Same station as the j71 left-side report, so fix together.
+- Status: OPEN (catalog batch 20261201b; no go yet).
+
