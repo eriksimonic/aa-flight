@@ -879,6 +879,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C34 | Live tuning sessions (click → knob → tune) | OPEN |
 | I-C35 | Exposure darkens the whole picture; want a knob that darkens only the lights, linked to the item being tuned | CLOSED (b1e15ae, user verified after reload) |
 | I-C36 | Review page: annotation tool to mark problems directly on the images | LANDED-UNVERIFIED (76b73f7) |
+| I-C39 | Main menu redesign: mission dropdown, controls only on request, Vipava-only theater + new description | LANDED-UNVERIFIED (363a1aa), user validating |
+| I-C40 | Remove procedural theaters; rename the game/theater to Alpe-Adria + "Flight" (repo + GitHub Pages too) for a Slovenia + neighbours (1000 km) scope | PARTIAL: rename landed (733274f + follow-up); procedural removal OPEN |
+| I-C41 | Vite file watcher ENOSPC from .temp/ worktrees | LANDED-UNVERIFIED (see commit) |
+| I-C42 | Menu armament/loadout selection, incl. flying without external tanks | OPEN (next wave, no go) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
@@ -1013,3 +1017,37 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Gaps: Ajdovščina region only. The asset storage strategy (tiles currently in git) is deferred by the user.
 - Status: CLOSED for the Ajdovščina region (58be52e, verified by shots).
 - Gaps: the tiles are tracked in git (63 MB today); a 4x tile count is a repo-size decision for the user.
+
+### I-C39 Main menu redesign: mission dropdown, controls only on request
+- Source: chat 2026-12-01 | "fist of all lets redesing the main menu, controls are visible only on request" / "mission is a drop down"
+- Where: index.html (#menu, #pause, #help), src/ui/menu.js, src/ui/style.css.
+- Expected: a redesigned main menu. MISSION is a dropdown instead of 7 pills. The control map is no longer always shown beside the menu; it opens only when asked for (a CONTROLS button or a key). The pause screen follows the same rule.
+- Chat 2026-12-01: "theatre is only vipa valey and we remove the other 2x , then ew change the description". The menu offers only the Vipava theater (the engine keeps the temperate/desert code), and the menu description and title are rewritten for Vipava (draft copy; the user will refine it).
+- Chat 2026-12-01: "win is a drop down and quality is a drop down, time is a drop down with a time and data selector as a advanced settings." Wind, quality and time (presets) become dropdowns. The time slider and date picker move into a collapsed ADVANCED section. Weather stays as pills.
+- Chat 2026-12-01: "as on the main menu we will add plane selecotre left right with plane overview in a hangar.. scene." / "WW and BS can be removed as they do not make sense here, b3 yes prepere for new planes but not now." Wild Weasel and Baghdad Strike leave the mission dropdown. The plane selector (a hangar scene with left/right arrows, prepared for multiple aircraft) is a separate later task; only the F-16 exists today.
+- Landed 363a1aa (mm1). Mission/wind/quality/time are dropdowns; ADVANCED (slider + date) is collapsed; weather stays as pills. Theater is a fixed VIPAVA VALLEY line. CONTROLS button / H / ? opens the key list on the menu and pause; ESC closes only the overlay. WW/BS are gone from the list. The primary added a persistence.js fix: saved temperate/desert settings and last views are dropped at boot. Worker shots: `.temp/wt/mm1/.temp/tasks/mm1/{desk,mobile}/` (the worktree is removed after landing, so these may be gone). Menu title rebranded to ALPE-ADRIA / FLIGHT in a follow-up commit.
+- Known nit: the H key chip on the CONTROLS button is cramped at 390 px width.
+- Status: LANDED-UNVERIFIED. "laod I validate": the user is validating in the browser.
+- Gaps: none yet. The shot tool captures only WebGL, so the DOM menu has to be checked in the user's browser or with a headless page screenshot.
+
+### I-C40 Remove procedural landscape; rename the theater for Slovenia + neighbours
+- Source: chat 2026-12-01 | "the procedral lanscape can be remoed if it does not interfer with vipava valey but we will rename this scenarion to something different like medeterian or something.. the focus is on slovenija and naigboring countries 1000km, range.."
+- Where: the temperate/desert procedural theaters (engine code, not just the menu), the theater name in the menu and code.
+- Expected: the procedural landscape code is removed if Vipava does not depend on it. The theater gets a broader name (e.g. "Mediterranean"). The long-term scope is Slovenia and neighbouring countries, about 1000 km.
+- Chat 2026-12-01: asked for area name suggestions (Alpe-Adria, Ljubljana Gap, Isonzo/Soča Front, Northern Adriatic, …). User: "AA + flight or something would do, the name of the repo needs to be changed to and the public github pages." The direction is an Alpe-Adria (AA) + "Flight" product name. This also means renaming the GitHub repo and the public GitHub Pages URL (outward-facing; confirm the exact name before renaming).
+- Chat 2026-12-01: "aa-flight as the short url is ok the full name alep adria.. good this cancge can be done while the worker works I guess." GitHub repo renamed eriksimonic/falcon-infinite → eriksimonic/aa-flight, and the local origin was updated. Pages: https://eriksimonic.github.io/aa-flight/ returns 200, and the old /falcon-infinite/ path returns 404 (expected). In-code rebrand to "ALPE-ADRIA FLIGHT" is worker rn1 (worktree rn1; index.html is excluded until mm1 lands). The local checkout directory keeps its name (memory/worktree paths).
+- Landed 733274f (rn1): manifest, page titles, README, docs, snapshot names and package name moved to aa-flight. A follow-up commit rebrands the index.html boot/menu titles and the bridge SERVER_TITLE. Kept on purpose: the MCP server id 'falcon-infinite', window.__falcon, storage keys, and the bake user-agents. Pages deploys only after main is pushed.
+- Status: PARTIAL. Rename landed, not pushed. Removing the procedural theaters is still notes only (no go).
+- Gaps: which scenario gets the new name is unclear (the Vipava theater, or the procedural one before it is removed). The shared dependencies between the procedural code and Vipava are not mapped yet.
+
+### I-C41 Vite file watcher ENOSPC from .temp/ worktrees
+- Source: chat 2026-12-01 | "this needs to be excluded fro the vite file watcher error: ENOSPC: System limit for number of file watchers reached, watch '/home/erik/Documents/falcon-infinite/.temp/wt/mm1/.temp/tasks/mm1/probe/pause.png'"
+- Where: vite.config.js `server.watch`.
+- Fix: `server.watch.ignored = ['**/.temp/**', '**/__pycache__/**']`. No dev plugin relies on Vite's watcher for .temp/ (the annotation waiter uses its own fs.watch).
+- Status: LANDED-UNVERIFIED. Needs the user to confirm the ENOSPC errors stopped (Vite restarts itself on a config change).
+
+### I-C42 Menu armament / loadout selection
+- Source: chat 2026-12-01 | "in the next wave add in the menu armamaent selection so we can select what we carry and we can even fly withowt external tanks."
+- Where: main menu (src/ui/menu.js, index.html), loadout/weapons and the F-16 model stores (src/aircraft/f16*, combat).
+- Expected: the menu lets the pilot choose the stores carried (weapons per station, external tanks on/off). Flying clean, without tanks, is possible. Weight and drag presumably follow the choice (to confirm).
+- Status: OPEN. Next wave, no go given. Related: the plane selector / hangar (I-C39 pending note, prepared for more aircraft).

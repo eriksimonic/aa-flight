@@ -98,7 +98,13 @@ export default defineConfig({
   // Dev-only: agent bridge on 127.0.0.1:5179 + F8 annotation store (docs/features/42-*).
   // Texture Lab at /__texlab/ (docs/features/43-*), dev server only.
   plugins: [terrainEditsDevSavePlugin(), falconDevBridgePlugin(), annotationsDevPlugin(), texLabDevPlugin(), tunablesDevPlugin(), reviewDevPlugin()],
-  server: https ? { https } : {},
+  server: {
+    ...(https ? { https } : {}),
+    // .temp/ holds agent worktrees (.temp/wt/*, each a full checkout), shot runs and
+    // caches; watching it exhausts the inotify limit (ENOSPC). Dev plugins that need
+    // .temp/ use their own fs.watch.
+    watch: { ignored: ['**/.temp/**', '**/__pycache__/**'] },
+  },
   build: {
     // three.js alone is ~590 kB minified even tree-shaken, so the vendor chunk
     // is expected to sit above Rollup's default 500 kB warning line.

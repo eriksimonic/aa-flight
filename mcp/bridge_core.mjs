@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SERVER_NAME = 'falcon-infinite';
-export const SERVER_TITLE = 'FALCON / INFINITE — Local Game Bridge';
+export const SERVER_TITLE = 'ALPE-ADRIA / FLIGHT — Local Game Bridge';
 export const SERVER_VERSION = '1.0.0';
 export const LOOPBACK = '127.0.0.1';
 export const MAX_BODY_BYTES = 24 * 1024 * 1024; // screenshots are base64 PNGs
