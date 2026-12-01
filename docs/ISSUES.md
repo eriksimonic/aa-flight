@@ -887,7 +887,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C45 | Annotation reader as a tool, not ad-hoc scripts | LANDED-UNVERIFIED (annot_show.mjs + note.md UI element lines) |
 | I-C46 | Workers in tmux: watchable, messageable, easier to manage | LANDED-UNVERIFIED (worker.sh + worker_hook.mjs; smoke-tested start/tell/wait/ls) |
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
-| I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | IN PROGRESS (hx1: F8 + part names in hangar.html) |
+| I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
@@ -1121,3 +1121,4 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: the canopy covers the whole view overhead; lighter tint; subtle used-plastic scratches. Texgen (parked SDXL, see the aa-session skill §3b) is optional for a scratch texture; a procedural one is fine.
 - Side note: the HUD stores line shows AIM-9 0 / MK-82 0 / BFFG 0, so the CLEAN default works in flight.
 - Status: OPEN (for later; no go yet).
+- 2026-12-01 hx1 landed (9ee706f): F8 in `hangar.html` (dev builds or `?annotate=1`). Orbit and turntable freeze while annotating. Marks ray-cast the jet and report the part plus jet-local metres (`-> PART tank_L (local x … )`). The note carries the orbit pose, stores and time of day. Named parts: tank_L/R, pylon_tank/ter/aim9_L/R, ter_rack_L/R, aim9_wingtip/outboard_L/R, bffg_L/R, sniper_pod_R, hts_pod_L, ventral_fin_L/R, nozzle, tailFin, wingL/R, stabL/R. Canopy, intake, gear, rudder and fuselage still report `airframe` (name them when we work on those parts). No MCP bridge in hangar.html. Gate green; the live browser check was not done by the worker.
