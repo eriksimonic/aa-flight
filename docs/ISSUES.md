@@ -901,6 +901,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | OPEN: f80a32f landed; user j71: move BFFGs 20% forward (catalog, no go yet) |
 | I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
 | I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | OPEN (catalog batch 20261201b; no go yet) |
+| I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | OPEN (catalog batch 20261201b; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1282,5 +1283,13 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Mark 1: circle on the aft end of the canopy where it meets the dorsal spine. PART airframe (local x -0.05 y 0.94 z -0.83), probably the spine's forward bulkhead (forebody.js ~282, "Forward bulkhead closing the spine arch") and the aft canopy/sill ends.
 - Seen: under the canopy, the aft end shows a row of jagged sawtooth triangles (spikes) with the apron visible between them, on both sides of the centreline; the same sawtooth spikes stick out along both sills just ahead of the wing root (also visible in j71 and in the x6h replay).
 - Expected: a closed, smooth bulkhead/fairing between the canopy's aft end and the spine; no spikes, no see-through from above or the sides. Same station as the j71 left-side report, so fix together.
+- Status: OPEN (catalog batch 20261201b; no go yet).
+
+### I-C62 Solid dark block along the intake roof
+- Source: annotation 20261201-185957-wa7 (hangar.html, camera 5,3,-11 hdg 207 pitch -11 fov 38: front-right, slightly above).
+- User said: "what is this solid block of" (note ends mid-sentence)
+- Mark 1: pin on the upper right edge of the chin intake, where a long flat dark bar runs from the intake mouth back toward the main gear. PART airframe (local x 0.42 y -0.28 z -3.56).
+- What it is: the boundary-layer diverter fairing, `src/aircraft/f16/forebody.js` (~line 395), a plain `BoxGeometry(0.96, 0.07, 3.80)` in `darkTrimMat`. It is a 3.8 m long, 0.96 m wide black slab between the belly and the intake roof, and it sticks out past the intake sides as a hard black edge.
+- Expected: the diverter reads as part of the airframe: a narrow, recessed slot/channel (dark only inside the gap), with the intake roof blending into the belly in skin grey; nothing poking out sideways past the intake. Fix together with I-C55 (splitter) in forebody.js.
 - Status: OPEN (catalog batch 20261201b; no go yet).
 
