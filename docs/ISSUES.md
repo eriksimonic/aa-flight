@@ -898,6 +898,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | OPEN (catalog batch 20261201; no go yet; note cut off) |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | OPEN (catalog batch 20261201; design question, no go yet) |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | OPEN (catalog batch 20261201; no go yet) |
+| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | OPEN (catalog batch 20261201; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1216,5 +1217,15 @@ Timestamps below are the transcript times (UTC, as recorded).
   1. stroke along the trailing edge of the vertical fin: the rudder reads as a thin plate/flap stuck on the fin's side (a sliver with its own edge visible), not as the rear section of the fin. The mark ray reported "sky" (thin part). Hangar part names: rudder still reports `airframe` (I-C48 note).
 - Expected: the rudder is the aft part of the fin's own aerofoil (same thickness, flush), split along a visible hinge line, with its own pivot so yaw input rotates it; named `rudder` for the annotator. Same idea likely applies to flaperons/stabs (check during the pass).
 - Related: I-C57 (solid-mesh rebuild would define control surfaces as separate pieces anyway).
+- Status: OPEN (catalog batch 20261201; no go yet).
+
+### I-C59 BFFG stores belong under the wings, not under the belly
+- Source: annotation 20261201-183838-8i0 (hangar.html, camera -11,2,-13 hdg 137 pitch -1 fov 38: front-left side view at ground level).
+- User said: "1,2 if the BFG is attached add them under the wings somwhere here 3"
+- Marks:
+  1. pin on the right BFFG (cyan-ringed store) under the belly, almost touching the apron. PART bffg_R (local x 0.20 y -1.14 z -2.09).
+  2. pin on the left BFFG, same place. PART bffg_L (local x -0.40 y -1.01 z 0.74).
+  3. arrow from the ground up to the underside of the left wing, inboard/mid-span, just behind the main gear (arrow tip resolved on the fuselage side at local x -0.53 y -0.09 z 2.68; the intent is the wing station under it).
+- Expected: when the BFFG loadout is selected, the two BFFGs hang from under-wing pylons (one per wing, around the inboard/mid stations indicated by mark 3) with proper pylons, instead of side by side under the fuselage; ground clearance and no clash with the gear, TER/MK-82s or tanks in any loadout combination. Check the menu loadout presets and `setStores` in hangar.js.
 - Status: OPEN (catalog batch 20261201; no go yet).
 
