@@ -122,7 +122,7 @@ const noneVis = (arr) => arr.every((m) => !m.visible);
 {
   const jet = createF16();
   const st = jet.userData.stores;
-  ok(st.tanks.length === 2 && st.terRacks.length === 2 && st.aim9Racks.length === 1 && st.bffgRack.length === 1,
+  ok(st.tanks.length === 2 && st.terRacks.length === 2 && st.aim9Racks.length === 1 && st.bffgRack.length === 2,
     'racks and tanks are registered as holder groups');
 
   updateStores(jet.userData, CLEAN);
@@ -153,7 +153,8 @@ const noneVis = (arr) => arr.every((m) => !m.visible);
   ok(noneVis(st.bffgRack), '2 × Mk-82: BFFG adapter hidden');
 
   updateStores(jet.userData, { aim9: 0, mk82: 0, bffg: 1, tanks: false });
-  ok(vis(st.bffg) === 1 && allVis(st.bffgRack) && noneVis(st.terRacks), '1 × BFFG: adapter shown, TER racks hidden');
+  ok(vis(st.bffg) === 1 && st.bffgRack[0].visible && !st.bffgRack[1].visible && noneVis(st.terRacks),
+    '1 × BFFG: left wing pylon only, TER racks hidden');
 
   updateStores(jet.userData, FULL);
   ok(vis(st.aim9) === 4 && vis(st.mk82) === 6 && vis(st.bffg) === 2, 'FULL: every round shown');

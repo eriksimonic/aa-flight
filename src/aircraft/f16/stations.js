@@ -6,7 +6,7 @@
 //   2/8  outboard underwing LAU-129   AIM-9X           x = ±3.85
 //   3/7  mid underwing TER-9A         3 × Mk-82 each   x = ±3.05
 //   4/6  inboard wet stations         370-gal tanks    x = ±2.28
-//   5    centreline twin adapter      2 × BFFG-9000    x = ±0.27
+//   5    inboard underwing pylons     1 × BFFG-9000 each   x = ±1.72 (behind the main gear)
 //   5L/5R chin (intake) stations      HTS / Sniper ATP
 
 export const STATIONS = {
@@ -14,8 +14,15 @@ export const STATIONS = {
   aim2X: 3.85,
   terX: 3.05,
   tankX: 2.28,
-  bffgX: 0.27,
+  bffgX: 1.72,
 };
+
+// BFFG-9000 hung on its own pylon under each wing (aircraft-local). The body
+// centre sits under the wing at y -0.48 (clear of the ground and the gear
+// wheels, which are at x ±1.18 and y ≤ -0.94), and the nose is at z 0.30 so the
+// round lies on the wing chord aft of the main gear bay.
+export const BFFG_Y = -0.48;
+export const BFFG_Z = 0.3;
 
 // Mk-82 positions on one TER-9A (side = +1 right): outboard shoulder,
 // inboard shoulder, bottom. Bomb centres; long axis along +Z.
@@ -47,5 +54,5 @@ export function mk82Release(side, ammoBefore, out) {
 
 /** Release point of the next BFFG-9000 (right round first, then left). */
 export function bffgRelease(side, out) {
-  return out.set(side * STATIONS.bffgX, -1.12, -2.2);
+  return out.set(side * STATIONS.bffgX, BFFG_Y, BFFG_Z);
 }

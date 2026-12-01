@@ -13,7 +13,7 @@
 // combat load and no tanks.
 import * as THREE from 'three';
 import { createAirfoilSurface, loftRings, mergeParts, part } from './geometry.js';
-import { STATIONS, TER_SLOTS, MK82_Z } from './stations.js';
+import { STATIONS, TER_SLOTS, MK82_Z, BFFG_Y, BFFG_Z } from './stations.js';
 
 const TAU = Math.PI * 2;
 
@@ -86,17 +86,20 @@ function buildAim9x(S) {
 function buildMk82(S) {
   const parts = [];
   const r = 0.1365;
+  // Closed body of revolution: the profile starts and ends on the axis (r = 0),
+  // so the nose and tail are capped rather than open tubes.
   parts.push({
     geo: latheZ([
-      [0.0, 0.012], [0.03, 0.03], [0.12, 0.062], [0.30, 0.103], [0.50, 0.128], [0.72, r],
-      [1.55, r], [1.75, 0.118], [1.95, 0.088], [2.08, 0.078], [2.21, 0.072],
+      [0.0, 0.0], [0.012, 0.03], [0.03, 0.05], [0.12, 0.062], [0.30, 0.103], [0.50, 0.128], [0.72, r],
+      [1.55, r], [1.75, 0.118], [1.95, 0.088], [2.08, 0.078], [2.21, 0.072], [2.21, 0.0],
     ], 18),
     mat: S.olive,
   });
   parts.push({ geo: latheZ([[0.0, 0.0], [0.012, 0.016], [0.05, 0.03]], 10), mat: S.fuze });
   parts.push({ geo: band(0.110, 0.36, 0.42, 18), mat: S.yellow }); // HE band
   parts.push({ geo: band(0.1375, 0.90, 0.93, 18), mat: S.yellow });
-  finCross(parts, finGeo(0.07, 0.125, 1.78, 2.20, 2.02, 2.21, 0.006), S.olive);
+  // Fins root deep inside the tail cone (r0 0.04) so they are welded to the body.
+  finCross(parts, finGeo(0.04, 0.165, 1.78, 2.20, 2.02, 2.21, 0.006), S.olive);
   // Suspension lugs (14 in spacing).
   const lug = new THREE.BoxGeometry(0.035, 0.03, 0.06);
   parts.push(part(lug, S.fuze, 0, r + 0.012, 0.95));
@@ -202,7 +205,7 @@ export function buildStores(group, M) {
   const tanks = [];     // per side: 370-gal tank + swept pylon + fins
   const terRacks = [];  // per side: TER-9A rack + pylon + braces
   const aim9Racks = []; // outboard underwing LAU-129 pylons/rails (2/8)
-  const bffgRack = [];  // centreline twin adapter + beam + posts
+  const bffgRack = [];  // per side: inboard underwing BFFG pylon (L, R)
   const holder = (parent) => {
     const g = new THREE.Group();
     parent.add(g);
@@ -332,30 +335,27 @@ export function buildStores(group, M) {
     }
   }
 
-  // ---- 5 centreline twin adapter + 2 × BFFG-9000 ---------------------------
-  {
-    const adapter = holder(group);
-    bffgRack.push(adapter);
+  // ---- 5 one BFFG-9000 per wing on an inboard underwing pylon -------------
+  // Pylon top meets the wing (y 0.02) and its tip runs down into the round's
+  // top (BFFG_Y + 0.17 = -0.31) by 0.09, so there is no gap. Each pylon and its
+  // round share one rack holder: rack i shows with bffg[i] (L first, then R).
+  for (const side of [-1, 1]) {
+    const sfx = side > 0 ? 'R' : 'L';
+    const rack = holder(group);
+    bffgRack.push(rack);
     const pylon = new THREE.Mesh(createAirfoilSurface({
-      rootLE: [0, -0.70, -1.55], rootTE: [0, -0.62, 0.30],
-      tipLE: [0, -0.95, -1.35], tipTE: [0, -0.95, 0.10],
-      rootThick: 0.10, tipThick: 0.09, normalAxis: 'x', camber: 0,
+      rootLE: [0, 0.0, 0.10], rootTE: [0, 0.0, 2.30],
+      tipLE: [0, -0.40, 0.45], tipTE: [0, -0.40, 2.00],
+      rootThick: 0.09, tipThick: 0.08, normalAxis: 'x', camber: 0,
     }), bodyMat);
-    adapter.add(pylon);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.06, 1.30), darkTrimMat);
-    beam.position.set(0, -0.955, -0.62);
-    adapter.add(beam);
-    for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 1.0), metalMat);
-      post.position.set(side * STATIONS.bffgX, -0.95, -0.62);
-      adapter.add(post);
-    }
-    const L = place(bffgGeo, -STATIONS.bffgX, -1.13, -2.20);
-    const R = place(bffgGeo, STATIONS.bffgX, -1.13, -2.20);
-    L.name = 'bffg_L';
-    R.name = 'bffg_R';
-    bffg.push(L, R);
+    pylon.position.set(side * STATIONS.bffgX, 0, 0);
+    pylon.name = 'pylon_bffg_' + sfx;
+    rack.add(pylon);
+    const round = place(bffgGeo, side * STATIONS.bffgX, BFFG_Y, BFFG_Z);
+    round.name = 'bffg_' + sfx;
+    bffg.push(round);
   }
+  // bffg[0] = left, bffg[1] = right: a 1 × BFFG load shows the left round.
 
   // ---- 5L HTS / 5R Sniper on the intake shoulders --------------------------
   {
@@ -401,7 +401,7 @@ export function updateStores(ud, loadout) {
   for (let i = 0; i < st.tanks.length; i++) st.tanks[i].visible = tanks;
   for (let i = 0; i < st.terRacks.length; i++) st.terRacks[i].visible = m > 0;
   for (let i = 0; i < st.aim9Racks.length; i++) st.aim9Racks[i].visible = a > 2;
-  for (let i = 0; i < st.bffgRack.length; i++) st.bffgRack[i].visible = b > 0;
+  for (let i = 0; i < st.bffgRack.length; i++) st.bffgRack[i].visible = b > i;
 }
 
 const ROUND_LENGTH = { AIM9: 3.02, MK82: 2.21, BFFG: 3.30 };
