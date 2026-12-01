@@ -1382,3 +1382,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### Render reliability go (2026-12-01)
 - User: "ok then lets make the render reliable for further modification as I think we lost so much time becouse of that". rr1 (Sonnet): I-C66 root-relative watch ignore + `hangar_shot.mjs --serve` (fresh server per run, several annotations per run) + I-C65 ground modes (checker/magenta, loud sky) and per-part hide toggles (incl. "glass"), with URL params and hangar_shot pass-through. After landing, the airframe-holes skill gets rewritten render-first (ray-cast as fallback).
 
+### Follow-up annotation 20261201-200326-7ur → I-C49 (canopy from the cockpit)
+- Source: annotation 20261201-200326-7ur (in flight, night, cockpit view, fov 140).
+- User said: "so the canapy problem again I don't know if you started work for this, but the camera can't clip trought it we have 2x options 1 incress the canapy for the cockptin view or crate a hshader so it looks like we look trought glass/plastic"
+- Marks: 1 = sky top-left outside the tinted area; 3 = arrow to the edge of the tinted dome; 2 = inside the tinted dome above the HUD. The tinted canopy is a dome that ends in a visible arc above and to the sides of the HUD; beyond it the sky is untinted (the camera sees past the canopy edge).
+- Status of I-C49: not started (it was parked "for later").
+- Options (user): (1) enlarge/correct the canopy so it encloses the pilot's eye for the cockpit view; (2) a shader so the view reads as through glass/plastic.
+- Agent view: do both, in this order. The real canopy reaches down to the sills on both sides and behind the head, so from the eye point everything above the sill line is glass. Fix the geometry first (canopy/eye position so the canopy always encloses the eye at the cockpit FOV, incl. 140°). Then give the glass a proper material: fresnel tint (stronger at grazing angles), faint reflections of the cockpit/sky, subtle scratches/haze (I-C49), lighter tint than now. A screen-space overlay alone would fake the edge but break as soon as you look around.
+- Status: OPEN (catalog; no go yet).
+
