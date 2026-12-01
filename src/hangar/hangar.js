@@ -461,6 +461,8 @@ function frame() {
   if (spin) jet.rotation.y += dt * 0.18;
   const inCockpit = !!CAMS[camMode].cockpit;
   flight.quaternion.copy(jet.quaternion);
+  // Same night level the game feeds the jet (aircraft.js): drives the dry exhaust glow.
+  jet.userData.night = tod === 'night' ? 1 : tod === 'dusk' ? 0.45 : 0;
   updateF16Visual(jet, flight, dt, inCockpit ? 'cockpit' : 'chase', true);
   applyHidden();
   cockpit.update(dt, flight, {

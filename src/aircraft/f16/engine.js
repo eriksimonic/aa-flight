@@ -130,7 +130,8 @@ float noise(vec2 p) {
 void main() {
   float v = vUv.y;
   float facing = abs(dot(normalize(vN), normalize(vV)));
-  float along = exp(-v * uFade) * smoothstep(0.0, 0.03, v);
+  float along = exp(-v * uFade) * smoothstep(0.0, 0.03, v)
+              * (1.0 - smoothstep(0.45, 1.0, v));
   float n = noise(vec2(vUv.x * 10.0, v * 7.0 - uTime * 11.0)) * 0.6
           + noise(vec2(vUv.x * 23.0, v * 16.0 - uTime * 23.0)) * 0.4;
   float a = uIntensity * facing * facing * along * (0.55 + 0.9 * n);
