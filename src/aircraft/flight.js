@@ -279,7 +279,7 @@ export class FlightModel {
     this._time += dt;
 
     // ---------------------------------------------------------------- systems
-    this.targetThrottle = clamp(this.targetThrottle + (cmd.throttleDelta || 0) * 0.8 * dt, 0, 1);
+    this.targetThrottle = clamp(this.targetThrottle + (cmd.throttleDelta || 0) * 0.8 * dt + (cmd.throttleStep || 0), 0, 1);
     // F110 spool: faster above 50% RPM, more inertia from idle.
     const spoolErr = this.targetThrottle - this.throttle;
     const spoolRate = spoolErr >= 0

@@ -1,5 +1,6 @@
 // Aircraft assembly: model + cockpit + flight model + cameras + lights.
 import * as THREE from 'three';
+import { getTunable } from '../core/tunables.js';
 import { createF16, updateF16Visual } from './f16.js';
 import { createCockpit } from './cockpit.js';
 import { FlightModel } from './flight.js';
@@ -356,8 +357,9 @@ export class Aircraft {
           this.lookPitch = clamp(this.lookPitch + panPitch * 1.2 * dt, -1.1, 1.1);
           this._lastLook = 0;
         } else if (active && (input.mouse.dx || input.mouse.dy)) {
-          this.lookYaw -= input.mouse.dx * CONFIG.camera.mouseSensitivity;
-          this.lookPitch -= input.mouse.dy * CONFIG.camera.mouseSensitivity;
+          const ps = input.stick && input.stick.enabled ? getTunable('mouse.panSensitivity') : 1;
+          this.lookYaw -= input.mouse.dx * CONFIG.camera.mouseSensitivity * ps;
+          this.lookPitch -= input.mouse.dy * CONFIG.camera.mouseSensitivity * ps;
           this.lookYaw = clamp(this.lookYaw, -2.2, 2.2);
           this.lookPitch = clamp(this.lookPitch, -1.1, 1.1);
           this._lastLook = 0;

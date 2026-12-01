@@ -2,6 +2,9 @@
 // Split from src/main.js (class App); behaviour unchanged.
 import { WEATHER, WIND } from '../config.js';
 import { on } from '../core/events.js';
+import { getTunable } from '../core/tunables.js';
+import '../core/mouse_stick.js';
+import { updateStickIndicator } from '../ui/mouse_stick_indicator.js';
 
 export class AppInputMethods {
   onKey(e) {
@@ -183,6 +186,12 @@ export class AppInputMethods {
       this.ui.toast('REPLAY SPEED · ' + this.replay.cycleSpeed() + '×');
       return;
     }
+    if (code === 'Backslash') {
+      e.preventDefault();
+      this.input.setMouseFlight(!this.input.stick.enabled);
+      this.ui.toast(this.input.stick.enabled ? 'MOUSE FLIGHT · ON (RMB = LOOK, WHEEL = THROTTLE)' : 'MOUSE FLIGHT · OFF');
+      return;
+    }
     if (code === 'KeyM') {
       this.muted = !this.muted;
       this.audio.setMuted(this.muted);
@@ -245,13 +254,24 @@ export class AppInputMethods {
     const up = (!timeChord && i.anyDown('ShiftLeft', 'ShiftRight')) || (!alt && i.isDown('ArrowUp'));
     const down = (!timeChord && i.anyDown('ControlLeft', 'ControlRight')) || (!alt && i.isDown('ArrowDown'));
     const t = i.touch;
-    const tp = t ? t.pitch : 0;
-    const tr = t ? t.roll : 0;
+    // Mouse flight (virtual stick): axes ADD to keys/touch, sum clamped to ±1.
+    const now = performance.now();
+    const mdt = Math.min(0.1, Math.max(0, (now - (this._mouseStickT || now)) / 1000));
+    this._mouseStickT = now;
+    const ms = i.stick.update(mdt, { dx: i.mouse.sdx, dy: i.mouse.sdy, rightHeld: !!(i.mouse.buttons & 4) },
+      this.mode === 'fly' && !this.freeCam.active && !this.photoMode.active);
+    const tp = (t ? t.pitch : 0) + ms.pitch;
+    const tr = (t ? t.roll : 0) + ms.roll;
+    // Wheel throttle: each notch moves the target throttle by a fixed step
+    // (throttleDelta is a rate: 0.8/s, so convert via 1 frame at 1/0.8).
+    updateStickIndicator(ms, getTunable('mouse.showStick') >= 0.5);
+    const wheelThr = i.mouse.throttleWheel * getTunable('mouse.throttleWheelStep');
     return {
       pitch: Math.max(-1, Math.min(1, (i.isDown('KeyS') ? 1 : 0) - (i.isDown('KeyW') ? 1 : 0) + tp)),
       roll: Math.max(-1, Math.min(1, (i.isDown('KeyA') ? 1 : 0) - (i.isDown('KeyD') ? 1 : 0) + tr)),
       yaw: Math.max(-1, Math.min(1, (i.isDown('KeyQ') ? 1 : 0) - (i.isDown('KeyE') ? 1 : 0) + (t ? t.yaw || 0 : 0))),
       throttleDelta: (up ? 1 : 0) - (down ? 1 : 0),
+      throttleStep: wheelThr,
       gearToggle: i.wasPressed('KeyG'),
       flapsToggle: i.wasPressed('KeyF'),
       brake: i.isDown('KeyB'),

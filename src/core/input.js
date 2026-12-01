@@ -1,4 +1,5 @@
 // Keyboard + mouse input. Edge triggers are consumed once per frame.
+import { MouseStick } from './mouse_stick.js';
 const PREVENT = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab',
   'BracketLeft', 'BracketRight', 'F5', 'F6', 'F7',
@@ -16,7 +17,8 @@ export class Input {
     this.down = new Set();
     this.pressed = new Set();
     this.released = new Set();
-    this.mouse = { buttons: 0, dx: 0, dy: 0, wheel: 0, x: 0, y: 0 };
+    this.mouse = { buttons: 0, dx: 0, dy: 0, wheel: 0, x: 0, y: 0, sdx: 0, sdy: 0, throttleWheel: 0 };
+    this.stick = new MouseStick();
     this.pointerLocked = false;
     this.captured = null;
     // Set while a text overlay (Free Cam clock entry) owns the keyboard. Keydowns
@@ -46,6 +48,9 @@ export class Input {
     canvas.addEventListener('wheel', this._onWheel, { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', this._onLockChange);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this._onBlur();
+    });
   }
 
   _onKeyDown(e) {
@@ -74,6 +79,7 @@ export class Input {
       this.captured.focus?.();
       this.requestPointerLock();
     }
+    if (this.stick.enabled && !this.pointerLocked) this.requestPointerLock();
     if (e.button === 2) e.preventDefault();
   }
 
@@ -84,6 +90,19 @@ export class Input {
   _onMouseMove(e) {
     this.mouse.x = e.clientX;
     this.mouse.y = e.clientY;
+    if (this.stick.enabled) {
+      // Mouse-flight: raw deltas drive the virtual stick; the view only gets
+      // them while the right button is held (pan), so the stick never moves it.
+      if (this.pointerLocked) {
+        this.mouse.sdx += e.movementX || 0;
+        this.mouse.sdy += e.movementY || 0;
+      }
+      if (this.pointerLocked && (this.mouse.buttons & 4)) {
+        this.mouse.dx += e.movementX || 0;
+        this.mouse.dy += e.movementY || 0;
+      }
+      return;
+    }
     // Pointer-lock look, plus left- or right-drag when lock is off (external
     // orbit views need both buttons to feel equally responsive).
     if (this.pointerLocked || (this.mouse.buttons & (1 << 0)) || (this.mouse.buttons & (1 << 2))) {
@@ -94,12 +113,31 @@ export class Input {
 
   _onWheel(e) {
     e.preventDefault();
+    // Mouse-flight: wheel = throttle; Shift+wheel keeps the camera zoom.
+    if (this.stick.enabled && !e.shiftKey) {
+      this.mouse.throttleWheel -= Math.sign(e.deltaY);
+      return;
+    }
     this.mouse.wheel += Math.sign(e.deltaY);
+  }
+
+  /** Zero the virtual stick and any pending mouse deltas (never leave stuck input). */
+  resetMouseFlight() {
+    this.stick.reset();
+    this.mouse.dx = this.mouse.dy = this.mouse.sdx = this.mouse.sdy = 0;
+    this.mouse.throttleWheel = 0;
+  }
+
+  setMouseFlight(on) {
+    this.stick.setEnabled(on);
+    this.resetMouseFlight();
+    if (on) this.requestPointerLock();
   }
 
   _onBlur() {
     this.down.clear();
     this.mouse.buttons = 0;
+    this.resetMouseFlight();
   }
 
   _onLockChange() {
@@ -107,6 +145,7 @@ export class Input {
     if (!this.pointerLocked) {
       this.mouse.dx = 0;
       this.mouse.dy = 0;
+      this.resetMouseFlight();
     }
   }
 
@@ -141,6 +180,9 @@ export class Input {
     this.released.clear();
     this.mouse.dx = 0;
     this.mouse.dy = 0;
+    this.mouse.sdx = 0;
+    this.mouse.sdy = 0;
+    this.mouse.throttleWheel = 0;
     this.mouse.wheel = 0;
     this.mouse.buttons = this.mouse.buttons; // buttons persist until mouseup
   }
