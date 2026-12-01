@@ -887,7 +887,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C45 | Annotation reader as a tool, not ad-hoc scripts | LANDED-UNVERIFIED (annot_show.mjs + note.md UI element lines) |
 | I-C46 | Workers in tmux: watchable, messageable, easier to manage | LANDED-UNVERIFIED (worker.sh + worker_hook.mjs; smoke-tested start/tell/wait/ls) |
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
-| I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | OPEN (next focus, no go yet) |
+| I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | IN PROGRESS (hx1: F8 + part names in hangar.html) |
+| I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1113,3 +1114,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Expected: a hangar mode (menu hangar preview, or hangar.html) where the user can orbit/zoom the F-16 freely and press F8 to annotate the model, with marks that resolve to plane parts. Note: drag-orbit was skipped in hg1. hangar.html has OrbitControls but no F8 annotator/bridge.
 - User 2026-12-01: "no there is another view in game for debuggin __hangar or something we can use that one." That view is the standalone showroom `hangar.html` (`src/hangar/hangar.js`): OrbitControls, apron, stores/engine/time controls, `window.__hangar = { jet, flight, camera, setCam, applyTimeOfDay, setStores }`. Plan: use it for I-C48 (add F8 annotator + bridge there) rather than the menu preview.
 - Status: OPEN (next focus, no go yet).
+
+### I-C49 Canopy from the cockpit: coverage, tint, scratches
+- Source: annotation 20261201-182817-pts (cockpit, night, fov 140). Note verbatim: "for later or a subworker, the canape needs to extend over the head not cut off like this, the canape tint needs to be a little les and scratches needs to be present, for that you can use the gen ai to generate a plastic scratch marks like used surface, but this is not necesary and required."
+- Marks: 1 = circle in the upper right sky and 3 = a stroke along the canopy edge at the upper middle (the tinted canopy ends in a visible arc above the HUD, with untinted sky beyond: it does not reach over the pilot's head). 2 = circle on the tinted area to the right of the HUD (tint too strong).
+- Expected: the canopy covers the whole view overhead; lighter tint; subtle used-plastic scratches. Texgen (parked SDXL, see the aa-session skill §3b) is optional for a scratch texture; a procedural one is fine.
+- Side note: the HUD stores line shows AIM-9 0 / MK-82 0 / BFFG 0, so the CLEAN default works in flight.
+- Status: OPEN (for later; no go yet).
