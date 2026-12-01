@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 /**
  * Loft closed rings along Z (ordered from -Z nose toward +Z tail).
  * Produces OUTWARD-facing triangles (CCW from outside) with clean seam UVs.
- * Ring options: { z, rx, ry, y, flatBottom?, chine?, topFlat?, rake? }
+ * Ring options: { z, rx, ry, y, flatBottom?, chine?, chineDrop?, topFlat?, rake? }
  * `rake` pulls the UPPER half of the ring forward (-Z), which builds the swept
  * "smiling" MCID inlet lip and the raked intake splitter.
  */
@@ -47,7 +47,10 @@ export function loftRings(rings, segments = 28, opts = {}) {
       }
       const x = cx * (ring.rx + chineBoost);
       const ryScale = st < 0 ? flatB : topFlat;
-      const y = ring.y + sy * ring.ry * ryScale;
+      // chineDrop lowers the chine blade toward the wing plane (LERX -> wing
+      // LE), weighted like the flare itself so the rest of the ring is untouched.
+      const y = ring.y + sy * ring.ry * ryScale
+        - (chine > 0 && ring.chineDrop ? ring.chineDrop * (chineBoost / chine) : 0);
       const z = ring.z - rake * Math.max(0, st);
 
       pos.push(x, y, z);

@@ -137,7 +137,8 @@ const noneVis = (arr) => arr.every((m) => !m.visible);
   updateStores(jet.userData, { aim9: 2, mk82: 0, bffg: 0, tanks: false });
   const shownTip = st.aim9.filter((m) => m.visible);
   ok(shownTip.length === 2, '2 × AIM-9: two rounds shown', String(shownTip.length));
-  ok(shownTip.every((m) => Math.abs(Math.abs(m.position.x) - 4.88) < 0.05),
+  // I-C64: wingtip rounds at x ±4.76 (structural tip 4.572 + LAU-129 rail), was ±4.88.
+  ok(shownTip.every((m) => Math.abs(Math.abs(m.position.x) - 4.76) < 0.05),
     '2 × AIM-9: the two visible rounds are the wingtip ones', shownTip.map((m) => m.position.x.toFixed(2)).join(','));
   ok(shownTip.some((m) => m.position.x > 0) && shownTip.some((m) => m.position.x < 0),
     '2 × AIM-9: one wingtip per side');
@@ -235,10 +236,10 @@ const noneVis = (arr) => arr.every((m) => !m.visible);
   ws2.selectWeapon('AIM9');
   const s2 = jet2.userData.stores;
   const first = ws2.fire(shooter, null);
-  ok(first.fired && Math.abs(Math.abs(first.position.x) - 4.95) < 0.01, '2 × AIM-9: first round leaves a wingtip rail',
+  ok(first.fired && Math.abs(Math.abs(first.position.x) - 4.83) < 0.01, '2 × AIM-9: first round leaves a wingtip rail',
     first.position.x.toFixed(2));
   updateStores(jet2.userData, { aim9: ws2.ammo.AIM9, mk82: 0, bffg: 0, tanks: false });
-  ok(vis(s2.aim9) === 1 && Math.abs(Math.abs(s2.aim9.find((m) => m.visible).position.x) - 4.88) < 0.05,
+  ok(vis(s2.aim9) === 1 && Math.abs(Math.abs(s2.aim9.find((m) => m.visible).position.x) - 4.76) < 0.05,
     '2 × AIM-9: the remaining visible round is a wingtip one');
 }
 

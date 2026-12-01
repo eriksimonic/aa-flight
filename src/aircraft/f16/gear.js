@@ -13,9 +13,14 @@ export function buildGear(group, M) {
 
   const wheels = [];
 
+  // Gear stations (I-C64, refs 01/06): the nose gear sits ~1 m behind the
+  // intake lip (it was right at the lip, z -3.10) and the main gear under the
+  // mid wing root at ~52% MAC (it was at z 1.15); wheelbase 4.00 m as published.
+  const NOSE_GEAR_Z = -2.25;
+  const MAIN_GEAR_Z = 1.75;
   // Forward-raked nose gear tucked under the MCID intake.
   const noseGearPivot = new THREE.Group();
-  noseGearPivot.position.set(0, -0.62, -3.10);
+  noseGearPivot.position.set(0, -0.62, NOSE_GEAR_Z);
   {
     const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.72, 10), metalMat);
     strut.position.y = -0.36;
@@ -50,7 +55,7 @@ export function buildGear(group, M) {
   gearGroup.add(noseGearPivot);
 
   const noseDoorPivot = new THREE.Group();
-  noseDoorPivot.position.set(0.24, -0.92, -3.10);
+  noseDoorPivot.position.set(0.24, -0.92, NOSE_GEAR_Z);
   const noseDoor = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.40, 0.94), bodyMat);
   noseDoor.position.set(0, -0.20, 0);
   noseDoorPivot.add(noseDoor);
@@ -61,7 +66,7 @@ export function buildGear(group, M) {
   const mainDoorPivots = [];
   for (const side of [-1, 1]) {
     const mgPivot = new THREE.Group();
-    mgPivot.position.set(side * 0.70, -0.36, 1.15);
+    mgPivot.position.set(side * 0.70, -0.36, MAIN_GEAR_Z);
 
     const upperStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.078, 0.98, 10), metalMat);
     upperStrut.position.set(side * 0.20, -0.40, 0);
@@ -78,7 +83,7 @@ export function buildGear(group, M) {
     dragBrace.rotation.z = side * 0.40;
     mgPivot.add(dragBrace);
 
-    // Main wheel: centre (±1.18, -1.25, 1.15), radius 0.31 -> bottom -1.56.
+    // Main wheel: centre (±1.18, -1.25, 1.75), radius 0.31 -> bottom -1.56.
     const wheelSpin = new THREE.Group();
     wheelSpin.position.set(side * 0.48, -0.89, 0);
     const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.21, 18), tireMat);
@@ -94,7 +99,7 @@ export function buildGear(group, M) {
     mainGearPivots.push({ side, pivot: mgPivot });
 
     const doorPivot = new THREE.Group();
-    doorPivot.position.set(side * 0.74, -0.30, 1.15);
+    doorPivot.position.set(side * 0.74, -0.30, MAIN_GEAR_Z);
     const door = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.52, 1.18), bodyMat);
     door.position.set(0, -0.26, 0);
     doorPivot.add(door);

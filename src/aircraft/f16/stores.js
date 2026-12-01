@@ -13,7 +13,7 @@
 // combat load and no tanks.
 import * as THREE from 'three';
 import { createAirfoilSurface, loftRings, mergeParts, part } from './geometry.js';
-import { STATIONS, TER_SLOTS, MK82_Z, BFFG_Y, BFFG_Z, BFFG_SHIFT } from './stations.js';
+import { STATIONS, TER_SLOTS, MK82_Z, BFFG_Y, BFFG_Z, BFFG_PYLON_Z, WING_DZ, AIM2_DZ } from './stations.js';
 
 const TAU = Math.PI * 2;
 
@@ -236,7 +236,7 @@ export function buildStores(group, M) {
   const tip = { R: null, L: null };
   for (const side of [-1, 1]) {
     const sfx = side > 0 ? 'R' : 'L';
-    tip[sfx] = place(aim9Geo, side * (STATIONS.tipX + 0.02), -0.105, 0.55);
+    tip[sfx] = place(aim9Geo, side * (STATIONS.tipX + 0.02), -0.105, 0.55 + WING_DZ);
     tip[sfx].name = 'aim9_wingtip_' + sfx; // part name for the hangar annotator
   }
 
@@ -251,18 +251,18 @@ export function buildStores(group, M) {
       tipLE: [0, -0.30, 1.52], tipTE: [0, -0.30, 2.62],
       rootThick: 0.07, tipThick: 0.06, normalAxis: 'x', camber: 0,
     }), bodyMat);
-    pylon.position.set(x, 0, 0);
+    pylon.position.set(x, 0, AIM2_DZ);
     pylon.name = 'pylon_aim9_' + (side > 0 ? 'R' : 'L');
     aim9Rack.add(pylon);
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.07, 1.72), darkTrimMat);
-    rail.position.set(x, -0.335, 2.10);
+    rail.position.set(x, -0.335, 2.10 + AIM2_DZ);
     aim9Rack.add(rail);
     const railNose = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.16, 8), metalMat);
     railNose.rotation.x = -Math.PI / 2;
-    railNose.position.set(x, -0.335, 1.16);
+    railNose.position.set(x, -0.335, 1.16 + AIM2_DZ);
     aim9Rack.add(railNose);
     const sfx = side > 0 ? 'R' : 'L';
-    mid[sfx] = place(aim9Geo, x, -0.44, 0.55);
+    mid[sfx] = place(aim9Geo, x, -0.44, 0.55 + AIM2_DZ);
     mid[sfx].name = 'aim9_outboard_' + sfx;
   }
   // Fire order (sides alternate R, L, … from a full load): 4th round = right
@@ -281,17 +281,17 @@ export function buildStores(group, M) {
       tipLE: [0, -0.30, 0.98], tipTE: [0, -0.30, 2.40],
       rootThick: 0.10, tipThick: 0.085, normalAxis: 'x', camber: 0,
     }), bodyMat);
-    pylon.position.set(x, 0, 0);
+    pylon.position.set(x, 0, WING_DZ);
     pylon.name = 'pylon_ter_' + (side > 0 ? 'R' : 'L');
     rackSet.add(pylon);
     const rack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 1.42), darkTrimMat);
-    rack.position.set(x, -0.37, 1.66);
+    rack.position.set(x, -0.37, 1.66 + WING_DZ);
     rack.name = 'ter_rack_' + (side > 0 ? 'R' : 'L');
     rackSet.add(rack);
     const rackNose = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 0.22, 4, 1), darkTrimMat);
     rackNose.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
     rackNose.scale.set(1, 1, 0.55);
-    rackNose.position.set(x, -0.37, 0.84);
+    rackNose.position.set(x, -0.37, 0.84 + WING_DZ);
     rackSet.add(rackNose);
     // Sway-brace pads.
     for (const dz of [-0.42, 0.42]) {
@@ -316,7 +316,8 @@ export function buildStores(group, M) {
       tipLE: [0, -0.46, -0.74], tipTE: [0, -0.46, 0.80],
       rootThick: 0.105, tipThick: 0.075, normalAxis: 'x', camber: 0,
     }), bodyMat);
-    pylon.position.set(side * STATIONS.tankX, 0.0, 1.30);
+    const TANK_Z = 0.95 + WING_DZ;
+    pylon.position.set(side * STATIONS.tankX, 0.0, TANK_Z + 0.35);
     pylon.name = 'pylon_tank_' + (side > 0 ? 'R' : 'L');
     tankSet.add(pylon);
     const tankRings = [
@@ -334,12 +335,12 @@ export function buildStores(group, M) {
       { z: 2.50, rx: 0.016, ry: 0.016, y: 0 },
     ];
     const tank = new THREE.Mesh(loftRings(tankRings, 24, { capStart: true, capEnd: true }), wingMatR);
-    tank.position.set(side * STATIONS.tankX, -0.700, 0.95);
+    tank.position.set(side * STATIONS.tankX, -0.700, TANK_Z);
     tank.name = 'tank_' + (side > 0 ? 'R' : 'L');
     tankSet.add(tank);
     for (const vert of [0, 1]) {
       const fin = new THREE.Mesh(new THREE.BoxGeometry(vert ? 0.022 : 0.62, vert ? 0.30 : 0.022, 0.34), wingMatR);
-      fin.position.set(side * STATIONS.tankX, -0.700, 0.95 + 2.02);
+      fin.position.set(side * STATIONS.tankX, -0.700, TANK_Z + 2.02);
       tankSet.add(fin);
     }
   }
@@ -348,6 +349,9 @@ export function buildStores(group, M) {
   // Pylon top meets the wing (y 0.02) and its tip runs down into the round's
   // top (BFFG_Y + 0.17 = -0.31) by 0.09, so there is no gap. Each pylon and its
   // round share one rack holder: rack i shows with bffg[i] (L first, then R).
+  // The pylon is FIXED at its wing station (root z 0.40..2.60, foot z
+  // 0.75..2.30); only the round slides 0.66 m forward on it (I-C59 8qj), so its
+  // nose (z -0.06) leads the pylon foot by 0.81 m.
   for (const side of [-1, 1]) {
     const sfx = side > 0 ? 'R' : 'L';
     const rack = holder(group);
@@ -357,8 +361,7 @@ export function buildStores(group, M) {
       tipLE: [0, -0.40, 0.45], tipTE: [0, -0.40, 2.00],
       rootThick: 0.09, tipThick: 0.08, normalAxis: 'x', camber: 0,
     }), bodyMat);
-    // The pylon moves forward with its round (I-C59).
-    pylon.position.set(side * STATIONS.bffgX, 0, -BFFG_SHIFT);
+    pylon.position.set(side * STATIONS.bffgX, 0, BFFG_PYLON_Z);
     pylon.name = 'pylon_bffg_' + sfx;
     rack.add(pylon);
     const round = place(bffgGeo, side * STATIONS.bffgX, BFFG_Y, BFFG_Z);

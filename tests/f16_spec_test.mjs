@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createF16, updateF16Visual } from '../src/aircraft/f16.js';
 import { FlightModel } from '../src/aircraft/flight.js';
 import { WeaponSystem } from '../src/combat/weapons.js';
+import { bffgRelease } from '../src/aircraft/f16/stations.js';
 
 let checks = 0;
 const failures = [];
@@ -48,7 +49,7 @@ function lefTipY(lef) {
   let best = -1;
   let bestZ = Infinity;
   for (let i = 0; i < g.count; i++) {
-    if (Math.abs(g.getX(i)) < 4.6) continue;
+    if (Math.abs(g.getX(i)) < 4.4) continue; // LEF ends at 98% of the 4.572 m semi-span
     if (g.getZ(i) < bestZ) {
       bestZ = g.getZ(i);
       best = i;
@@ -129,9 +130,16 @@ ok(Math.abs(size.z - 15.06) < 0.15,
   'overall length is within 15 cm of the published 15.06 m', size.z.toFixed(3));
 
 ok(size.x >= 9.7 && size.x <= 10.2,
-  'overall wingspan over the LAU-129 rails is 9.7..10.2 m (9.96 target)', size.x.toFixed(3));
+  'overall wingspan over the wingtip AIM-9X fins is 9.7..10.2 m (9.96 target)', size.x.toFixed(3));
 ok(Math.abs(size.x - 9.96) < 0.15,
   'overall wingspan is within 15 cm of 9.96 m', size.x.toFixed(3));
+{
+  // Span over the LAU-129 rails without missiles: published 9.45 m.
+  const rb = new THREE.Box3();
+  for (const n of ['railL', 'railR']) rb.expandByObject(model.getObjectByName(n));
+  const railSpan = rb.max.x - rb.min.x;
+  ok(Math.abs(railSpan - 9.45) < 0.20, 'span over the LAU-129 rails is 9.45 m (±0.2)', railSpan.toFixed(3));
+}
 
 ok(size.y >= 4.9 && size.y <= 5.3,
   'overall height matches 5.09 m (4.9..5.3)', size.y.toFixed(3));
@@ -182,7 +190,7 @@ for (const side of [-1, 1]) {
       rootLE = Math.min(rootLE, z);
       rootTE = Math.max(rootTE, z);
     }
-    if (Math.abs(x - 4.725) < 1e-6) {
+    if (Math.abs(x - 4.572) < 1e-6) {
       tipLE = Math.min(tipLE, z);
       tipTE = Math.max(tipTE, z);
     }
@@ -192,10 +200,20 @@ for (const side of [-1, 1]) {
   const leSweep = (Math.atan2(tipLE - rootLE, tipX - 0.85) * 180) / Math.PI;
   const teSweep = (Math.atan2(tipTE - rootTE, tipX - 0.85) * 180) / Math.PI;
 
-  ok(Math.abs(tipX - 4.725) < 0.01, 'bare wing tip at x = ±4.725 (9.45 m span)',
+  // I-C64: reference wing = 30 ft (9.144 m) structural span, 300 ft² (27.87 m²),
+  // straight TE at z 3.40 (refs 02/03).
+  ok(Math.abs(tipX - 4.572) < 0.01, 'bare wing tip at x = ±4.572 (9.144 m structural span)',
     `${(tipX * 2).toFixed(3)} m`);
   ok(rootChord > 4.1 && rootChord < 4.6, 'wing root chord ≈ 4.15..4.4 m', rootChord.toFixed(3));
   ok(Math.abs(tipChord - 1.12) < 0.12, 'wing tip chord ≈ 1.12 m', tipChord.toFixed(3));
+  ok(Math.abs(rootTE - 3.40) < 0.02, 'wing trailing edge at z = 3.40', rootTE.toFixed(3));
+  {
+    // Reference area: the trapezoid extended to the centreline.
+    const slope = (tipLE - rootLE) / (tipX - 0.85);
+    const clChord = rootChord + slope * 0.85;
+    const area = ((clChord + tipChord) / 2) * tipX * 2;
+    ok(Math.abs(area - 27.87) < 0.4, 'reference wing area is 27.87 m² (±0.4)', area.toFixed(2));
+  }
   ok(Math.abs(leSweep - 40) < 1.5, 'wing LE sweep is 40°', leSweep.toFixed(2));
   ok(Math.abs(teSweep) < 1.0, 'wing TE is dead straight (0° sweep)', teSweep.toFixed(2));
 }
@@ -409,8 +427,33 @@ ok(ud.nozzlePetals.length === 2, 'nozzle iris rings are wired', String(ud.nozzle
   ok(ud.gearGroup.visible === true, 'gear group shows when extended');
   const nose = new THREE.Vector3();
   ud.noseGearPivot.getWorldPosition(nose);
-  ok(Math.abs(nose.z + 3.10) < 0.05, 'nose gear is at z ≈ -3.10 under the MCID intake',
+  // I-C64: nose gear ~1 m behind the intake lip, wheelbase 4.00 m as published.
+  ok(Math.abs(nose.z + 2.25) < 0.05, 'nose gear is at z ≈ -2.25 under the MCID intake',
     nose.z.toFixed(3));
+  const main = new THREE.Vector3();
+  ud.mainGearPivots[0].pivot.getWorldPosition(main);
+  ok(Math.abs((main.z - nose.z) - 4.0) < 0.1, 'wheelbase is 4.00 m (±0.1)', (main.z - nose.z).toFixed(3));
+}
+
+{
+  // I-C59: the BFFG pylon stays at its wing station; only the store slides
+  // forward on it, and the release point follows the store.
+  const jet = createF16();
+  jet.updateMatrixWorld(true);
+  for (const sfx of ['L', 'R']) {
+    const pylon = new THREE.Box3().setFromObject(jet.getObjectByName('pylon_bffg_' + sfx));
+    const store = new THREE.Box3().setFromObject(jet.getObjectByName('bffg_' + sfx));
+    ok(Math.abs(pylon.min.z - 0.40) < 0.03 && Math.abs(pylon.max.z - 2.60) < 0.03,
+      `BFFG pylon ${sfx} sits at its wing station (z 0.40..2.60)`,
+      `${pylon.min.z.toFixed(2)}..${pylon.max.z.toFixed(2)}`);
+    ok(pylon.min.z - store.min.z > 0.4, `BFFG ${sfx} hangs forward of its pylon`,
+      `store nose ${store.min.z.toFixed(2)}, pylon LE ${pylon.min.z.toFixed(2)}`);
+    ok(store.max.z > pylon.max.z, `BFFG ${sfx} still spans its pylon`, store.max.z.toFixed(2));
+    const rel = new THREE.Vector3();
+    bffgRelease(sfx === 'R' ? 1 : -1, rel);
+    const sp = jet.getObjectByName('bffg_' + sfx).position;
+    ok(rel.distanceTo(sp) < 1e-6, `bffgRelease ${sfx} is the store position`, `${rel.z} vs ${sp.z}`);
+  }
 }
 
 {

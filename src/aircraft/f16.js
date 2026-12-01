@@ -3,8 +3,10 @@
 // Published Lockheed Martin F-16C Block 50 3-view dimensions reproduced here:
 //   • overall length incl. pitot probe          15.06 m  (z = -7.86 .. +7.20)
 //   • structural length (radome tip .. nozzle)  14.56 m  (z = -7.36 .. +7.20)
-//   • bare cropped-delta wing span               9.45 m  (x = ±4.725)
-//   • span over wingtip LAU-129 rails            9.96 m  (x = ±4.98)
+//   • structural wing span (reference wing)      9.144 m (x = ±4.572, 27.87 m²)
+//   • span over wingtip LAU-129 rails            9.45 m  (model 9.61, x = ±4.805)
+//   • span with wingtip AIM-9s                   9.96 m  (model 9.83)
+//   • wheelbase                                  4.00 m  (z = -2.25 .. +1.75)
 //   • overall height, gear down                  5.09 m  (y = -1.56 .. +3.53)
 //   • horizontal stabilator span                 5.57 m  (x = ±2.785)
 //   • main landing gear track                    2.36 m  (x = ±1.18)

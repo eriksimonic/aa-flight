@@ -123,7 +123,8 @@ export function buildForebody(group, M, navLights) {
   const { bodyMat, spineMat, darkTrimMat, radomeMat, metalMat, titaniumMat, intakeInnerMat, intakeThroatMat, glassMat, frameMat } = M;
   // -------------------------------------------------------------------------
   // 1. Tangent-ogive radome, pitot probe, AoA vanes & TAT probes
-  //    Structural tip z = -7.36, base z = -5.15, slightly downturned axis.
+  //    Structural tip z = -7.36, base z = -5.55, slightly downturned axis.
+  //    1.81 m long (refs 02/03 measure 1.78 / 1.83 m; it was 2.21 m, I-C64).
   // -------------------------------------------------------------------------
   // The base ring is IDENTICAL to the first fuselage ring (same radii, same
   // flatBottom, same 32 segments), so radome and forebody skin share every
@@ -138,8 +139,7 @@ export function buildForebody(group, M, navLights) {
     { z: -6.36, rx: 0.315, ry: 0.275, y: 0.080 },
     { z: -6.00, rx: 0.380, ry: 0.332, y: 0.092 },
     { z: -5.62, rx: 0.424, ry: 0.382, y: 0.104 },
-    { z: -5.35, rx: 0.445, ry: 0.408, y: 0.112 },
-    { z: -5.15, rx: 0.452, ry: 0.422, y: 0.118 },
+    { z: -5.55, rx: 0.430, ry: 0.389, y: 0.106 },
   ].map((r) => ({ ...r, flatBottom: 0.94 }));
   const radome = new THREE.Mesh(loftRings(radomeRings, 32, { capStart: true }), radomeMat);
   radome.name = 'radome';
@@ -182,20 +182,27 @@ export function buildForebody(group, M, navLights) {
 
   // -------------------------------------------------------------------------
   // 2. Slender wasp-waisted blended wing-body fuselage with LERX chines
-  //    z = -5.15 .. +6.55, ry ≈ 0.54..0.58, flat belly, subtle gun bulge.
+  //    z = -5.55 .. +6.55, ry ≈ 0.54..0.58, flat belly, subtle gun bulge.
   // -------------------------------------------------------------------------
+  // LERX planform (I-C64, ref 02 top view half-widths): 0.74 m at z -4.2,
+  // 0.87 at -2.9, 1.0 at -2.3, 1.12 at -1.8, 1.25 at -1.4, meeting the wing
+  // leading edge at x ≈ 1.25 (z ≈ -0.5). The chine flare (rx + chine) follows
+  // that outline; chineDrop lowers the blade from the forebody waterline
+  // (y 0.20) toward the wing plane where it runs into the wing LE.
+  // The first ring is the radome base (same ring count as before, so the
+  // skin's UV rows keep their ring indices).
   const fuselageRings = [
-    { z: -5.15, rx: 0.452, ry: 0.422, y: 0.118, flatBottom: 0.94, chine: 0.00 },
-    { z: -4.70, rx: 0.500, ry: 0.480, y: 0.150, flatBottom: 0.90, chine: 0.05 },
-    { z: -4.20, rx: 0.540, ry: 0.510, y: 0.170, flatBottom: 0.88, chine: 0.12 },
-    { z: -3.60, rx: 0.570, ry: 0.530, y: 0.185, flatBottom: 0.87, chine: 0.19 },
-    { z: -3.00, rx: 0.592, ry: 0.545, y: 0.195, flatBottom: 0.87, chine: 0.26 },
-    { z: -2.40, rx: 0.605, ry: 0.552, y: 0.200, flatBottom: 0.88, chine: 0.32 },
-    { z: -1.80, rx: 0.612, ry: 0.558, y: 0.200, flatBottom: 0.88, chine: 0.34 },
-    { z: -1.20, rx: 0.612, ry: 0.560, y: 0.198, flatBottom: 0.88, chine: 0.31 },
-    { z: -0.60, rx: 0.618, ry: 0.556, y: 0.192, flatBottom: 0.89, chine: 0.24 },
-    { z:  0.20, rx: 0.625, ry: 0.548, y: 0.185, flatBottom: 0.90, chine: 0.16 },
-    { z:  1.20, rx: 0.622, ry: 0.548, y: 0.178, flatBottom: 0.92, chine: 0.10 },
+    { z: -5.55, rx: 0.430, ry: 0.389, y: 0.106, flatBottom: 0.94, chine: 0.00 },
+    { z: -4.70, rx: 0.500, ry: 0.480, y: 0.150, flatBottom: 0.90, chine: 0.12 },
+    { z: -4.20, rx: 0.540, ry: 0.510, y: 0.170, flatBottom: 0.88, chine: 0.19 },
+    { z: -3.60, rx: 0.570, ry: 0.530, y: 0.185, flatBottom: 0.87, chine: 0.23 },
+    { z: -3.00, rx: 0.592, ry: 0.545, y: 0.195, flatBottom: 0.87, chine: 0.28 },
+    { z: -2.40, rx: 0.605, ry: 0.552, y: 0.200, flatBottom: 0.88, chine: 0.37, chineDrop: 0.02 },
+    { z: -1.80, rx: 0.612, ry: 0.558, y: 0.200, flatBottom: 0.88, chine: 0.50, chineDrop: 0.06 },
+    { z: -1.20, rx: 0.612, ry: 0.560, y: 0.198, flatBottom: 0.88, chine: 0.60, chineDrop: 0.10 },
+    { z: -0.60, rx: 0.618, ry: 0.556, y: 0.192, flatBottom: 0.89, chine: 0.62, chineDrop: 0.13 },
+    { z:  0.20, rx: 0.625, ry: 0.548, y: 0.185, flatBottom: 0.90, chine: 0.30, chineDrop: 0.10 },
+    { z:  1.20, rx: 0.622, ry: 0.548, y: 0.178, flatBottom: 0.92, chine: 0.12, chineDrop: 0.04 },
     { z:  2.20, rx: 0.615, ry: 0.552, y: 0.172, flatBottom: 0.94, chine: 0.06 },
     { z:  3.20, rx: 0.600, ry: 0.552, y: 0.166, flatBottom: 0.96, chine: 0.03 },
     { z:  4.20, rx: 0.572, ry: 0.540, y: 0.160, flatBottom: 0.98, chine: 0.01 },
@@ -207,7 +214,7 @@ export function buildForebody(group, M, navLights) {
   // Flat belly with fuller lower corners over the chin intake (ref 01 FS150..
   // FS250 sections): the keel line is unchanged, only the corners fill out.
   {
-    const boxAt = [[-5.15, 2.0], [-4.70, 2.3], [-4.20, 2.8], [-3.60, 3.2], [-0.60, 3.2], [0.20, 2.8], [1.20, 2.4], [2.20, 2.0]];
+    const boxAt = [[-5.55, 2.0], [-4.70, 2.3], [-4.20, 2.8], [-3.60, 3.2], [-0.60, 3.2], [0.20, 2.8], [1.20, 2.4], [2.20, 2.0]];
     for (const r of fuselageRings) {
       for (let i = 1; i < boxAt.length; i++) {
         if (r.z >= boxAt[i - 1][0] && r.z <= boxAt[i][0]) {
@@ -229,6 +236,7 @@ export function buildForebody(group, M, navLights) {
     const t = (zc - a.z) / (b.z - a.z);
     const r = { z: zc };
     for (const k of ['rx', 'ry', 'y', 'flatBottom', 'chine', 'boxB']) r[k] = (a[k] ?? 2) + ((b[k] ?? 2) - (a[k] ?? 2)) * t;
+    r.chineDrop = (a.chineDrop ?? 0) + ((b.chineDrop ?? 0) - (a.chineDrop ?? 0)) * t;
     fuselageRings.splice(i, 0, r);
   }
   const FUS_SEG = 32;
