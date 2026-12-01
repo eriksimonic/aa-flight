@@ -26,6 +26,7 @@ export function loftRings(rings, segments = 28, opts = {}) {
     const chine = ring.chine ?? 0;
     const topFlat = ring.topFlat ?? 1.0;
     const rake = ring.rake ?? 0;
+    const boxB = ring.boxB ?? 2;
 
     for (let i = 0; i <= segments; i++) {
       const u = i / segments;
@@ -35,9 +36,18 @@ export function loftRings(rings, segments = 28, opts = {}) {
 
       // Blended wing-body chine flare near the horizontal midline (st ≈ 0).
       const chineBoost = chine > 0 ? chine * Math.pow(Math.max(0, 1 - Math.abs(st) * 2.1), 2) : 0;
-      const x = ct * (ring.rx + chineBoost);
+      // boxB > 2 turns the lower half into a superellipse (flat belly, fuller
+      // lower corners) without moving the keel or the waterline points.
+      let cx = ct;
+      let sy = st;
+      if (st < 0 && boxB > 2) {
+        const e = 2 / boxB;
+        cx = Math.sign(ct) * Math.pow(Math.abs(ct), e);
+        sy = -Math.pow(-st, e);
+      }
+      const x = cx * (ring.rx + chineBoost);
       const ryScale = st < 0 ? flatB : topFlat;
-      const y = ring.y + st * ring.ry * ryScale;
+      const y = ring.y + sy * ring.ry * ryScale;
       const z = ring.z - rake * Math.max(0, st);
 
       pos.push(x, y, z);
@@ -232,6 +242,127 @@ export function createAirfoilSurface({
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// The same piecewise-linear aerofoil as createAirfoilSurface, as two curves.
+const airfoilUpper = (camber) => [[0, 0], [0.10, 0.38 + camber], [0.32, 0.54 + camber], [0.65, 0.38 + camber * 0.5], [1, 0]];
+const airfoilLower = (camber) => [[0, 0], [0.10, -0.32], [0.30, -0.44 + camber * 0.1], [0.65, -0.32 + camber * 0.2], [1, 0]];
+function curveAt(pts, c) {
+  if (c <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (c <= pts[i][0]) {
+      const t = (c - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
+      return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t;
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+/**
+ * A closed solid cut out of an aerofoil surface (same surface definition as
+ * createAirfoilSurface): the span slice s0..s1 (0 = root, 1 = tip) and, at each
+ * end, the chord slice c = [c0, c1] (0 = LE, 1 = TE). Used to carve control
+ * surfaces (rudder, flaperons, LEFs) out of the fin / wing so they are the
+ * surface's own section: same thickness, flush skin, flat hinge faces.
+ * `panels` is a list of { s0, s1, cA: [c0, c1], cB: [c0, c1] }; all are merged
+ * into one geometry. `origin` is subtracted (pivot-local geometry).
+ */
+export function createAirfoilPanels({
+  rootLE, rootTE, tipLE, tipTE, rootThick, tipThick,
+  normalAxis = 'y', camber = 0.05, origin = [0, 0, 0],
+}, panels) {
+  const up = airfoilUpper(camber);
+  const lo = airfoilLower(camber);
+  const nrm = normalAxis === 'y' ? [0, 1, 0] : [1, 0, 0];
+  const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  const point = (s, c, curve) => {
+    const le = lerp3(rootLE, tipLE, s);
+    const te = lerp3(rootTE, tipTE, s);
+    const p = lerp3(le, te, c);
+    const off = (curve ? curveAt(curve, c) : 0) * (rootThick + (tipThick - rootThick) * s);
+    pos.push(p[0] + nrm[0] * off - origin[0], p[1] + nrm[1] * off - origin[1], p[2] + nrm[2] * off - origin[2]);
+    uv.push(c, s);
+    return pos.length / 3 - 1;
+  };
+  const V = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+  // Add a triangle wound so its normal points along `want`.
+  const tri = (a, b, c, want) => {
+    const A = V(a), B = V(b), C = V(c);
+    const e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+    const e2 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] >= 0) idx.push(a, b, c);
+    else idx.push(a, c, b);
+  };
+  const neg = (v) => [-v[0], -v[1], -v[2]];
+  const chordDir = [rootTE[0] - rootLE[0], rootTE[1] - rootLE[1], rootTE[2] - rootLE[2]];
+  const rMid = lerp3(rootLE, rootTE, 0.5);
+  const tMid = lerp3(tipLE, tipTE, 0.5);
+  const spanDir = [tMid[0] - rMid[0], tMid[1] - rMid[1], tMid[2] - rMid[2]];
+
+  for (const { s0, s1, cA, cB } of panels) {
+    // Shared parameter samples so both ends carry every profile breakpoint.
+    const samples = (curve) => {
+      const us = new Set([0, 1]);
+      for (const [c0, c1] of [cA, cB]) {
+        for (const [bc] of curve) if (bc > c0 + 1e-6 && bc < c1 - 1e-6) us.add((bc - c0) / (c1 - c0));
+      }
+      return [...us].sort((a, b) => a - b);
+    };
+    const strip = (curve, want) => {
+      const us = samples(curve);
+      const a = us.map((u) => point(s0, cA[0] + (cA[1] - cA[0]) * u, curve));
+      const b = us.map((u) => point(s1, cB[0] + (cB[1] - cB[0]) * u, curve));
+      for (let i = 0; i < us.length - 1; i++) {
+        tri(a[i], a[i + 1], b[i], want);
+        tri(a[i + 1], b[i + 1], b[i], want);
+      }
+    };
+    strip(up, nrm);
+    strip(lo, neg(nrm));
+    // Flat faces on the chordwise cuts (hinge faces).
+    const cut = (k, want) => {
+      const a = point(s0, cA[k], up), b = point(s0, cA[k], lo), c = point(s1, cB[k], up), d = point(s1, cB[k], lo);
+      tri(a, b, c, want);
+      tri(b, d, c, want);
+    };
+    if (cA[0] > 1e-6 || cB[0] > 1e-6) cut(0, neg(chordDir));
+    if (cA[1] < 1 - 1e-6 || cB[1] < 1 - 1e-6) cut(1, chordDir);
+    // End caps.
+    const cap = (s, cr, want) => {
+      const loop = [];
+      for (const u of samples(up)) loop.push(point(s, cr[0] + (cr[1] - cr[0]) * u, up));
+      for (const u of samples(lo).reverse()) loop.push(point(s, cr[0] + (cr[1] - cr[0]) * u, lo));
+      const centre = point(s, (cr[0] + cr[1]) / 2, null);
+      for (let i = 0; i < loop.length; i++) tri(centre, loop[i], loop[(i + 1) % loop.length], want);
+    };
+    cap(s0, cA, neg(spanDir));
+    cap(s1, cB, spanDir);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Thin two-sided dark strip p0 -> p1, `half` wide along `dir`: a hinge-gap filler. */
+export function hingeStripGeometry(p0, p1, dir, half) {
+  const pos = [];
+  for (const p of [p0, p1]) {
+    for (const k of [-1, 1]) pos.push(p[0] + dir[0] * half * k, p[1] + dir[1] * half * k, p[2] + dir[2] * half * k);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(8), 2));
+  geo.setIndex([0, 1, 2, 1, 3, 2, 0, 2, 1, 1, 2, 3]);
   geo.computeVertexNormals();
   return geo;
 }

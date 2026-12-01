@@ -1,12 +1,18 @@
 // Cropped-delta wings with LEFs/flaperons/LAU-129 rails and the all-moving
 // horizontal stabilators.
 import * as THREE from 'three';
-import { createAirfoilSurface, loftRings } from './geometry.js';
+import { createAirfoilSurface, createAirfoilPanels, hingeStripGeometry, loftRings } from './geometry.js';
 import { glowTexture } from './textures.js';
-import { LEF_HINGE_Z0 } from './constants.js';
+import { LEF_HINGE_Z0, LEF_HINGE_SLOPE } from './constants.js';
+
+// Flaperon hinge line (straight, parallel to the TE) and span, at the user's
+// outline (7n0): z 2.64, from the root fillet out to ~70% semi-span.
+const FLAP_HINGE_Z = 2.64;
+const FLAP_X0 = 1.24;
+const FLAP_X1 = 3.55;
 
 export function buildWings(group, M, navLights) {
-  const { bodyMat, wingMatR, wingMatL } = M;
+  const { bodyMat, darkTrimMat, wingMatR, wingMatL } = M;
   // -------------------------------------------------------------------------
   // 5. Razor-thin cropped-delta wings (40° LE, 0° TE, 4% t/c) + LERX blend
   // -------------------------------------------------------------------------
@@ -36,56 +42,90 @@ export function buildWings(group, M, navLights) {
     );
     group.add(fillet);
 
-    // Main wing: root chord 4.37, tip chord 1.12, 4% thickness.
+    // Main wing: root chord 4.37, tip chord 1.12, 4% thickness. The leading-edge
+    // flap and the flaperon are CARVED out of this one aerofoil surface
+    // (I-C63): each is the wing's own section between its hinge line and the
+    // edge, flush with the skin, with an 8 mm hinge gap and a dark filler strip.
+    const X0 = 0.85;
+    const X1 = 4.725;
+    const wingSurface = {
+      rootLE: [side * X0, 0.02, -1.27],
+      rootTE: [side * X0, 0.02,  3.10],
+      tipLE:  [side * X1, 0.02,  1.98],
+      tipTE:  [side * X1, 0.02,  3.10],
+      rootThick: 0.170,
+      tipThick: 0.050,
+      normalAxis: 'y',
+      camber: 0.02,
+    };
+    const sAt = (x) => (x - X0) / (X1 - X0);
+    const leZ = (s) => -1.27 + (1.98 + 1.27) * s;
+    const chordAt = (s) => 3.10 - leZ(s);
+    const cOfZ = (s, z) => (z - leZ(s)) / chordAt(s);
+    // LEF hinge: swept line z = LEF_HINGE_Z0 + LEF_HINGE_SLOPE * |x| (13% chord
+    // at the root, 34% at the tip). Flaperon hinge: z = FLAP_HINGE_Z, from just
+    // outboard of the root fillet to 70% semi-span.
+    const lefC = (s) => cOfZ(s, LEF_HINGE_Z0 + LEF_HINGE_SLOPE * (X0 + (X1 - X0) * s));
+    const flapC = (s) => cOfZ(s, FLAP_HINGE_Z);
+    const sL0 = 0.02;
+    const sL1 = 0.98;
+    const sF0 = sAt(FLAP_X0);
+    const sF1 = sAt(FLAP_X1);
     const wing = new THREE.Mesh(
-      createAirfoilSurface({
-        rootLE: [side * 0.85, 0.02, -1.27],
-        rootTE: [side * 0.85, 0.02,  3.10],
-        tipLE:  [side * 4.725, 0.02,  1.98],
-        tipTE:  [side * 4.725, 0.02,  3.10],
-        rootThick: 0.170,
-        tipThick: 0.050,
-        normalAxis: 'y',
-        camber: 0.02,
-      }),
+      createAirfoilPanels(wingSurface, [
+        // Full-chord slivers at the root and tip keep the LE inside the wing mesh.
+        { s0: 0, s1: sL0, cA: [0, 1], cB: [0, 1] },
+        { s0: sL0, s1: sF0, cA: [lefC(sL0), 1], cB: [lefC(sF0), 1] },
+        { s0: sF0, s1: sF1, cA: [lefC(sF0), flapC(sF0)], cB: [lefC(sF1), flapC(sF1)] },
+        { s0: sF1, s1: sL1, cA: [lefC(sF1), 1], cB: [lefC(sL1), 1] },
+        { s0: sL1, s1: 1, cA: [0, 1], cB: [0, 1] },
+      ]),
       wingMat,
     );
     wing.name = side < 0 ? 'wingL' : 'wingR';
     group.add(wing);
+    const GAP = 0.008;
+    const hingeStrip = (xa, za, xb, zb) => new THREE.Mesh(
+      hingeStripGeometry([side * xa, 0.02, za], [side * xb, 0.02, zb], [0, 0, 1], 0.03), darkTrimMat,
+    );
+    const xOf = (s) => X0 + (X1 - X0) * s;
+    group.add(hingeStrip(xOf(sL0), LEF_HINGE_Z0 + LEF_HINGE_SLOPE * xOf(sL0), xOf(sL1), LEF_HINGE_Z0 + LEF_HINGE_SLOPE * xOf(sL1)));
+    group.add(hingeStrip(FLAP_X0, FLAP_HINGE_Z, FLAP_X1, FLAP_HINGE_Z));
 
-    // Articulated leading-edge flap, built in wing coordinates and hinged about
-    // the swept (40°) hinge line so it droops without opening a gap.
+    // Leading-edge flap: the wing's own nose section, hinged about the swept
+    // hinge line (the pivot origin lies on that line at x = 0).
     const lefPivot = new THREE.Group();
     lefPivot.name = side < 0 ? 'lefL' : 'lefR';
     lefPivot.position.set(0, 0.02, LEF_HINGE_Z0);
+    const lS0 = sL0 + 0.002;
+    const lS1 = sL1 - 0.002;
     const lef = new THREE.Mesh(
-      createAirfoilSurface({
-        // Local Z is shifted so the hinge line passes through the pivot origin.
-        // Root runs inboard into the LERX/fillet so its inboard edge is buried
-        // in the airframe (was x 0.88, a loose open edge past the wing root).
-        rootLE: [side * 0.62, 0, -1.24 - LEF_HINGE_Z0],
-        rootTE: [side * 0.62, 0, -0.72 - LEF_HINGE_Z0],
-        tipLE:  [side * 4.70, 0,  1.99 - LEF_HINGE_Z0],
-        tipTE:  [side * 4.70, 0,  2.51 - LEF_HINGE_Z0],
-        rootThick: 0.055,
-        tipThick: 0.026,
-        normalAxis: 'y',
-        camber: 0.01,
-      }),
+      createAirfoilPanels({ ...wingSurface, origin: [0, 0.02, LEF_HINGE_Z0] }, [
+        { s0: lS0, s1: lS1, cA: [0, lefC(lS0) - GAP / chordAt(lS0)], cB: [0, lefC(lS1) - GAP / chordAt(lS1)] },
+      ]),
       wingMat,
     );
     lefPivot.add(lef);
     group.add(lefPivot);
     leFlaps.push({ side, pivot: lefPivot, mesh: lef });
 
-    // Flush single-piece trailing-edge flaperon on the dead-straight TE.
+    // Flaperon: the wing's own trailing-edge section aft of the hinge line.
     const flapPivot = new THREE.Group();
-    flapPivot.position.set(side * 2.85, 0.02, 2.74);
-    const flapMesh = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.048, 0.36), wingMat);
-    flapMesh.position.set(0, 0, 0.18);
+    flapPivot.name = side < 0 ? 'flaperonL' : 'flaperonR';
+    const flapOrigin = [side * (FLAP_X0 + FLAP_X1) / 2, 0.02, FLAP_HINGE_Z];
+    flapPivot.position.set(...flapOrigin);
+    const fS0 = sF0 + 0.0015;
+    const fS1 = sF1 - 0.0015;
+    const flapMesh = new THREE.Mesh(
+      createAirfoilPanels({ ...wingSurface, origin: flapOrigin }, [
+        { s0: fS0, s1: fS1, cA: [flapC(fS0) + GAP / chordAt(fS0), 1], cB: [flapC(fS1) + GAP / chordAt(fS1), 1] },
+      ]),
+      wingMat,
+    );
+    flapMesh.name = side < 0 ? 'flaperonMeshL' : 'flaperonMeshR';
     flapPivot.add(flapMesh);
     group.add(flapPivot);
-    flaperons.push({ side, pivot: flapPivot });
+    flaperons.push({ side, pivot: flapPivot, mesh: flapMesh });
 
     // Wingtip LAU-129 launch rail: a slim airframe-grey lofted rail spanning
     // x = ±4.72 .. ±4.98 (9.96 m span with the rails, AIM-9 lug width kept).

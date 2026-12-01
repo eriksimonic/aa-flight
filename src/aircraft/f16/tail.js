@@ -1,7 +1,7 @@
 // Vertical fin, rudder, parabrake fairing, tail booms, ventral fins, hook and
 // split speedbrakes.
 import * as THREE from 'three';
-import { createAirfoilSurface, loftRings } from './geometry.js';
+import { createAirfoilSurface, createAirfoilPanels, hingeStripGeometry, loftRings } from './geometry.js';
 
 /**
  * One speedbrake paddle: a 2 cm crescent (radius 0.17..0.19 about the boom
@@ -44,46 +44,54 @@ export function buildTail(group, M, navLights) {
   // 6. Vertical tail fin (5.09 m total height), dorsal fillet, parabrake
   //    Both fin LE (~47°) and TE (~10°) sweep AFT.
   // -------------------------------------------------------------------------
-  // The fin body stops at the rudder hinge line (70% chord); the rudder below is
-  // the aft section of the same aerofoil (same root/tip thickness), so the two
-  // meet flush along a visible hinge seam with no overlap or gap.
+  // Planform from the published tail (area 5.09 m2, AR 1.29, taper 0.44, LE
+  // sweep 47.5 deg): above the fin-base fairing (y 0.95) the chord is 2.75 m,
+  // the tip chord 1.17 m, and the tip trailing edge overhangs to z = 7.00.
+  // The rudder is CARVED out of this surface (aft 30% of the chord between 13%
+  // and 90% of the height): it is the fin's own aerofoil section, flush with
+  // the skin, split from the fin by an 8 mm hinge gap with a dark filler strip.
   const FIN_HINGE_C = 0.70;
-  const finRoot = { LE: [0, 0.56, 2.05], TE: [0, 0.56, 5.95] };
-  const finTip = { LE: [0, 3.50, 4.85], TE: [0, 3.50, 6.15] };
-  const atC = (a, b, c) => [a[0] + (b[0] - a[0]) * c, a[1] + (b[1] - a[1]) * c, a[2] + (b[2] - a[2]) * c];
-  const hingeRoot = atC(finRoot.LE, finRoot.TE, FIN_HINGE_C);
-  const hingeTip = atC(finTip.LE, finTip.TE, FIN_HINGE_C);
+  const RUD_S0 = 0.13;
+  const RUD_S1 = 0.90;
+  const finRoot = { LE: [0, 0.56, 2.62], TE: [0, 0.56, 5.62] };
+  const finTip = { LE: [0, 3.50, 5.83], TE: [0, 3.50, 7.00] };
+  const finSurface = {
+    rootLE: finRoot.LE, rootTE: finRoot.TE, tipLE: finTip.LE, tipTE: finTip.TE,
+    rootThick: 0.18, tipThick: 0.06, normalAxis: 'x', camber: 0,
+  };
+  const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const finAt = (sp, c) => lerp3(lerp3(finRoot.LE, finTip.LE, sp), lerp3(finRoot.TE, finTip.TE, sp), c);
+  const hingeRoot = finAt(RUD_S0, FIN_HINGE_C);
+  const hingeTip = finAt(RUD_S1, FIN_HINGE_C);
   const fin = new THREE.Mesh(
-    createAirfoilSurface({
-      rootLE: finRoot.LE,
-      rootTE: hingeRoot,
-      tipLE:  finTip.LE,
-      tipTE:  hingeTip,
-      rootThick: 0.18,
-      tipThick: 0.06,
-      normalAxis: 'x',
-      camber: 0,
-    }),
+    createAirfoilPanels(finSurface, [
+      { s0: 0, s1: RUD_S0, cA: [0, 1], cB: [0, 1] },
+      { s0: RUD_S0, s1: RUD_S1, cA: [0, FIN_HINGE_C], cB: [0, FIN_HINGE_C] },
+      { s0: RUD_S1, s1: 1, cA: [0, 1], cB: [0, 1] },
+    ]),
     bodyMat,
   );
   fin.name = 'tailFin';
   group.add(fin);
+  // Dark filler in the hinge gap (fin centre plane) so the seam reads as a thin
+  // line and never shows daylight.
+  group.add(new THREE.Mesh(hingeStripGeometry(hingeRoot, hingeTip, [0, 0, 1], 0.03), darkTrimMat));
 
   // RWR / ECM tip cap reaching the published 5.09 m height (y = +3.53).
-  const finCap = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.06, 1.10), darkTrimMat);
-  finCap.position.set(0, 3.50, 5.50);
+  const finCap = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.06, 1.17), darkTrimMat);
+  finCap.position.set(0, 3.50, 6.415);
   group.add(finCap);
   const finCapTip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.028, 0.42), metalMat);
-  finCapTip.position.set(0, 3.516, 5.02);
+  finCapTip.position.set(0, 3.516, 5.98);
   group.add(finCapTip);
 
   // Iconic extended dorsal fin-root fillet blending into the spine.
   const dorsalFillet = new THREE.Mesh(
     createAirfoilSurface({
-      rootLE: [0, 0.585, 1.42],
-      rootTE: [0, 0.585, 3.55],
-      tipLE:  [0, 0.985, 2.42],
-      tipTE:  [0, 0.985, 3.55],
+      rootLE: [0, 0.585, 1.55],
+      rootTE: [0, 0.585, 3.90],
+      tipLE:  [0, 0.985, 2.98],
+      tipTE:  [0, 0.985, 3.90],
       rootThick: 0.16,
       tipThick: 0.04,
       normalAxis: 'x',
@@ -122,25 +130,21 @@ export function buildTail(group, M, navLights) {
   group.add(tailBeacon);
   navLights.bulbs.push(tailBeacon);
 
-  // Rudder: the aft 30% of the fin's own aerofoil (same thickness at root and
-  // tip, flush with the fin skin). Its pivot sits on the hinge line; the hinge
-  // axis is the line itself, so yaw rotates the rudder about the seam with no
-  // gap opening at either end.
+  // Rudder: the aft 30% of the fin's own aerofoil, carved out of the fin (see
+  // above). Its pivot sits on the hinge line; the hinge axis is the line
+  // itself, so yaw rotates the rudder about the seam with no gap opening.
   const rudderPivot = new THREE.Group();
   rudderPivot.name = 'rudder';
   rudderPivot.position.set(hingeRoot[0], hingeRoot[1], hingeRoot[2]);
   const rel = (p) => [p[0] - hingeRoot[0], p[1] - hingeRoot[1], p[2] - hingeRoot[2]];
+  // 8 mm chordwise hinge gap and a few mm of clearance at the rudder's ends.
+  const gapC = (sp) => FIN_HINGE_C + 0.008 / (finAt(sp, 1)[2] - finAt(sp, 0)[2]);
+  const rs0 = RUD_S0 + 0.002;
+  const rs1 = RUD_S1 - 0.002;
   const rudderMesh = new THREE.Mesh(
-    createAirfoilSurface({
-      rootLE: rel(hingeRoot),
-      rootTE: rel(finRoot.TE),
-      tipLE:  rel(hingeTip),
-      tipTE:  rel(finTip.TE),
-      rootThick: 0.18,
-      tipThick: 0.06,
-      normalAxis: 'x',
-      camber: 0,
-    }),
+    createAirfoilPanels({ ...finSurface, origin: hingeRoot }, [
+      { s0: rs0, s1: rs1, cA: [gapC(rs0), 1], cB: [gapC(rs1), 1] },
+    ]),
     bodyMat,
   );
   rudderMesh.name = 'rudder';
@@ -164,14 +168,15 @@ export function buildTail(group, M, navLights) {
   // -------------------------------------------------------------------------
   for (const side of [-1, 1]) {
     const vfPivot = new THREE.Group();
-    // Root raised into the aft boom/belly (was y -0.34, leaving a belly gap).
-    vfPivot.position.set(side * 0.500, -0.140, 5.15);
+    // Pivot back at the original y -0.34 (tip depth restored, I-C51); the gap
+    // to the belly is closed by running the ROOT up into the boom instead.
+    vfPivot.position.set(side * 0.500, -0.340, 5.15);
     vfPivot.rotation.z = side * 0.279; // 16° outward cant
     vfPivot.name = 'ventral_fin_' + (side > 0 ? 'R' : 'L');
     const vf = new THREE.Mesh(
       createAirfoilSurface({
-        rootLE: [0,  0.16, -0.86],
-        rootTE: [0,  0.16,  0.72],
+        rootLE: [0,  0.46, -1.10],
+        rootTE: [0,  0.46,  0.77],
         tipLE:  [0, -0.50, -0.34],
         tipTE:  [0, -0.46,  0.62],
         rootThick: 0.055,

@@ -17,7 +17,7 @@
 //    hot yellow-white core), a train of Mach-diamond discs and an exit flare.
 // The spec test measures the airframe with this FX subtree excluded.
 import * as THREE from 'three';
-import { nozzleRingGeometry, mergeParts, part } from './geometry.js';
+import { nozzleRingGeometry, loftRings, mergeParts, part } from './geometry.js';
 import { createCanvas, glowTexture } from './textures.js';
 import { clamp } from './constants.js';
 
@@ -213,39 +213,53 @@ export function buildEngine(group, M) {
   // Engine-bay aft ring (bare titanium with fastener band) seating the nozzle.
   // Collar sized to the aft-fuselage skin (forebody.js fuselageRings, z 6.55: r 0.47),
   // so its front edge sits flush with the boat-tail and the petals nest inside it.
+  // The collar is a CLOSED shell (I-C56): outer skin from just ahead of the
+  // fuselage end (r 0.470, concentric with it) to its aft lip, then an inward
+  // end face down to the jet-pipe liner (r 0.40). The petals hinge inside it,
+  // so no view angle sees between the boat-tail skin, the collar and the flaps.
+  // The fastener band is a raised step on the skin, not a separate ring.
+  const cr = (z, r) => ({ z, rx: r, ry: r, y: 0, flatBottom: 1 });
   const collar = mergeParts([
-    part(new THREE.CylinderGeometry(0.466, 0.458, 0.30, 32, 1, true), metalMat, 0, 0, 0.14, Math.PI / 2),
-    part(new THREE.TorusGeometry(0.472, 0.012, 6, 40), titaniumMat, 0, 0, 0.03),
-    part(new THREE.TorusGeometry(0.462, 0.010, 6, 40), titaniumMat, 0, 0, 0.27),
+    part(loftRings([cr(-0.04, 0.470), cr(0.07, 0.468), cr(0.25, 0.462), cr(0.30, 0.459), cr(0.30, 0.40)], 40), metalMat),
+    part(loftRings([cr(-0.006, 0.469), cr(0.0, 0.4745), cr(0.05, 0.4745), cr(0.056, 0.467)], 40), titaniumMat),
   ], 'nozzleCollar');
   nozzleGroup.add(collar);
 
-  // 15 outer flaps + seals: convergent then divergent, gently curved.
-  // Radii trimmed ~8% from the first cut so the flaps converge inside the collar.
-  const outerStations = [[0.24, 0.462], [0.34, 0.446], [0.44, 0.420], [0.52, 0.396], [0.60, 0.392], [0.66, 0.400]];
-  const outerPetals = new THREE.Mesh(
-    withStationUV(nozzleRingGeometry({ stations: outerStations, count: 15, feather: 0.014, overlap: 1.12 }), outerStations.length),
-    petalOuterMat,
-  );
+  // 15 outer flaps + seals. Every flap is hinged at a FIXED root circle just
+  // inside the collar lip; the iris morphs between a shut (MIL) and an open
+  // (afterburner) profile, so the root never leaves the collar and the flap
+  // length (exit plane z 0.66) is the same as before.
+  const outerShut = [[0.26, 0.450], [0.36, 0.428], [0.46, 0.388], [0.54, 0.354], [0.62, 0.336], [0.66, 0.340]];
+  const outerOpen = [[0.26, 0.450], [0.36, 0.450], [0.46, 0.448], [0.54, 0.445], [0.62, 0.441], [0.66, 0.441]];
+  const irisMesh = (shut, open, opts, mat, uv) => {
+    const g0 = nozzleRingGeometry({ stations: shut, ...opts });
+    const g1 = nozzleRingGeometry({ stations: open, ...opts });
+    const mesh = new THREE.Mesh(uv ? withStationUV(g0, shut.length) : g0, mat);
+    mesh.userData.iris = {
+      shut: new Float32Array(g0.attributes.position.array),
+      open: new Float32Array(g1.attributes.position.array),
+      t: 0,
+    };
+    return mesh;
+  };
+  const outerPetals = irisMesh(outerShut, outerOpen, { count: 15, feather: 0.014, overlap: 1.12 }, petalOuterMat, true);
   outerPetals.name = 'nozzlePetalsOuter';
   nozzleGroup.add(outerPetals);
   // Seal flaps sit between the outer flaps, slightly recessed and darker.
-  const seals = new THREE.Mesh(
-    nozzleRingGeometry({ stations: outerStations.map(([z, r]) => [z, r * 0.985]), count: 15, feather: 0, overlap: 0.55 }),
-    carbonMat,
-  );
+  const sealR = (st) => st.map(([z, r]) => [z, r * 0.985]);
+  const seals = irisMesh(sealR(outerShut), sealR(outerOpen), { count: 15, feather: 0, overlap: 0.55 }, carbonMat, false);
   seals.rotation.z = Math.PI / 15;
-  outerPetals.add(seals);
+  nozzleGroup.add(seals);
 
-  // Inner divergent flaps (lighter, heat-tinted), visible from astern.
-  const innerStations = [[0.30, 0.444], [0.44, 0.400], [0.54, 0.372], [0.66, 0.404]];
-  const innerPetals = new THREE.Mesh(
-    withStationUV(nozzleRingGeometry({ stations: innerStations, count: 15, feather: 0.008, overlap: 1.14 }), innerStations.length),
-    petalInnerMat,
-  );
+  // Inner divergent flaps (lighter, heat-tinted), visible from astern. Their
+  // root sits on the collar end face, so the annulus is sealed from inside too.
+  const innerShut = [[0.30, 0.436], [0.44, 0.376], [0.54, 0.326], [0.66, 0.334]];
+  const innerOpen = [[0.30, 0.436], [0.44, 0.432], [0.54, 0.428], [0.66, 0.436]];
+  const innerPetals = irisMesh(innerShut, innerOpen, { count: 15, feather: 0.008, overlap: 1.14 }, petalInnerMat, true);
   innerPetals.name = 'nozzlePetalsInner';
   nozzleGroup.add(innerPetals);
   const nozzlePetals = [outerPetals, innerPetals];
+  const nozzleIris = [outerPetals, innerPetals, seals];
 
   // ---- the hot section inside the jet pipe --------------------------------
   // Liner (perforated look via segment shading), flameholders, spray bars and
@@ -327,7 +341,7 @@ export function buildEngine(group, M) {
   return {
     burnerGroup, abGroup, dryGroup, dryCore,
     burnerGlow, burnerCore, shockDiamonds, flameHolder, nozzlePetals,
-    exitFlare, hotMat, _ab: 0, _heat: 0, _lit: 1, night: 0,
+    exitFlare, hotMat, nozzleIris, nozzleScale: 0.98, _ab: 0, _heat: 0, _lit: 1, night: 0,
   };
 }
 
@@ -411,6 +425,21 @@ export function updateEngine(ud, flight, dt, time) {
 
   // GE F110 nozzle schedule: wide open at idle (dumps idle thrust), closes
   // to its tightest throat at MIL, then flares wide in afterburner.
+  // nozzleScale is the exit-area factor (0.88 MIL .. 1.10 afterburner); the
+  // flaps morph between their shut and open profiles about a fixed root hinge.
   const nozzleScale = 0.98 - 0.10 * dry + ab * 0.22;
-  for (const petal of ud.nozzlePetals) petal.scale.set(nozzleScale, nozzleScale, 1);
+  ud.nozzleScale = nozzleScale;
+  const t = clamp((nozzleScale - 0.88) / 0.22, 0, 1);
+  for (const petal of ud.nozzleIris || ud.nozzlePetals) {
+    const iris = petal.userData.iris;
+    if (!iris || Math.abs(iris.t - t) < 0.002) continue;
+    iris.t = t;
+    const pos = petal.geometry.attributes.position;
+    const a = pos.array;
+    for (let i = 0; i < a.length; i++) a[i] = iris.shut[i] + (iris.open[i] - iris.shut[i]) * t;
+    pos.needsUpdate = true;
+    petal.geometry.computeVertexNormals();
+    petal.geometry.computeBoundingBox();
+    petal.geometry.computeBoundingSphere();
+  }
 }

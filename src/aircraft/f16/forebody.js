@@ -91,11 +91,9 @@ function ringAt(rings, z) {
  * flank (y = 0.42) out and up to the canopy base; 'frame' is a slim strip
  * hugging the bubble's lower edge. Built as a strip loft with outward normals.
  */
-function sillGeometry(side, fuselageRings, canopyRings, kind) {
-  const Z0 = -4.12;
-  const Z1 = -0.99;
-  const NZ = 34;
+function sillGeometry(side, fuselageRings, canopyRings, kind, Z0 = -4.74, Z1 = -0.99, NZ = 40) {
   const prof = [];
+  const sat = (v) => Math.min(1, Math.max(0, v));
   for (let k = 0; k <= NZ; k++) {
     const z = Z0 + (Z1 - Z0) * (k / NZ);
     const c = ringAt(canopyRings, z);
@@ -103,18 +101,28 @@ function sillGeometry(side, fuselageRings, canopyRings, kind) {
     const st = Math.min(0.995, (0.42 - f.y) / f.ry);
     const xf = f.rx * Math.sqrt(1 - st * st);
     // Broad cockpit shoulders: over the tub the fairing bulges to x >= 0.575
-    // so the interior side consoles never poke through the skin.
-    const w = Math.min(1, Math.max(0, (z + 4.1) / 0.5));
+    // so the interior side consoles never poke through the skin. The bulge
+    // fades out behind the rear bow.
+    const w = sat((z + 4.1) / 0.5) * (1 - sat((z + 1.0) / 1.0));
     const xc = c.rx;
     const yc = c.y;
     let pts;
     if (kind === 'frame') {
       pts = [[xc - 0.004, yc + 0.028], [xc + 0.018, yc + 0.020], [xc + 0.026, yc - 0.004], [xc + 0.014, yc - 0.016]];
     } else {
-      // Quadratic Bezier: canopy edge -> bulge -> fuselage flank.
+      // Quadratic Bezier: canopy / spine edge -> bulge -> fuselage flank.
       const p0 = [xc + 0.010, yc - 0.010];
       const xb = Math.max(xc, xf) * (1 - w) + Math.max(xc, xf, 0.575) * w;
       const p1 = [xb + 0.035, 0.56];
+      // Ahead of the cockpit (windscreen nose) the fairing is a tight fillet
+      // under the glass edge; along the spine it settles onto the fuselage
+      // skin, so both ends die into the body instead of ending as a step.
+      const wf = 1 - sat((z + 4.7) / 0.6);
+      const wa = sat((z + 0.9) / 2.2);
+      const s56 = Math.min(0.995, (0.56 - f.y) / f.ry);
+      const xSkin = f.rx * Math.sqrt(1 - s56 * s56);
+      p1[0] += (xc + 0.05 - p1[0]) * wf + (xSkin - 0.01 - p1[0]) * wa;
+      p1[1] += (yc - 0.06 - p1[1]) * wf;
       // Foot sunk below the cut edge (y 0.45) into the flank so no sky shows.
       const p2 = [xf - 0.030, 0.36];
       pts = [];
@@ -162,6 +170,11 @@ export function buildForebody(group, M, navLights) {
   // 1. Tangent-ogive radome, pitot probe, AoA vanes & TAT probes
   //    Structural tip z = -7.36, base z = -5.15, slightly downturned axis.
   // -------------------------------------------------------------------------
+  // The base ring is IDENTICAL to the first fuselage ring (same radii, same
+  // flatBottom, same 32 segments), so radome and forebody skin share every
+  // vertex along the joint: one closed surface, no step or crack under the
+  // nose (I-C55; the old 0.85 flatBottom / 28-segment base left a 4 cm open
+  // crescent below the radome).
   const radomeRings = [
     { z: -7.36, rx: 0.018, ry: 0.016, y: 0.055 },
     { z: -7.20, rx: 0.085, ry: 0.074, y: 0.058 },
@@ -172,8 +185,8 @@ export function buildForebody(group, M, navLights) {
     { z: -5.62, rx: 0.424, ry: 0.382, y: 0.104 },
     { z: -5.35, rx: 0.445, ry: 0.408, y: 0.112 },
     { z: -5.15, rx: 0.452, ry: 0.422, y: 0.118 },
-  ];
-  const radome = new THREE.Mesh(loftRings(radomeRings, 28, { capStart: true }), radomeMat);
+  ].map((r) => ({ ...r, flatBottom: 0.94 }));
+  const radome = new THREE.Mesh(loftRings(radomeRings, 32, { capStart: true }), radomeMat);
   radome.name = 'radome';
   group.add(radome);
 
@@ -233,26 +246,59 @@ export function buildForebody(group, M, navLights) {
     { z:  4.20, rx: 0.572, ry: 0.540, y: 0.160, flatBottom: 0.98, chine: 0.01 },
     { z:  5.10, rx: 0.535, ry: 0.515, y: 0.156, flatBottom: 1.00, chine: 0.00 },
     { z:  5.85, rx: 0.500, ry: 0.490, y: 0.152, flatBottom: 1.00, chine: 0.00 },
-    { z:  6.55, rx: 0.470, ry: 0.462, y: 0.148, flatBottom: 1.00, chine: 0.00 },
+    // Aft end concentric with the nozzle collar (engine.js: y 0.120, r 0.470).
+    { z:  6.55, rx: 0.468, ry: 0.468, y: 0.120, flatBottom: 1.00, chine: 0.00 },
   ];
-  const fuselageGeo = loftRings(fuselageRings, 32, { capEnd: true });
+  // Flat belly with fuller lower corners over the chin intake (ref 01 FS150..
+  // FS250 sections): the keel line is unchanged, only the corners fill out.
+  {
+    const boxAt = [[-5.15, 2.0], [-4.70, 2.3], [-4.20, 2.8], [-3.60, 3.2], [-0.60, 3.2], [0.20, 2.8], [1.20, 2.4], [2.20, 2.0]];
+    for (const r of fuselageRings) {
+      for (let i = 1; i < boxAt.length; i++) {
+        if (r.z >= boxAt[i - 1][0] && r.z <= boxAt[i][0]) {
+          const t = (r.z - boxAt[i - 1][0]) / (boxAt[i][0] - boxAt[i - 1][0]);
+          r.boxB = boxAt[i - 1][1] + (boxAt[i][1] - boxAt[i - 1][1]) * t;
+        }
+      }
+    }
+  }
+  // Extra rings exactly on the cockpit cutout's fore and aft edges, so the cut
+  // follows ring lines (the old cut ran through the middle of 0.6 m quads and
+  // left a sawtooth of half-quads with daylight between them, I-C50).
+  const CUT_Z0 = -3.68;
+  const CUT_Z1 = -1.00;
+  for (const zc of [CUT_Z0, CUT_Z1]) {
+    const i = fuselageRings.findIndex((r) => r.z > zc);
+    const a = fuselageRings[i - 1];
+    const b = fuselageRings[i];
+    const t = (zc - a.z) / (b.z - a.z);
+    const r = { z: zc };
+    for (const k of ['rx', 'ry', 'y', 'flatBottom', 'chine', 'boxB']) r[k] = (a[k] ?? 2) + ((b[k] ?? 2) - (a[k] ?? 2)) * t;
+    fuselageRings.splice(i, 0, r);
+  }
+  const FUS_SEG = 32;
+  const fuselageGeo = loftRings(fuselageRings, FUS_SEG, { capEnd: true });
   // Open only the cockpit cutout so cockpit.js's interior stays unobstructed.
   {
     const pos = fuselageGeo.attributes.position;
     const idx = fuselageGeo.index.array;
     const keep = [];
-    for (let i = 0; i < idx.length; i += 3) {
-      const a = idx[i];
-      const b = idx[i + 1];
-      const c = idx[i + 2];
+    const inTub = (a, b, c) => {
       const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
       const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
       const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
       // Cut from y 0.45: the tub is wider than the skin at the panel, and the
       // lofted sill fairing covers the flank from y 0.42 up on the outside.
-      const inCockpit = cy > 0.45 && cz > -3.68 && cz < -1.00 && Math.abs(cx) < 0.59;
-      if (!inCockpit) keep.push(a, b, c);
+      return cy > 0.45 && cz > -3.68 && cz < -1.00 && Math.abs(cx) < 0.59;
+    };
+    // Whole quads only (two triangles each), then the end-cap fan.
+    const quadEnd = (fuselageRings.length - 1) * FUS_SEG * 6;
+    for (let i = 0; i < quadEnd; i += 6) {
+      const q = idx.slice(i, i + 6);
+      if (inTub(q[0], q[1], q[2]) || inTub(q[3], q[4], q[5])) continue;
+      keep.push(...q);
     }
+    for (let i = quadEnd; i < idx.length; i++) keep.push(idx[i]);
     fuselageGeo.setIndex(keep);
     fuselageGeo.computeVertexNormals();
   }
@@ -284,14 +330,22 @@ export function buildForebody(group, M, navLights) {
     const deck = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.02, 0.44), darkTrimMat);
     deck.position.set(0, 0.697, -3.89);
     group.add(deck);
+    // Its narrow forward tongue under the windscreen nose, lying on the crown.
+    const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.02, 0.50), darkTrimMat);
+    tongue.position.set(0, 0.672, -4.34);
+    tongue.rotation.x = -0.09;
+    group.add(tongue);
   }
 
   // -------------------------------------------------------------------------
   // 3. Sloping dorsal spine (rear canopy bow -> fin root) + refuelling slipway
   // -------------------------------------------------------------------------
+  // The first ring is the canopy's own aft section (rx 0.50, ry 0.24, y 0.712),
+  // so the glass runs into the spine with no step; the sill fairing below
+  // carries on aft along the spine's lower edge and closes it onto the body.
   const spineRings = [
-    { z: -0.96, rx: 0.440, ry: 0.220, y: 0.730 },
-    { z: -0.20, rx: 0.410, ry: 0.200, y: 0.710 },
+    { z: -0.96, rx: 0.500, ry: 0.240, y: 0.712 },
+    { z: -0.20, rx: 0.430, ry: 0.205, y: 0.710 },
     { z:  0.70, rx: 0.370, ry: 0.170, y: 0.690 },
     { z:  1.70, rx: 0.320, ry: 0.145, y: 0.660 },
     { z:  2.70, rx: 0.270, ry: 0.115, y: 0.630 },
@@ -303,11 +357,27 @@ export function buildForebody(group, M, navLights) {
   group.add(spine);
 
   // Forward bulkhead closing the spine arch.
-  const spineCap = new THREE.Mesh(new THREE.CircleGeometry(0.44, 16, 0, Math.PI), darkTrimMat);
-  spineCap.scale.set(1, 0.5, 1);
+  const spineCap = new THREE.Mesh(new THREE.CircleGeometry(0.50, 20, 0, Math.PI), darkTrimMat);
+  spineCap.scale.set(1, 0.48, 1);
   spineCap.rotation.y = Math.PI; // face forward (-Z)
-  spineCap.position.set(0, 0.730, -0.96);
+  spineCap.position.set(0, 0.712, -0.965);
   group.add(spineCap);
+  // Aft cockpit bulkhead below it: closes the fuselage section where the
+  // cockpit cutout ends (z -1.00), inside the sill fairings.
+  {
+    const s = new THREE.Shape();
+    s.moveTo(-0.50, 0.712);
+    s.lineTo(-0.552, 0.60);
+    s.lineTo(-0.552, 0.40);
+    s.lineTo(0.552, 0.40);
+    s.lineTo(0.552, 0.60);
+    s.lineTo(0.50, 0.712);
+    s.closePath();
+    const wall = new THREE.Mesh(new THREE.ShapeGeometry(s), darkTrimMat);
+    wall.rotation.y = Math.PI;
+    wall.position.set(0, 0, -0.985);
+    group.add(wall);
+  }
 
   // Aerial-refuelling slipway door behind the cockpit.
   {
@@ -338,6 +408,15 @@ export function buildForebody(group, M, navLights) {
     addBlade(1.55, 0.790, 0.26, 0.07, 0.25, 0.07);
     // IFF: ~20 cm tall, ~20 cm root chord, ~6 cm at the tip, swept aft.
     addBlade(3.05, 0.735, 0.20, 0.06, 0.20, 0.05);
+    // Row of four small IFF "bird-slicer" blades across the nose top, just
+    // ahead of the windscreen (ref 15). Seated on the forebody crown.
+    for (const x of [-0.165, -0.055, 0.055, 0.165]) {
+      const f = ringAt(fuselageRings, -4.98);
+      const y = f.y + f.ry * Math.sqrt(1 - (x / f.rx) ** 2);
+      const blade = new THREE.Mesh(bladeAntennaGeometry(0.10, 0.04, 0.075, 0.035, 0.006), bladeMat);
+      blade.position.set(x, y - 0.006, -4.98);
+      group.add(blade);
+    }
     const strobe = new THREE.Mesh(
       new THREE.SphereGeometry(0.032, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xff3326, toneMapped: false }),
@@ -389,12 +468,26 @@ export function buildForebody(group, M, navLights) {
   throatCap.position.set(0, -0.606, -2.105);
   group.add(throatCap);
 
-  // Boundary-layer diverter duct fairing: closes the slot between the belly and
-  // the intake roof aft of the splitter lip.
+  // Boundary-layer diverter (I-C62): a narrow recessed slot, not a slab. A dark
+  // wedge pylon stands in the gap between the belly and the intake roof behind
+  // the splitter lip (dark only inside the slot), and from z -2.7 aft a
+  // skin-grey fairing a little narrower than the intake blends the roof into
+  // the belly. Aft of z -2.1 the intake roof is already buried in the belly.
   {
-    const diverter = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.07, 3.80), darkTrimMat);
-    diverter.position.set(0, -0.315, -1.80);
-    group.add(diverter);
+    const wedge = new THREE.Mesh(loftRings([
+      { z: -3.30, rx: 0.020, ry: 0.050, y: -0.306, flatBottom: 1 },
+      { z: -3.00, rx: 0.160, ry: 0.055, y: -0.300, flatBottom: 1 },
+      { z: -2.65, rx: 0.330, ry: 0.060, y: -0.296, flatBottom: 1 },
+      { z: -2.40, rx: 0.400, ry: 0.060, y: -0.292, flatBottom: 1 },
+    ], 16, { capStart: true }), darkTrimMat);
+    group.add(wedge);
+    const blend = new THREE.Mesh(loftRings([
+      { z: -2.75, rx: 0.300, ry: 0.050, y: -0.296, flatBottom: 1 },
+      { z: -2.50, rx: 0.440, ry: 0.072, y: -0.292, flatBottom: 1 },
+      { z: -2.10, rx: 0.462, ry: 0.078, y: -0.290, flatBottom: 1 },
+      { z: -1.30, rx: 0.448, ry: 0.070, y: -0.290, flatBottom: 1 },
+    ], 16, { capStart: true }), bodyMat);
+    group.add(blend);
   }
 
   // Iconic single vertical intake structural strut just inside the upper mouth.
@@ -407,16 +500,8 @@ export function buildForebody(group, M, navLights) {
     group.add(strutFoot);
   }
 
-  // Boundary-layer diverter wedge between the fuselage belly and the intake top.
-  // Wide enough to show its dark side lips outboard of the intake mouth.
-  {
-    // Kept inside the 0.94 m chin-intake width so it tucks under the forebody
-    // and never shows as a flat plate sticking out sideways.
-    const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.62), darkTrimMat);
-    splitter.position.set(0, -0.325, -3.42);
-    splitter.rotation.x = 0.04;
-    group.add(splitter);
-  }
+  // The splitter plate is the intake's own raked upper lip (z -3.65); the old
+  // 0.92 m dark box here cut into the belly skin and read as a slab (I-C55/62).
 
   // ECS / chin light housings and slim navigation formation lights.
   for (const side of [-1, 1]) {
@@ -441,9 +526,13 @@ export function buildForebody(group, M, navLights) {
   // 10. Frameless teardrop ITO bubble canopy (clears the HUD at y = 1.38+)
   // -------------------------------------------------------------------------
   const canopyRings = [
-    { z: -4.30, rx: 0.180, ry: 0.010, y: 0.700 },
-    { z: -4.15, rx: 0.320, ry: 0.200, y: 0.705 },
-    { z: -3.95, rx: 0.440, ry: 0.420, y: 0.712 },
+    // Long raked windscreen nose (ref 01/02/05: the glass starts ~2.6 m behind
+    // the radome tip, z -4.78; it used to start at z -4.30).
+    { z: -4.78, rx: 0.100, ry: 0.008, y: 0.628 },
+    { z: -4.60, rx: 0.215, ry: 0.105, y: 0.650 },
+    { z: -4.35, rx: 0.325, ry: 0.260, y: 0.682 },
+    { z: -4.12, rx: 0.395, ry: 0.385, y: 0.700 },
+    { z: -3.95, rx: 0.440, ry: 0.455, y: 0.712 },
     { z: -3.72, rx: 0.510, ry: 0.600, y: 0.722 },
     { z: -3.50, rx: 0.545, ry: 0.660, y: 0.728 },
     { z: -3.20, rx: 0.570, ry: 0.675, y: 0.732 },
@@ -477,8 +566,12 @@ export function buildForebody(group, M, navLights) {
   // Lofted canopy sill fairings: a smooth, outward-bulging skin from the
   // fuselage flank (y = 0.42) up under the bubble's base, plus a slim dark
   // canopy frame strip along the edge (the windscreen itself is frameless).
+  // The skin fairing follows the canopy edge and then the spine's lower edge
+  // aft to z 1.9, where the spine has sunk into the fuselage crown: one closed,
+  // smooth canopy -> spine shoulder on both sides (I-C50).
+  const edgeRings = [...canopyRings, ...spineRings.slice(1)];
   for (const side of [-1, 1]) {
-    group.add(new THREE.Mesh(sillGeometry(side, fuselageRings, canopyRings, 'skin'), bodyMat));
+    group.add(new THREE.Mesh(sillGeometry(side, fuselageRings, edgeRings, 'skin', -4.74, 1.90, 72), bodyMat));
     group.add(new THREE.Mesh(sillGeometry(side, fuselageRings, canopyRings, 'frame'), frameMat));
   }
   // Single sculpted rear canopy hinge bow.

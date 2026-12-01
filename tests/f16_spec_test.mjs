@@ -264,8 +264,8 @@ for (const side of [-1, 1]) {
   });
   const teRoot = Math.max(rootMaxZ, rudZMaxRoot);
   const teTip = Math.max(tipMaxZ, rudZMaxTip);
-  ok(Math.abs(teRoot - 5.95) < 0.05 && Math.abs(teTip - 6.15) < 0.05,
-    'fin+rudder TE runs z = 5.95 (root) -> 6.15 (tip)',
+  ok(Math.abs(teRoot - 5.62) < 0.05 && Math.abs(teTip - 7.00) < 0.05,
+    'fin+rudder TE runs z = 5.62 (root) -> 7.00 (tip)',
     `${teRoot.toFixed(2)}/${teTip.toFixed(2)}`);
 }
 
@@ -381,10 +381,20 @@ ok(ud.nozzlePetals.length === 2, 'nozzle iris rings are wired', String(ud.nozzle
 
 {
   step(model, flightAt({ afterburner: false, throttle: 0.4, gearPos: 0, onGround: false }), 1);
-  const dry = ud.nozzlePetals[0].scale.x;
+  // The iris morphs about a fixed root hinge (no mesh scale): nozzleScale is the
+  // exit-area factor, and the outer flaps' exit radius must follow it.
+  const exitR = () => {
+    const p = ud.nozzlePetals[0].geometry.attributes.position;
+    let r = 0;
+    for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0.65) r = Math.max(r, Math.hypot(p.getX(i), p.getY(i)));
+    return r;
+  };
+  const dry = ud.nozzleScale;
+  const dryR = exitR();
   const dryPlume = ud.abGroup.scale.z;
   step(model, flightAt({ afterburner: true, throttle: 1, gearPos: 0, onGround: false }), 1);
-  const wet = ud.nozzlePetals[0].scale.x;
+  const wet = ud.nozzleScale;
+  ok(exitR() > dryR + 0.05, 'nozzle exit radius opens in afterburner', `${dryR.toFixed(3)} -> ${exitR().toFixed(3)}`);
   const wetPlume = ud.abGroup.scale.z;
   ok(dry < 0.95 && wet > 1.02, 'F110 nozzle constricts dry / flares in afterburner',
     `${dry.toFixed(3)} -> ${wet.toFixed(3)}`);
