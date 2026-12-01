@@ -913,6 +913,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C71 | Overspeed/transonic air turbulence (vapor) passes through the canopy and the airframe, needs better detail + design | LANDED-UNVERIFIED (767688e, 31db866; look needs tuning) |
 | I-C72 | Game does not load at all on iPhone 13 Pro; optimise for mobile while keeping as much visual fidelity as possible | IN-PROGRESS (mob1, Sonnet; user validates on the phone before landing) |
 | I-C73 | Sun flare defect in the cockpit view (starburst drawn over the cockpit structure) | OPEN (catalog; Sonnet named; no go yet) |
+| I-C74 | Desktop: mouse as an additional flight control (virtual joystick, right button = pan) | IN-PROGRESS (ms1, Sonnet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1479,3 +1480,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - I-C72 first phone log (iPhone iOS 18.7, Apple GPU, 390x844 dpr3; mob1 worktree on LAN :5300, .temp/wt/mob1/.temp/clientlog/20261201.jsonl): WebGL2 ok (maxTex 16384, max3D 2048, MSAA 4, half-float ok, float-linear NOT). ?quality=mobile reaches 100% READY (texMB 198) but only 5-11 fps (dpr 3 ~3 Mpx). Plain URL (auto touch path) stops at "96% STREAMING VIPAVA VALLEY" after 20 s with no error: probable iOS memory kill. "Script error. @:0" x2 unexplained. Fed back to mob1: always apply the mobile tier on iOS, find/cap what the 96% stage allocates, cap dpr/render scale, find the script error.
 - I-C72 phone test 2 (plain URL, mobile tier auto, worktree server): READY, ~15-17 fps, tex mem 198 MB, textures stream very slowly (almost none at 4000 ft). GitHub Pages (main, no mobile tier) still fails. Plan: first drop of mob1 (diag + relay + mobile tier) lands on main so Pages redeploys; then step 6 mobile texture set (half-res / compressed, tier-aware loader, nearest-first streaming) queued in .temp/tasks/mob1.md.
 - mob1 first drop landed 59ba24a + pushed (Pages redeploys): diag overlay, dev-only relay (HEAD probe with 5 s abort; stops on 404), mobile tier auto on iOS/touch or ?quality=mobile (maps <= 1024 px, DEM 2048). Next drops: step 6 mobile texture set, dpr cap + cheaper post/clouds, cloud mode (volumetric/fake). Risk to check: Pages answering the relay HEAD probe with 200.
+
+### I-C74 Mouse as a virtual joystick on desktop
+- User (typed 2026-12-01): "can you dispatch another worker but for desktop to use the mouse as an additional control device: right click is pan around, regular movement is plane control forward back left right, a simulated joystick?" Dispatched at once.
+- Worker ms1 (Sonnet, .temp/tasks/ms1.md): mouse-flight mode (pointer lock, integrating virtual stick with centring/deadzone/expo/invert), right button held = pan (head look / orbit, stick frozen), left = fire, wheel = throttle, stick indicator on the HUD, tunables group "mouse", reset on blur/pointer-lock loss, tests/mouse_stick_test.mjs. Shares flight_loop.js lightly with mob2 (diagnostics).
