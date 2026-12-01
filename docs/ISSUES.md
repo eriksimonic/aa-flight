@@ -889,16 +889,16 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
-| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN (catalog batch 20261201; no go yet) |
-| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | OPEN (catalog batch 20261201; no go yet) |
-| I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | OPEN (catalog batch 20261201; no go yet) |
-| I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | OPEN (catalog batch 20261201; no go yet) |
-| I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | OPEN (catalog batch 20261201; no go yet) |
-| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | OPEN (catalog batch 20261201; no go yet) |
-| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | OPEN (catalog batch 20261201; no go yet; note cut off) |
-| I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | OPEN (catalog batch 20261201; design question, no go yet) |
-| I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | OPEN (catalog batch 20261201; no go yet) |
-| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | OPEN (catalog batch 20261201; no go yet) |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | IN-PROGRESS (pf_fore (1-3) + pf_aft (4)) |
+| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | IN-PROGRESS (pf_aft) |
+| I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | IN-PROGRESS (pf_stores) |
+| I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | IN-PROGRESS (pf_fore) |
+| I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | IN-PROGRESS (pf_fore) |
+| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | IN-PROGRESS (pf_fore) |
+| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | IN-PROGRESS (pf_engine) |
+| I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail in pf_stores; solid-mesh rebuild = separate design task, not started |
+| I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | IN-PROGRESS (pf_aft) |
+| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | IN-PROGRESS (pf_stores) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
