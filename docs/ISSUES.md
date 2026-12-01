@@ -892,6 +892,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN (catalog batch 20261201; no go yet) |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | OPEN (catalog batch 20261201; no go yet) |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | OPEN (catalog batch 20261201; no go yet) |
+| I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | OPEN (catalog batch 20261201; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1154,5 +1155,14 @@ Timestamps below are the transcript times (UTC, as recorded).
   1. circle around the green MK-82 cluster on the right wing's TER (ter_rack_R / pylon_ter_R): looking from behind, the bomb bodies show round holes and open shells (backgrounds visible through them); fins look like loose slivers. The mark ray missed the mesh (reported "sky"), which itself suggests open/back-face-culled faces at that spot.
 - Expected: MK-82 bodies closed (capped tail/nose, double-sided or correctly wound faces), fins attached to the body; same for the left TER (green bombs visible in cs3 too).
 - Related: I-C50, I-C51 (same see-through class, plane/stores meshes).
+- Status: OPEN (catalog batch 20261201; no go yet).
+
+### I-C53 Hangar F-16: unrecognisable black plate on the dorsal spine
+- Source: annotation 20261201-183350-cp1 (hangar.html, camera 5,5,6 hdg 325 pitch -23 fov 38: above and behind the right wing, looking forward along the spine).
+- User said: "what is this??"
+- Marks:
+  1. pin on a flat black rectangle standing on the dorsal spine behind the canopy. PART airframe (local x 0.01 y 0.94 z 1.65).
+- What it is: the UHF blade antenna, `src/aircraft/f16/forebody.js:303` — a plain `BoxGeometry(0.024, 0.24, 0.30)` in `darkTrimMat` at (0, 0.905, 1.55), tilted -0.42 rad. From above it reads as a squarish black slab that does not look attached or shaped like a blade (no sweep/taper, no root fairing). The IFF blade at z 3.05 is built the same way.
+- Expected: a recognisable swept, tapered blade antenna seated on the spine (root fairing, skin-grey or dark-grey, smaller footprint), or removed if it can't read correctly; same treatment for the IFF blade.
 - Status: OPEN (catalog batch 20261201; no go yet).
 
