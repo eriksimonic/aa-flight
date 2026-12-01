@@ -35,6 +35,7 @@ else
 fi
 git -C "$WT" rebase -q "$MAIN_BR" || { echo "[wt] rebase conflict — resolve in $WT, then re-run" >&2; exit 1; }
 git -C "$ROOT" merge -q --ff-only "$BR"
+tmux kill-session -t "aa-$NAME" 2>/dev/null || true   # tmux worker (worker.sh), if any
 git -C "$ROOT" worktree remove --force "$WT"
 git -C "$ROOT" branch -q -D "$BR"
 echo "[wt] landed $BR on $MAIN_BR: $(git -C "$ROOT" log --oneline -1)"

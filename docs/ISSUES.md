@@ -885,6 +885,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C42 | Menu armament/loadout selection, incl. flying without external tanks | IN PROGRESS (lo1 + mm2; contract on main) |
 | I-C44 | Plane selector with hangar preview (one aircraft now, ready for more) | IN PROGRESS (hg1 + mm2) |
 | I-C45 | Annotation reader as a tool, not ad-hoc scripts | LANDED-UNVERIFIED (annot_show.mjs + note.md UI element lines) |
+| I-C46 | Workers in tmux: watchable, messageable, easier to manage | LANDED-UNVERIFIED (worker.sh + worker_hook.mjs; smoke-tested start/tell/wait/ls) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1083,3 +1084,9 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: chat 2026-12-01 | "the tools to read the anotatnon I see that you witte the script ove and over again can't this be a tool so you just runn it."
 - Fix: `node scripts/dev/annot_show.mjs [id|prefix|--list N]` re-renders any annotation from note.json. `renderNoteMarkdown` (mcp/annotations.mjs) now prints the visible screen/mode/DOM capture and, per mark, the UI element (`-> UI #menu <p> "…"`) with the world point behind it, so annot_wait and the prompt hook carry it too. Documented in the aa-session skill.
 - Status: LANDED-UNVERIFIED (annotation tests pass).
+
+### I-C46 Workers in tmux: watchable, messageable, easier to manage
+- Source: chat 2026-12-01 | "you need to tel to the workers to hurry!" / "what are we missing so you can message agents?" / "whay do you run the as claude -p ?" / "lets change this how we do it so ti is better and more easy managable."
+- Plan (proposed, awaiting go): run each worker as an interactive `claude` in a named tmux session (`tmux attach -t <name>` to watch or type), so the primary can message it with `tmux send-keys`. Same Haiku model, worktree and `wt_finish.sh` landing. Completion is signalled by the worker writing `.temp/tasks/<name>.out`. Fallback: an inbox file + PostToolUse hook. Do it after lo1/mm2/hg1 land, so they are not interrupted.
+- Done 2026-12-01: `scripts/agents/worker.sh` (start|tell|ls|wait|report|attach|stop) + `worker_hook.mjs` (Stop/UserPromptSubmit hooks write .state and .out). Smoke-tested with a throwaway worker: start, tool allowlist in dontAsk mode, report capture, tell mid-session, wait, ls. wt_finish.sh kills the tmux session. AGENTS.md §1b, the aa-session skill and session_status.mjs updated. haiku_task.sh kept for headless jobs.
+- Status: LANDED-UNVERIFIED (first real use: the next wave of workers).

@@ -27,45 +27,47 @@ EOF
 - Scope each Hermes task to a narrow set of files and require it to verify its own changes (e.g. relevant `node tests/...` suite + `npm run build`) before finishing.
 - After Hermes completes, inspect `git diff` and run full verification (`npm test && npm run build`) from the primary agent before reporting back.
 
-### 1b. Claude Code sessions — Haiku workers instead of Hermes
+### 1b. Claude Code sessions: tmux workers (Haiku) instead of Hermes
 
-When the primary agent is **Claude Code**, the implementation worker is a
-**Claude Haiku subagent** (`claude-haiku-5-5`, max-turns capped, 100k-token
-auto-compact window), not Hermes:
+When the primary agent is **Claude Code**, the implementation worker is an interactive
+**Claude Haiku** session (`claude-haiku-5-5`, 100k-token auto-compact) running in its own
+tmux session and git worktree (I-C46, 2026-12-01). The user can watch or type to it, and the
+primary can message it mid-task:
 
 ```bash
-scripts/agents/haiku_task.sh .temp/tasks/<task>.md [out.log] [max_turns]
+scripts/agents/worker.sh start <name> .temp/tasks/<task>.md      # worktree .temp/wt/<name>, tmux aa-<name>
+scripts/agents/worker.sh tell  <name> "hurry: skip the screenshots" # message it (queued if busy)
+scripts/agents/worker.sh ls                                        # all workers: tmux live, busy/idle, report
+scripts/agents/worker.sh wait  <name>...                           # block until idle (run in background)
+scripts/agents/worker.sh report <name>                             # its last message (.temp/tasks/<name>.out)
+scripts/agents/worker.sh attach <name>                             # user: watch/type live, Ctrl-b d to detach
+scripts/agents/wt_finish.sh <name> "commit message" [--no-hash-check]  # gate, commit, rebase, ff-merge, cleanup, stop tmux
 ```
 
-A worker launched this way IS the worker — it edits files itself and must not
-try to delegate further. Keep each task small enough for 100k context (one
-module or one split at a time).
+Hooks (`scripts/agents/worker_hook.mjs`) write `.temp/tasks/<name>.state` (`busy`/`idle`) and, when
+the worker ends a turn, its last message to `.temp/tasks/<name>.out`. `idle` means done OR
+blocked on a question: read the report, then `tell` it or land it. Tools are an allowlist in
+`dontAsk` mode (edits, node/npm/python3, read-only shell, `npx vite`); anything else is denied,
+never prompted. There is no turn cap: keep specs small and steer with `tell`.
+
+A worker IS the worker: it edits files itself and must not delegate further. Keep each task
+small enough for 100k context (one module or one split at a time), and give parallel workers
+DIFFERENT files.
 
 **Escalation to Opus (user decision, 2026-11-30):** if a Haiku worker fails an
-*implementation* task (fix reverted/does not work, gate fails, runs out of turns, or
-produces a wrong/regressing result), re-delegate that implementation to an **Opus**
-worker — same script, same worktree/spec plus a short "previous attempt failed because …"
-note — instead of retrying with Haiku or doing it in the primary context:
-
-```bash
-WORKER_MODEL=claude-opus-5-5 scripts/agents/haiku_task.sh --worktree <name> .temp/tasks/<task>.md .temp/tasks/<task>.out 70 &
-```
-
+*implementation* task (fix reverted/does not work, gate fails, or a wrong/regressing result),
+re-delegate it to an **Opus** worker with the same spec plus a short "previous attempt failed
+because …" note, instead of retrying with Haiku or doing it in the primary context:
+`scripts/agents/worker.sh start <name> .temp/tasks/<task>.md --opus`.
 Diagnosis-only tasks and first implementation attempts stay on Haiku.
-
-**Parallel workers** — give each one its own git worktree so half-finished edits never leak
-into another worker's tests:
-
-```bash
-scripts/agents/haiku_task.sh --worktree <name> .temp/tasks/<task>.md .temp/tasks/<task>.out 70 &
-# … more workers, each owning DIFFERENT files …
-scripts/agents/wt_finish.sh <name> "commit message"   # gate in worktree, commit, rebase, ff-merge, cleanup
-```
 
 Worktrees live in `.temp/wt/<name>` on branch `agent/<name>`; `node_modules`, bake caches and
 `.temp/shader_hashes_baseline.txt` are symlinked in. `wt_finish.sh` refuses on gate failure,
 changed shader hashes (pass `--no-hash-check` for intended shader changes) or rebase conflicts.
 After landing a batch, the primary agent re-runs the full gate + screenshot diff on main.
+
+The old headless launcher `scripts/agents/haiku_task.sh` (`claude -p`, no messaging) still works
+for fire-and-forget jobs but is no longer the default.
 
 Scratch and cache files (task prompts, worker logs, screenshot runs, shader-hash baselines) go
 in the project-local, gitignored **`.temp/`** directory, never `/tmp` (wiped on reboot/crash).

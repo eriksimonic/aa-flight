@@ -45,16 +45,17 @@ Do not run it unless the user asks. AI generation is on hold (2026-12-01).
   - `ot1/`: full-theatre z15 ortho rebake parameters (superseded by the nt1 near tier; kept for the bake-script flags).
   - Also: `w1` (old city-lights tweak), `cs1`, `f1`, `l1`, and `t2_tasks` (reports only).
 
-## 3c. Watching a worker live
-Workers run `claude -p`, so `.temp/tasks/<name>.out` only gets the final report. The live transcript is
-`~/.claude/projects/-home-erik-Documents-falcon-infinite--temp-wt-<name>/<session>.jsonl`. To follow it:
-```bash
-scripts/agents/watch.sh <name>     # e.g. scripts/agents/watch.sh f8m
-```
+## 3c. Workers: watch and message
+Workers are interactive Claude sessions in tmux (`aa-<name>`), one git worktree each (I-C46).
+- `scripts/agents/worker.sh ls`: every worker, tmux live, busy/idle, report path.
+- The user watches or types with `scripts/agents/worker.sh attach <name>` (or `tmux attach -t aa-<name>`; detach Ctrl-b d).
+- The primary messages one with `scripts/agents/worker.sh tell <name> "…"` (e.g. to hurry or change scope).
+- `idle` + `.temp/tasks/<name>.out` = done or blocked with a question. Land with `wt_finish.sh` (it also stops the tmux session).
+- Old headless `claude -p` workers (haiku_task.sh) can only be followed with `scripts/agents/watch.sh <name>`.
 
 ## 4. Re-read the rules (short)
 - `CLAUDE.md`: **wait for the go**. When the user types, reply just "ok", log the note, and start no work until an explicit go.
-- `AGENTS.md`: delegate implementation AND diagnosis to Haiku workers (`scripts/agents/haiku_task.sh --worktree <name> .temp/tasks/<task>.md .temp/tasks/<task>.out <turns>`). When a Haiku implementation fails, escalate to Opus with `WORKER_MODEL=claude-opus-5-5`. Land with `scripts/agents/wt_finish.sh <name> "msg" [--no-hash-check]` (flags go AFTER the message). Gate: `npm test && npm run build`.
+- `AGENTS.md`: delegate implementation AND diagnosis to tmux Haiku workers: `scripts/agents/worker.sh start <name> .temp/tasks/<task>.md`, steer with `worker.sh tell <name> "…"`, wait with `worker.sh wait <name>…` (background), read `worker.sh report <name>`. When a Haiku implementation fails, escalate to Opus with `worker.sh start … --opus`. Land with `scripts/agents/wt_finish.sh <name> "msg" [--no-hash-check]` (flags go AFTER the message). Gate: `npm test && npm run build`.
 - Every user report gets a `docs/ISSUES.md` entry immediately. CLOSED means on main AND verified.
 - Scratch files go in `.temp/`, never `/tmp`.
 

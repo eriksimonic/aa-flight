@@ -52,7 +52,8 @@ console.log(tabs || 'bridge: no answer on 127.0.0.1:5179 (dev server down or no 
 head('Workers');
 const workers = sh("pgrep -af 'scripts/agents/haiku_task.sh'")
   .split('\n').filter((l) => l && !l.includes('pgrep') && !l.includes('bash -c'));
-console.log(workers.length ? workers.map((w) => 'running: ' + w.replace(/^\d+\s+/, '')).join('\n') : 'no workers running');
+console.log(workers.length ? workers.map((w) => 'running (headless): ' + w.replace(/^\d+\s+/, '')).join('\n') : 'no headless (claude -p) workers');
+console.log(sh('scripts/agents/worker.sh ls') || 'worker.sh ls: no output');
 const wtDir = path.join(root, '.temp/wt');
 const wts = fs.existsSync(wtDir) ? fs.readdirSync(wtDir).filter((d) => fs.statSync(path.join(wtDir, d)).isDirectory()) : [];
 for (const w of wts) {
