@@ -13,6 +13,23 @@
 //     and the carrier catapult, summed into smooth high-frequency + low
 //     frequency offsets (metres / radians) ready to add to the camera.
 
+import { defineTunable, getTunable } from '../core/tunables.js';
+
+// M61A1: ~6000 rpm (100 rounds/s), ~20 kN avg recoil on a ~12 t jet: felt as a
+// fine high-frequency buzz of millimetres, not a wobble.
+defineTunable('juice.gunShake', {
+  group: 'Juice · gun', label: 'Gun buzz amplitude (m, cockpit)',
+  default: 0.0012, min: 0, max: 0.02, step: 0.0001,
+});
+defineTunable('juice.gunShakeHz', {
+  group: 'Juice · gun', label: 'Gun buzz frequency (Hz)',
+  default: 33, min: 5, max: 100, step: 1,
+});
+defineTunable('juice.gunKick', {
+  group: 'Juice · gun', label: 'Gun burst-start punch (m)',
+  default: 0.004, min: 0, max: 0.05, step: 0.0005,
+});
+
 const MIN_BLACKOUT_G = 5.8;
 const SEVERE_G = 7.5;
 const BLACKOUT_RECOVER_G = 4.5;
@@ -63,6 +80,18 @@ export class FlightJuiceSystem {
     this.lastGLoad = 1;
     this.time = 0;
     this.impulses.length = 0;
+    this.gunHold = 0;
+    this.gunWasOn = false;
+    this.gunKickAge = 1;
+    this.gunLevel = 0;
+    this.gunX = 0;
+    this.gunY = 0;
+    return this;
+  }
+
+  /** Call each time a gun round fires; keeps the sustained buzz alive ~0.1 s. */
+  gunFiring() {
+    this.gunHold = 0.1;
     return this;
   }
 
@@ -160,6 +189,23 @@ export class FlightJuiceSystem {
     }
     list.length = n;
 
+    // ----------------------------------------------- Vulcan sustained buzz
+    // One capped vibration while the gun is firing (no per-round stacking):
+    // fast sine near gunShakeHz, soft onset punch, quick decay after release.
+    this.gunHold = Math.max(0, this.gunHold - h);
+    const gunOn = this.gunHold > 0;
+    if (gunOn && !this.gunWasOn) this.gunKickAge = 0;
+    this.gunWasOn = gunOn;
+    this.gunKickAge += h;
+    this.gunLevel += ((gunOn ? 1 : 0) - this.gunLevel) * Math.min(1, h * (gunOn ? 40 : 18));
+    const gunAmp = getTunable('juice.gunShake');
+    const gunHz = getTunable('juice.gunShakeHz');
+    const kick = getTunable('juice.gunKick') * Math.exp(-this.gunKickAge / 0.06);
+    const gunMag = this.gunLevel * gunAmp + (this.gunLevel > 0.01 ? kick : 0);
+    const gp = this.time * gunHz * Math.PI * 2;
+    this.gunX = Math.sin(gp) * gunMag;
+    this.gunY = Math.sin(gp * 1.37 + 1.3) * gunMag;
+
     // Continuous rumble: afterburner buzz, fast taxi/runway roll, Mach 1 edge,
     // plus aerodynamic buffet (AoA onset / transonic shock rumble).
     let rumble = 0;
@@ -186,6 +232,8 @@ export class FlightJuiceSystem {
       shakeX: this.shakeX,
       shakeY: this.shakeY,
       shakeRoll: this.shakeRoll,
+      gunX: this.gunX,
+      gunY: this.gunY,
       shockwaveCrossed,
     };
   }

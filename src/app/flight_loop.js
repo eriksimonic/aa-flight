@@ -223,7 +223,7 @@ export class AppLoopMethods {
             if (fired.type === 'GUN') {
               this.combatAudio.cannonShot();
               this.vfx.triggerMuzzleFlash(f);
-              this.juice.addImpulse(0.16, 0.14);
+              this.juice.gunFiring();
             } else if (fired.type === 'AIM9') {
               this.combatAudio.missileLaunch();
               this.juice.addImpulse(0.28, 0.22);
@@ -476,6 +476,10 @@ export class AppLoopMethods {
         this.camera.position.x += juice.shakeX * 1.6;
         this.camera.position.y += juice.shakeY * 1.6;
         this.camera.rotation.z += juice.shakeRoll;
+        // Vulcan buzz: millimetres in the cockpit, less on the free chase cam.
+        const gunScale = this.aircraft.mode === 'cockpit' ? 1 : 0.3;
+        this.camera.position.x += (juice.gunX || 0) * gunScale;
+        this.camera.position.y += (juice.gunY || 0) * gunScale;
       }
 
       this.camera.updateMatrixWorld();
