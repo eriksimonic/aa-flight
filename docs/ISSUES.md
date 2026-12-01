@@ -889,7 +889,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
-| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | IN-PROGRESS (pf5_canopy, Fable; pf4 Sonnet attempt failed): q1j aft canopy corners |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | LANDED-UNVERIFIED (12ba17e + 9fed959 + pf5_canopy aftTurtleDeck; ray-cast verified both sides), user to check in hangar |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
@@ -1370,4 +1370,5 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Source: chat 2026-12-01 | "it would be beneficial if the hangar ground would have a checker or very contrasty collor and I can ir remove some parts of the plane."
 - Expected: in `hangar.html` (`src/hangar/`), (1) a ground toggle: checker or a loud solid colour (e.g. magenta/green checker), so any see-through gap in the airframe stands out at once in the view and in F8 shots; (2) part visibility toggles: a list of the named parts (canopy, glass, fuselage, wings, stores, …) with show/hide, so inner geometry can be inspected (e.g. hide the canopy glass to see the aft deck). Ideally URL params for both (e.g. `?ground=checker&hide=canopy,tank_L`) so `scripts/dev/hangar_shot.mjs` can use them and workers can check holes without hacking materials (the failed pf4 attempt needed exactly this).
 - Status: OPEN (catalog; no go yet).
+- I-C50 q1j: hole found by pixel ray-cast (pf5_canopy, Fable). Rays entered the right glass and left through the left sill fairing, which is single-sided and culled from inside, between z -1.10 and -0.99. The white BFFG pylon/LEF/apron showed through. Fix: a closed dark `aftTurtleDeck` from z -1.52 to -0.99 under the glass. Apron pixels in the q1j window went from 208 to 81/82 (the rest is ordinary transparency over the crown). Worker note: the worktree Vite server does not pick up edits; shots are only valid after a restart (this is why pf4 saw no change).
 
