@@ -108,11 +108,13 @@ export function createCockpit() {
   }
   for (const side of [-1, 1]) {
     // side wall from console top up to the sill coaming
-    bPanel.box(0.05, 0.30, 2.40, side * 0.525, 0.66, -2.30);
+    // (inner-skin envelope: outer faces kept inside the fuselage/sill flank)
+    bPanel.box(0.05, 0.30, 2.40, side * 0.500, 0.66, -2.30);
     // angled side coaming rising to the canopy sill
-    bPanel.box(0.055, 0.24, 2.15, side * 0.535, 0.700, -2.45, 0, 0, side * -0.06);
-    // kick panels closing the forward corners
-    bDark.box(0.05, 0.42, 0.55, side * 0.51, 0.51, -3.40);
+    bPanel.box(0.055, 0.24, 2.15, side * 0.510, 0.700, -2.45, 0, 0, side * -0.06);
+    // kick panels closing the forward corners (outer face <= 0.50 m; the
+    // forward fuselage flank is only ~0.51 m half-width at y 0.43)
+    bDark.box(0.05, 0.42, 0.55, side * 0.470, 0.51, -3.40);
   }
   // rear bulkhead 0.35 m behind the seat back, canopy actuator above it
   bDark.box(1.02, 0.72, 0.07, 0, 0.600, -1.550);
@@ -128,7 +130,8 @@ export function createCockpit() {
 
   // ---- heavy machined canopy sill rails ----------------------------------
   for (const side of [-1, 1]) {
-    const x = side * 0.545;
+    // rail outer face at 0.565 m (was 0.585): sits inside the canopy base + sill skin
+    const x = side * 0.525;
     bAnod.box(0.08, 0.062, 2.44, x, 0.792, -2.28);
     bPanel.box(0.092, 0.016, 2.44, x, 0.826, -2.28); // painted, not polished
     bAnod.box(0.06, 0.03, 2.44, x, 0.758, -2.28);
@@ -141,12 +144,12 @@ export function createCockpit() {
     // grab handle
     bMetal.torus(0.042, 0.008, 5, 10, side * 0.50, 0.845, -2.02, 0, Math.PI / 2, 0);
     // yellow/black jettison striping on the outer sill face
-    bMetal.box(0.006, 0.04, 0.17, side * 0.588, 0.79, -1.62);
+    bMetal.box(0.006, 0.04, 0.17, side * 0.568, 0.79, -1.62);
   }
   {
     const stripes = new GeoBatch(matStripe);
     for (const side of [-1, 1]) {
-      stripes.add(new THREE.PlaneGeometry(0.165, 0.036), side * 0.5905, 0.79, -1.62, 0, side * Math.PI / 2, 0);
+      stripes.add(new THREE.PlaneGeometry(0.165, 0.036), side * 0.5685, 0.79, -1.62, 0, side * Math.PI / 2, 0);
     }
     stripes.build(group, 'sillJettisonStripes');
   }

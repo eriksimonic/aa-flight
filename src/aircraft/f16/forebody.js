@@ -48,6 +48,28 @@ function canopyInnerMaterial() {
   });
 }
 
+/**
+ * Swept, tapered thin blade antenna (UHF / IFF). Chord runs along +Z, height
+ * along +Y from the spine seat, thickness along X. Root chord is wide, the
+ * tip narrow, and the leading edge sweeps aft toward the tip.
+ */
+function bladeAntennaGeometry(rootChord, tipChord, height, sweep, thick) {
+  const h = rootChord / 2;
+  const t = tipChord / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(-h, 0);
+  shape.lineTo(-t + sweep, height);
+  shape.lineTo(t + sweep, height);
+  shape.lineTo(h, 0);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+  // Shape X -> world Z (chord), shape Y -> world Y (height), extrude -> world X.
+  geo.rotateY(Math.PI / 2);
+  geo.translate(-thick / 2, 0, 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** Linear interpolation of a ring list (sorted by z) at z. */
 function ringAt(rings, z) {
   if (z <= rings[0].z) return rings[0];
@@ -93,7 +115,8 @@ function sillGeometry(side, fuselageRings, canopyRings, kind) {
       const p0 = [xc + 0.010, yc - 0.010];
       const xb = Math.max(xc, xf) * (1 - w) + Math.max(xc, xf, 0.575) * w;
       const p1 = [xb + 0.035, 0.56];
-      const p2 = [xf - 0.010, 0.42];
+      // Foot sunk below the cut edge (y 0.45) into the flank so no sky shows.
+      const p2 = [xf - 0.030, 0.36];
       pts = [];
       for (let i = 0; i <= 6; i++) {
         const t = i / 6;
@@ -298,16 +321,23 @@ export function buildForebody(group, M, navLights) {
     group.add(slipFrame);
   }
 
-  // Swept IFF/UHF blade antennas + dorsal anti-collision strobe.
+  // Swept IFF/UHF blade antennas on the spine + dorsal anti-collision strobe.
+  // Each blade is seated on the spine arch with a small dark root fairing.
   {
-    const uhf = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.24, 0.30), darkTrimMat);
-    uhf.position.set(0, 0.905, 1.55);
-    uhf.rotation.x = -0.42;
-    group.add(uhf);
-    const iff = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.16, 0.22), darkTrimMat);
-    iff.position.set(0, 0.760, 3.05);
-    iff.rotation.x = -0.36;
-    group.add(iff);
+    const bladeMat = new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
+    const addBlade = (z, baseY, rootChord, tipChord, height, sweep) => {
+      const blade = new THREE.Mesh(bladeAntennaGeometry(rootChord, tipChord, height, sweep, 0.008), bladeMat);
+      blade.position.set(0, baseY, z);
+      group.add(blade);
+      const fairing = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 6), bladeMat);
+      fairing.scale.set(0.022, 0.030, rootChord * 0.62);
+      fairing.position.set(0, baseY - 0.005, z);
+      group.add(fairing);
+    };
+    // UHF: ~25 cm tall, ~26 cm root chord, ~7 cm at the tip, swept aft.
+    addBlade(1.55, 0.790, 0.26, 0.07, 0.25, 0.07);
+    // IFF: ~20 cm tall, ~20 cm root chord, ~6 cm at the tip, swept aft.
+    addBlade(3.05, 0.735, 0.20, 0.06, 0.20, 0.05);
     const strobe = new THREE.Mesh(
       new THREE.SphereGeometry(0.032, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xff3326, toneMapped: false }),
@@ -330,7 +360,9 @@ export function buildForebody(group, M, navLights) {
     { z:  0.70, rx: 0.360, ry: 0.210, y: -0.450, flatBottom: 0.92 },
     { z:  1.30, rx: 0.300, ry: 0.158, y: -0.372, flatBottom: 0.92 },
   ];
-  const intakeBody = new THREE.Mesh(loftRings(intakeRings, 26), bodyMat);
+  // Capped at the aft end (z 1.30): the open loft edge showed as a see-through
+  // curved shell from below / the left belly (I-C51 mark 2).
+  const intakeBody = new THREE.Mesh(loftRings(intakeRings, 26, { capEnd: true }), bodyMat);
   group.add(intakeBody);
 
   // Dark raked lip band following the mouth.
@@ -378,7 +410,9 @@ export function buildForebody(group, M, navLights) {
   // Boundary-layer diverter wedge between the fuselage belly and the intake top.
   // Wide enough to show its dark side lips outboard of the intake mouth.
   {
-    const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.06, 0.62), darkTrimMat);
+    // Kept inside the 0.94 m chin-intake width so it tucks under the forebody
+    // and never shows as a flat plate sticking out sideways.
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.62), darkTrimMat);
     splitter.position.set(0, -0.325, -3.42);
     splitter.rotation.x = 0.04;
     group.add(splitter);

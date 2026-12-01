@@ -26,8 +26,10 @@ export function prism(poly, zAft, zFore) {
 export const HOOD = {
   deckHalf: 0.47, // level deck half-width
   deckY: 1.045, // deck top
-  cheekOuterX: 0.585,
-  cheekOuterY: 0.835,
+  // Cheek foot sits on the sill rail top, inside the rail outer face (0.565)
+  // and the canopy base, so the glare-shield edge no longer pokes through.
+  cheekOuterX: 0.520,
+  cheekOuterY: 0.800,
   zAft: -3.13,
   zFore: -3.50,
 };
@@ -61,7 +63,7 @@ export function buildHood(b) {
     // Polygon follows the MIP edge, the cheek underside and the tub wall.
     b.dark.add(prism([
       [s * 0.350, 0.470], [s * 0.350, 0.930], [s * dh, deckY - 0.048],
-      [s * (ox - 0.022), oy - 0.035], [s * 0.545, 0.470],
+      [s * (ox - 0.022), oy - 0.035], [s * 0.510, 0.470],
     ], -3.105, -3.235));
     // Dzus-fastened sub-panel plates.
     b.light.add(new THREE.BoxGeometry(0.150, 0.180, 0.006), s * 0.440, 0.720, -3.102);
