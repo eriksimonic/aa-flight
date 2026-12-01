@@ -896,6 +896,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | OPEN (catalog batch 20261201; no go yet) |
 | I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | OPEN (catalog batch 20261201; no go yet) |
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | OPEN (catalog batch 20261201; no go yet; note cut off) |
+| I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | OPEN (catalog batch 20261201; design question, no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1197,4 +1198,13 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Seen in the shot: the nozzle collar + petals are wider than the aft fuselage around them and stick out as an oversized ring; inside, a flat bright orange disc with a few dark spokes (afterburner/flame-holder look even with the engine at idle in the hangar).
 - Expected: nozzle diameter matched to the aft-fuselage taper (collar flush with the skin, petals slightly smaller); the rest of the note may add more.
 - Status: OPEN (catalog batch 20261201; no go yet; note truncated).
+
+### I-C57 Wing attachment detail + whole-airframe solid mesh with textures
+- Source: annotation 20261201-183631-vak (hangar.html, camera 8,7,9 hdg 321 pitch -24 fov 38: above and behind the right wing).
+- User said: "it needs detail fo the wing attachamnt it can be, cant we make all this a solid mash and apply texture on ti, this would be a good job for the gen ai to add the weathering and aluminium parts to the desing? what do you think,, this not is for the whole airframe not only for this part here."
+- Marks:
+  1. pin on the right wingtip launcher rail (the AIM-9 rail): a plain dark box bolted onto the wingtip with no fairing or detail where it joins the wing. PART airframe (local x 4.92 y 0.08 z 2.83).
+- Proposal (user, applies to the whole airframe): replace the many overlapping primitives with one watertight skin mesh, UV-mapped and textured; use gen-AI for weathering and the bare-aluminium/panel parts.
+- Agent view (answered in chat): agree. Most of I-C50..I-C56 come from separate primitives that overlap or leave slivers; one lofted skin (cross-sections → a single welded mesh, with wings/fins/LERX blended in) fixes that whole class of defect. Texturing: proper UVs + a panel-line/rivet atlas made in code, and gen-AI (parked SDXL texgen) for tileable weathering/grime/aluminium detail mixed in with masks. Gen-AI should not paint the whole UV layout in one go, because it can't keep panel lines aligned across seams. Big job: needs its own spec + plan, probably after the quick gap fixes or instead of them (decide at go).
+- Status: OPEN (catalog batch 20261201; design decision pending at go).
 
