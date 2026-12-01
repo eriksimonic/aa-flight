@@ -910,7 +910,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C68 | Gun firing shakes the camera far too hard | LANDED-UNVERIFIED (98f77bc + gun-impact fix) |
 | I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1 landed 85f3f7d; ci2 layout pass, Fable) |
 | I-C70 | Afterburner camera shake too strong, no tunable | LANDED-UNVERIFIED (32fd1b5) |
-| I-C71 | Overspeed/transonic air turbulence (vapor) passes through the canopy and the airframe, needs better detail + design | IN-PROGRESS (vp1, Sonnet; escalate to Fable if it fails) |
+| I-C71 | Overspeed/transonic air turbulence (vapor) passes through the canopy and the airframe, needs better detail + design | IN-PROGRESS (vp1 landed 767688e; vp2 Fable) |
 | I-C72 | Game does not load at all on iPhone 13 Pro; optimise for mobile while keeping as much visual fidelity as possible | OPEN (catalog; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
@@ -1459,3 +1459,5 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Facts: public/ is 191 MB (public/media), dist 193 MB; postfx renders into a 4x multisampled HDR target (src/sim/postfx.js); main.js already has an isTouch path (antialias on touch, _pixelRatio()) and src/ui/touch_controls.js.
 - Candidate causes: iOS Safari memory kill (decoded textures, big HDR/MSAA targets), HDR/float render-target support, startup shader compile storm, 191 MB download on mobile data. Unknown until the real error is seen.
 - Plan (no go yet): (1) get the real failure (Safari remote debug console / memory log from the phone; user to say what the screen shows); (2) a "mobile" tier chosen automatically that SCALES rather than removes (texture resolution tier, render scale, MSAA/HDR format fallback, cheaper post chain, draw distance, deferred shader compile), each knob a tunable so fidelity can be traded back up; (3) staged asset loading so a first screen appears fast; (4) measure memory + fps on the device after each step.
+- vp1 (Sonnet) landed 767688e: hangar AIR EFFECTS preview, vapor fade inside airframe/canopy envelope, thinner ribbons, wingtip emitters at rail tails, tunables vapor.*. It could NOT reproduce the pass-through (static hangar jet), cause unconfirmed (candidates: LERX ribbon born at the strake shoulder beside the canopy; Mach cone shell around the jet, only Mach 0.95-1.06) and added no new transonic effect. Escalated to Fable: vp2 (.temp/tasks/vp2.md).
+- I-C72 add-on (user): "can the settings be tuned from the desktop server and applied to the mobile browser?" Answer: saved values (tunables.json) reach a phone that loads from the desktop dev server after a reload; live push does not exist. Plan: a dev-server relay that broadcasts tunable changes to all connected tabs (desktop drags a slider, phone updates live), part of the mobile work.
