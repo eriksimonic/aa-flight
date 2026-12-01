@@ -888,7 +888,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C46 | Workers in tmux: watchable, messageable, easier to manage | LANDED-UNVERIFIED (worker.sh + worker_hook.mjs; smoke-tested start/tell/wait/ls) |
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
-| I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | IN-PROGRESS (af_canopy, Fable) |
+| I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | LANDED-UNVERIFIED (703601e) |
 | I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | LANDED-UNVERIFIED (12ba17e + 9fed959 + pf5_canopy aftTurtleDeck; ray-cast verified both sides), user to check in hangar |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
@@ -1401,3 +1401,6 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Mark 1 circles the orange dry-exhaust shell behind the nozzle; it ends in a straight-edged block instead of fading out.
 - Likely cause: `src/aircraft/f16/engine.js` DRY_FRAG fades as `exp(-v*uFade)` (≈0.09 left at v=1 at MIL) on an open cone (`plumeShell(0.33,0.62,4.2,24,1)`), so the tail rim is visible. Worker ex1 (Sonnet, spec .temp/tasks/ex1.md).
 - Landed d685880: DRY_FRAG `along *= 1 - smoothstep(0.45, 1, v)` so the glow reaches zero before the open cone rim; hangar now sets `jet.userData.night` from tod (it was always 0, so the dry glow showed at day level only). Hangar side view at night, thr 0.89, brightened 5x: before = box with hard end ~4 m aft, after = smooth fade (.temp/tasks/ex1_shots/{before2,after2}). Awaiting the user's in-game check.
+
+### I-C49 landed 703601e (af_canopy)
+- Inner canopy shell writes its depth clamped to the near plane, so it covers the whole frame at FOV 100/140 in every look direction (node check 100%; before: 31% ahead, 0% up). Glass: 1.8% base dimming, fresnel sky sheen, procedural scratches + sun haze, near zero at night; outside glass 0.62x face-on to 1.75x grazing. Strengths are untuned guesses (uniforms uBase, uFresnel, uScratchAmt, uHaze). Not checked in flight at night.
