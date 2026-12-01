@@ -889,20 +889,20 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
-| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN: right side + wing root landed (2d576be, 19c40a3); user j71: LEFT side behind the canopy still see-through (catalog, no go yet) |
-| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | OPEN: 2d576be/19c40a3 landed; user 266: ventral fins now too short, restore original length, close the gap only (catalog, no go yet) |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | IN-PROGRESS (pf2_air, batch 20261201b) |
+| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | IN-PROGRESS (pf2_air, batch 20261201b) |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
 | I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | LANDED-UNVERIFIED (19c40a3 cockpit + hood narrowed), user to check in hangar |
-| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | OPEN: 19c40a3 splitter landed; user ytt: translucent skin at the radome/intake join (catalog, no go yet) |
-| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | OPEN: caaf74a landed; user t6u: see-through gaps between petals/collar/fuselage after the resize (catalog, no go yet) |
+| I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | IN-PROGRESS (pf2_air, batch 20261201b) |
+| I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | IN-PROGRESS (pf2_air, batch 20261201b) |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | PARTIAL: wingtip rail landed (2d576be); solid-mesh rebuild = separate design task, not started |
 | I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | LANDED-UNVERIFIED (2d576be rudder part + hinge), user to check in hangar |
-| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | OPEN: f80a32f landed; user j71: move BFFGs 20% forward (catalog, no go yet) |
+| I-C59 | Hangar F-16: BFFG stores hang under the belly; mount them under the wings when loaded | IN-PROGRESS (pf2_stores, batch 20261201b) |
 | I-C60 | Hangar F-16: panel textures look bad (fin, wings, stabs); generate panel textures with gen AI | OPEN (catalog batch 20261201b; no go yet; ties into I-C57) |
-| I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | OPEN (catalog batch 20261201b; no go yet) |
-| I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | OPEN (catalog batch 20261201b; no go yet) |
-| I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | OPEN (catalog batch 20261201b; no go yet) |
+| I-C61 | Hangar F-16: AIM-9 tail fins transparent / see-through | IN-PROGRESS (pf2_stores, batch 20261201b) |
+| I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | IN-PROGRESS (pf2_air, batch 20261201b) |
+| I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | IN-PROGRESS (pf2_air, batch 20261201b) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1309,4 +1309,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Seen: the grey forebody skin curls down past the radome as a thin, single-sided sheet: it is translucent/see-through from this angle, with the splitter plate and the radome base showing through it, and its edge hangs free below the radome. The flat splitter plate still reads as a slab under the nose, and the intake mouth is a flat black disc.
 - Expected: the radome base and the forebody skin form one closed surface (no single-sided flaps, no free edges); the skin ends on or under the radome, not past it; the splitter tucks into the skin. Fix together with I-C62 (diverter) in forebody.js.
 - Status: OPEN (catalog batch 20261201b; no go yet).
+
+### Batch 20261201b go (2026-12-01)
+- User: "use a fable worker for this fixes as haiku is not up to speed for the airframe, it should review it and make it up to f16 specs". Airframe → pf2_air (Fable, `WORKER_MODEL=claude-fable-5-2`): open defects I-C50/51/55/56/58/62/63 plus a spec review against the user's reference images (`.temp/refs/f16/`, 15 images, not committed: third-party/watermarked). Stores → pf2_stores (Haiku): I-C59 forward 20%, I-C61 AIM-9 fins.
+- Not in this pass: I-C60 gen-AI panel textures, I-C57 textured solid-mesh rebuild (pf2_air may re-loft sections geometrically).
 
