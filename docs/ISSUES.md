@@ -906,6 +906,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | IN-PROGRESS (af_geo, Fable): wing move + spec measurements |
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
+| I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | IN-PROGRESS (ex1, Sonnet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1394,3 +1395,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### Airframe batch 20261201f go
 - User: "do all of airframe in one go." Three parallel Fable workers (specs .temp/tasks/af_*.md): af_geo (I-C64 wing to spec + re-stationed pylons/stores/gear, stabs, radome/LERX/intake measurements; I-C59 BFFG slides 0.66 m forward on a fixed pylon), af_canopy (I-C49: canopy encloses the cockpit eye at fov ≤140°, lighter fresnel glass with reflections + scratches), af_tex (I-C60 + texturing half of I-C57: code-drawn per-part panel layout + gen-AI tileable plate/grime/aluminium detail). Not in scope: a one-piece mesh rebuild (I-C57 geometry), since the airframe is now closed part by part.
 
+
+### I-C67 Dry exhaust glow hard cut-off
+- Annotation 20261201-201116-mu3 (game, chase cam, night, 68% throttle, no AB): "the exost at non afterburner throtle is hard cut off use sonet for the fix."
+- Mark 1 circles the orange dry-exhaust shell behind the nozzle; it ends in a straight-edged block instead of fading out.
+- Likely cause: `src/aircraft/f16/engine.js` DRY_FRAG fades as `exp(-v*uFade)` (≈0.09 left at v=1 at MIL) on an open cone (`plumeShell(0.33,0.62,4.2,24,1)`), so the tail rim is visible. Worker ex1 (Sonnet, spec .temp/tasks/ex1.md).
