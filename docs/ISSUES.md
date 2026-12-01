@@ -909,7 +909,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
 | I-C68 | Gun firing shakes the camera far too hard | LANDED-UNVERIFIED (98f77bc + gun-impact fix) |
 | I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1 landed 85f3f7d; ci2 layout pass, Fable) |
-| I-C70 | Afterburner camera shake too strong, no tunable | OPEN (no go yet) |
+| I-C70 | Afterburner camera shake too strong, no tunable | IN-PROGRESS (ab1, Sonnet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1441,3 +1441,4 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Cause candidate: `src/sim/juice.js` continuous rumble `0.012 + min(0.02, speed/40000)` while afterburner, times 1.6 m in flight_loop.js: about 2-3 cm at ~50 Hz, ~20-30x the tuned gun buzz (1.2 mm). Buffet (0.045*buffet) and Mach pulse add on top; none have tunables.
 - Plan (no go yet): afterburner/buffet/Mach rumble to a fine few-mm buzz by default, tunables juice.abShake / juice.buffetShake / juice.machShake, same pattern as juice.gun*.
 - Go: "yes do the cockpit work, the tests will need to be redone as the cockpt is totaly different layotu from what we have". ci2 (Fable, .temp/tasks/ci2.md): measured layout pass vs refs 12/16 (panel 0.56 m, MFD +-0.14, walls +-0.43, sill 0.40, seat/headrest, look pitch/lens), tests rewritten to the new layout, composites vs the photos.
+- Go: "yes fix the afterburner shake". ab1 (Sonnet, .temp/tasks/ab1.md).
