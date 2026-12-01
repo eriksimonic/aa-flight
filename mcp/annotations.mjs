@@ -224,6 +224,15 @@ export function renderNoteMarkdown(noteJson) {
   if (n.href) camLine.push(String(n.href));
   lines.push(camLine.join(' · '));
 
+  // Which game screen was up (F8 on the menu/pause captures the DOM screen too).
+  const screens = Array.isArray(n.screens) ? n.screens.filter(Boolean) : [];
+  if (n.mode != null || screens.length) {
+    const parts = [`Screen: mode ${n.mode ?? '?'}${n.paused ? ' (paused)' : ''}`];
+    parts.push(screens.length ? `UI visible: ${screens.map((s) => '#' + s).join(', ')}` : 'no UI screen (3D view)');
+    if (n.domCapture) parts.push(`DOM capture ${n.domCapture}`);
+    lines.push(parts.join(' · '));
+  }
+
   const tel = n.telemetry && typeof n.telemetry === 'object' ? n.telemetry : null;
   if (tel) {
     const jet = { ...tel, ...(tel.position || {}), ...(tel.jet && typeof tel.jet === 'object' ? tel.jet : {}) };
@@ -244,9 +253,17 @@ export function renderNoteMarkdown(noteJson) {
     const idx = Number.isFinite(mark.n) ? mark.n : i + 1;
     const anchor = mark.anchor || {};
     const screen = `screen (${num(anchor.u, 3)},${num(anchor.v, 3)})`;
-    lines.push(
-      `${idx}. [${mark.kind ?? 'pin'}] "${mark.label ?? ''}" at ${screen} -> ${describeMarkWorld(mark.probe)}`,
-    );
+    const el = mark.element && typeof mark.element === 'object' ? mark.element : null;
+    if (el) {
+      // Mark sits on a UI element: name it first; the world point behind is secondary.
+      const ui = [el.id ? '#' + el.id : null, el.tag ? '<' + el.tag + '>' : null].filter(Boolean).join(' ');
+      lines.push(`${idx}. [${mark.kind ?? 'pin'}] "${mark.label ?? ''}" at ${screen} -> UI ${ui} "${el.text ?? ''}"`);
+      lines.push(`   (world behind: ${describeMarkWorld(mark.probe)})`);
+    } else {
+      lines.push(
+        `${idx}. [${mark.kind ?? 'pin'}] "${mark.label ?? ''}" at ${screen} -> ${describeMarkWorld(mark.probe)}`,
+      );
+    }
   });
   lines.push('');
   return lines.join('\n');

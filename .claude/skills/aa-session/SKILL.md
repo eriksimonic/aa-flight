@@ -17,7 +17,8 @@ It is read-only. It prints the F8 waiter state and undelivered annotations, the 
 - If it prints `annot_wait: NOT RUNNING`, start it with the Bash tool and `run_in_background: true`:
   `node scripts/dev/annot_wait.mjs`
   It exits and wakes you the moment the user submits an F8 annotation. Re-arm it after you handle each one.
-- If `undelivered` > 0, read `.temp/annotations/<id>/note.md` and view `annotated.png` with Read. Address every numbered mark, and log it in `docs/ISSUES.md`.
+- To read an annotation, run `node scripts/dev/annot_show.mjs [id|prefix]` (latest by default; `--list [N]` lists recent ids). It prints the note, the visible game screen, the UI element under each mark (`#menu <p> "…"`), the world point and the image paths. Then view `annotated.png` with Read. Don't write ad-hoc parsers for note.json.
+- If `undelivered` > 0, show them as above. Address every numbered mark, and log it in `docs/ISSUES.md`.
 - Annotations also arrive through the UserPromptSubmit hook (`scripts/dev/annot_hook.mjs`) on the next user message.
 
 ## 3. Using the game (MCP / bridge)

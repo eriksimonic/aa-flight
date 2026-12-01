@@ -882,8 +882,10 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C39 | Main menu redesign: mission dropdown, controls only on request, Vipava-only theater + new description | LANDED-UNVERIFIED (363a1aa), user validating |
 | I-C40 | Remove procedural theaters; rename the game/theater to Alpe-Adria + "Flight" (repo + GitHub Pages too) for a Slovenia + neighbours (1000 km) scope | PARTIAL: rename landed (733274f + follow-up); procedural removal OPEN |
 | I-C41 | Vite file watcher ENOSPC from .temp/ worktrees | LANDED-UNVERIFIED (see commit) |
-| I-C42 | Menu armament/loadout selection, incl. flying without external tanks | OPEN (next wave, no go) |
-| I-C43 | F8 annotator does not work on the main menu | LANDED-UNVERIFIED (61b6e06), user to test |
+| I-C42 | Menu armament/loadout selection, incl. flying without external tanks | IN PROGRESS (lo1 + mm2; contract on main) |
+| I-C44 | Plane selector with hangar preview (one aircraft now, ready for more) | IN PROGRESS (hg1 + mm2) |
+| I-C45 | Annotation reader as a tool, not ad-hoc scripts | LANDED-UNVERIFIED (annot_show.mjs + note.md UI element lines) |
+| I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
 - Source: chat 2026-11-30 | "still I can't set the pricese time ... a slider would be greeat voer the bar" / "24hrs.." / "in the free camera the time is frozzen, lets make ti run like in real simulation"
@@ -1063,4 +1065,21 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Root cause (f8m): `_captureFrame()` froze only the WebGL + HUD layers and drew that frame over the whole page, so on the menu F8 looked like it closed the menu.
 - Landed 61b6e06. New `src/ui/dom_capture.js` rasterises the visible `.screen` elements via SVG foreignObject over the frame (fail-soft to WebGL-only, with a status note). Keys are swallowed while the overlay builds. Marks record `element` {id, tag, text}; the snapshot records mode, paused, screens and domCapture. Test `tests/annotator_dom_capture_test.mjs` (17) is in npm test.
 - Verified headless on the menu: `.temp/tasks/f8m/menu_page_after_f8.png` (the worktree is now removed) shows the menu under the annotator toolbar, and Enter does not start the flight. NOT verified: pause, help and crash screens; in-flight F8 regression; note.md does not print the element yet (mcp/annotations.mjs renderNoteMarkdown untouched; note.json has it).
-- Status: LANDED-UNVERIFIED. User to press F8 on the menu after a reload.
+- Verified 2026-12-01 17:52: the user submitted annotation 20261201-175236-ih9 from the menu. The frame contains the menu, mode=menu, screens=[menu], domCapture=ok, and every mark carries its UI element. Pause, help and crash are still not exercised.
+- Status: CLOSED.
+
+### Annotation 20261201-175236-ih9 (menu, 2026-12-01 17:52): layout for plane + armament
+- Source: F8 on the main menu. Note verbatim: "1. remove / 2. move to the left to make palce for plane selction / 3. add plane selction currenty only one / 4. add armament selection make the default is unloaded, withowt externl tanks, the f16 model needs a update so it shows or hides the extenal tanks --- do the impelentaion on your own"
+- Marks: 1 = arrow on the menu lede paragraph → remove it. 2 = pen around the whole menu column → move it left. 3 = yellow box over the centre/right → plane selector (hangar preview). 4 = cyan box at the far right → armament panel.
+- Split: contract on main (`src/aircraft/loadout.js`, `src/aircraft/registry.js`, `onLoadout`/`onPlane` UI callbacks in main.js). lo1 = loadout core (ammo, mass, drag, tanks on the model, persistence). hg1 = hangar 3D preview behind the menu. mm2 = menu DOM (layout, lede removed, plane selector arrows, armament panel).
+- Tracked under I-C39 (layout), I-C42 (armament) and I-C44 (plane selector).
+
+### I-C44 Plane selector with hangar preview
+- Source: chat 2026-12-01 "as on the main menu we will add plane selecotre left right with plane overview in a hangar.. scene." / "b3 yes prepere for new planes but not now" + annotation ih9 mark 3.
+- Expected: ◀ ▶ selector on the menu, with the selected plane shown in a hangar scene. Only the F-16C exists now (`src/aircraft/registry.js`). The preview shows the chosen loadout (tanks/stores).
+- Status: IN PROGRESS (hg1 3D, mm2 DOM).
+
+### I-C45 Annotation reader as a tool
+- Source: chat 2026-12-01 | "the tools to read the anotatnon I see that you witte the script ove and over again can't this be a tool so you just runn it."
+- Fix: `node scripts/dev/annot_show.mjs [id|prefix|--list N]` re-renders any annotation from note.json. `renderNoteMarkdown` (mcp/annotations.mjs) now prints the visible screen/mode/DOM capture and, per mark, the UI element (`-> UI #menu <p> "…"`) with the world point behind it, so annot_wait and the prompt hook carry it too. Documented in the aa-session skill.
+- Status: LANDED-UNVERIFIED (annotation tests pass).

@@ -160,6 +160,10 @@ class App {
       onResume: () => this.resume(),
       onRespawn: () => this.respawn(),
       onMenu: () => this.returnToMenu(),
+      // Menu ARMAMENT panel + plane selector (I-C42 / ih9). Implemented by
+      // App.setLoadout (src/app/loadout.js) and App.setPlane (src/app/hangar_menu.js).
+      onLoadout: (lo) => this.setLoadout?.(lo),
+      onPlane: (id) => this.setPlane?.(id),
       onMission: (m) => {
         if (MISSIONS[m]) this.ui.toast('MISSION · ' + MISSIONS[m].label);
         this._saveSettings();
