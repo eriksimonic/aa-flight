@@ -893,6 +893,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | OPEN (catalog batch 20261201; no go yet) |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | OPEN (catalog batch 20261201; no go yet) |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | OPEN (catalog batch 20261201; no go yet) |
+| I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | OPEN (catalog batch 20261201; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1164,5 +1165,15 @@ Timestamps below are the transcript times (UTC, as recorded).
   1. pin on a flat black rectangle standing on the dorsal spine behind the canopy. PART airframe (local x 0.01 y 0.94 z 1.65).
 - What it is: the UHF blade antenna, `src/aircraft/f16/forebody.js:303` — a plain `BoxGeometry(0.024, 0.24, 0.30)` in `darkTrimMat` at (0, 0.905, 1.55), tilted -0.42 rad. From above it reads as a squarish black slab that does not look attached or shaped like a blade (no sweep/taper, no root fairing). The IFF blade at z 3.05 is built the same way.
 - Expected: a recognisable swept, tapered blade antenna seated on the spine (root fairing, skin-grey or dark-grey, smaller footprint), or removed if it can't read correctly; same treatment for the IFF blade.
+- Status: OPEN (catalog batch 20261201; no go yet).
+
+### I-C54 Hangar F-16: cockpit interior too wide, clips through the airframe
+- Source: annotation 20261201-183419-om9 (hangar.html, camera 6,4,-7 hdg 224 pitch -17 fov 38: front-right, slightly above).
+- User said: "the cockpit is to wide and is cliping the airfarame"
+- Marks:
+  1. right canopy rail at the front of the cockpit: the glareshield edge sits outside the rail/skin line. PART glareShield (local x 0.57 y 0.86 z -3.42).
+  2. right forward fuselage side below the rail: a dark wedge of the cockpit tub shows through the grey skin. PART cockpitDark (local x 0.54 y 0.43 z -3.60).
+- Expected: the cockpit interior (tub, glareshield, side consoles) fits inside the forebody cross-section at every station (|x| below the skin half-width with a small margin), so nothing pierces the skin from outside; the in-cockpit view must still look right (check the cockpit camera after narrowing).
+- Related: I-C50 (canopy sill gaps on the same side; likely the same forebody/cockpit fit problem), I-C49 (canopy coverage from inside).
 - Status: OPEN (catalog batch 20261201; no go yet).
 
