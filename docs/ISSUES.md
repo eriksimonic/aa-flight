@@ -890,7 +890,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
 | I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN: right side + wing root landed (2d576be, 19c40a3); user j71: LEFT side behind the canopy still see-through (catalog, no go yet) |
-| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (2d576be ventral fins + 19c40a3 intake end cap; mark-2 location to confirm), user to check in hangar |
+| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | OPEN: 2d576be/19c40a3 landed; user 266: ventral fins now too short, restore original length, close the gap only (catalog, no go yet) |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
 | I-C54 | Hangar F-16: cockpit tub/glareshield too wide, pokes through the forward fuselage skin | LANDED-UNVERIFIED (19c40a3 cockpit + hood narrowed), user to check in hangar |
@@ -1265,5 +1265,14 @@ Timestamps below are the transcript times (UTC, as recorded).
   2. upper right edge, between the petals and the collar (flameHolder x 0.31 y 0.37 z 6.59): the same see-through gap.
 - Seen in the shot (not marked): a thin ring floats just outside the nozzle, offset from it (a leftover outer ring/lip that wasn't resized with the collar); at the hangar default 65% throttle the interior is still a flat bright orange web (open question to the user: should the hangar open at idle?).
 - Expected: shrinking the collar in caaf74a opened gaps. Close the annulus between the boat-tail skin, the collar and the petals (overlap them or add a closing ring/end cap), and remove or resize the floating ring. Solid from every rear angle.
+- Status: OPEN (catalog batch 20261201b; no go yet).
+
+### Follow-up annotation 20261201-185854-266 → I-C51 (ventral fins, after 2d576be)
+- Source: annotation 20261201-185854-266 (hangar.html, camera -4,2,11 hdg 17 pitch -1 fov 38: low, behind-left).
+- User said: "not long enought the lenght was correct before but the gap was the problem"
+- Marks: 1 = left ventral fin (ventral_fin_L x -0.59 y -0.40 z 5.24); 2 = right ventral fin (ventral_fin_R x 0.60 y -0.52 z 5.47).
+- Cause: pf_aft moved the whole ventral pivot up 0.16 m (y -0.34 → -0.14) to bury the root, which also raised the tips, so the fins now reach less far down.
+- Expected: restore the original fin depth/tip position (pre-2d576be) and close the gap by extending the ROOT upward into the belly/boom instead of moving the whole fin.
+- Also seen (not marked): from this angle the vertical fin reads as two parallel slabs. The new rudder (I-C58, 2d576be) looks like a second fin beside the first, not a flush aft section. Check the rudder thickness/offset in the same pass.
 - Status: OPEN (catalog batch 20261201b; no go yet).
 
