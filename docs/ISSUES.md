@@ -904,8 +904,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C62 | Hangar F-16: long dark solid block along the top of the chin intake (boundary-layer diverter box) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C63 | Hangar F-16: flaperons (roll) are thin flaps stuck on the wing; carve them into the wing TE as separate hinged parts | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C64 | F-16 spec review leftovers: wing ~0.3-0.5 m too far forward (+5% area), stabilator root LE/tip chord off; radome, canopy, LERX, intake not yet measured | OPEN (decision needed: moving the wing moves pylons, stores, main gear) |
-| I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | OPEN (catalog; no go yet) |
-| I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | OPEN (catalog; no go yet) |
+| I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | IN-PROGRESS (rr1, Sonnet) |
+| I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | IN-PROGRESS (rr1, Sonnet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1378,4 +1378,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Cause: `vite.config` `server.watch.ignored: ['**/.temp/**', …]` (added for I-C41 ENOSPC). A worker's server runs from `.temp/wt/<name>/`, so every source file it edits matches `**/.temp/**` and HMR/reload never fires.
 - Expected: make the ignore relative to the project root (e.g. only `<root>/.temp/**`), or have worker servers run with an env override that drops the ignore. Also make `hangar_shot.mjs` warn when the served module is older than the file on disk.
 - Status: OPEN (catalog; no go yet).
+
+### Render reliability go (2026-12-01)
+- User: "ok then lets make the render reliable for further modification as I think we lost so much time becouse of that". rr1 (Sonnet): I-C66 root-relative watch ignore + `hangar_shot.mjs --serve` (fresh server per run, several annotations per run) + I-C65 ground modes (checker/magenta, loud sky) and per-part hide toggles (incl. "glass"), with URL params and hangar_shot pass-through. After landing, the airframe-holes skill gets rewritten render-first (ray-cast as fallback).
 
