@@ -211,15 +211,18 @@ export function buildEngine(group, M) {
   group.add(nozzleGroup);
 
   // Engine-bay aft ring (bare titanium with fastener band) seating the nozzle.
+  // Collar sized to the aft-fuselage skin (forebody.js fuselageRings, z 6.55: r 0.47),
+  // so its front edge sits flush with the boat-tail and the petals nest inside it.
   const collar = mergeParts([
-    part(new THREE.CylinderGeometry(0.498, 0.522, 0.30, 32, 1, true), metalMat, 0, 0, 0.14, Math.PI / 2),
-    part(new THREE.TorusGeometry(0.505, 0.012, 6, 40), titaniumMat, 0, 0, 0.03),
-    part(new THREE.TorusGeometry(0.494, 0.010, 6, 40), titaniumMat, 0, 0, 0.27),
+    part(new THREE.CylinderGeometry(0.466, 0.458, 0.30, 32, 1, true), metalMat, 0, 0, 0.14, Math.PI / 2),
+    part(new THREE.TorusGeometry(0.472, 0.012, 6, 40), titaniumMat, 0, 0, 0.03),
+    part(new THREE.TorusGeometry(0.462, 0.010, 6, 40), titaniumMat, 0, 0, 0.27),
   ], 'nozzleCollar');
   nozzleGroup.add(collar);
 
   // 15 outer flaps + seals: convergent then divergent, gently curved.
-  const outerStations = [[0.24, 0.500], [0.34, 0.482], [0.44, 0.452], [0.52, 0.426], [0.60, 0.424], [0.66, 0.432]];
+  // Radii trimmed ~8% from the first cut so the flaps converge inside the collar.
+  const outerStations = [[0.24, 0.462], [0.34, 0.446], [0.44, 0.420], [0.52, 0.396], [0.60, 0.392], [0.66, 0.400]];
   const outerPetals = new THREE.Mesh(
     withStationUV(nozzleRingGeometry({ stations: outerStations, count: 15, feather: 0.014, overlap: 1.12 }), outerStations.length),
     petalOuterMat,
@@ -367,9 +370,12 @@ export function updateEngine(ud, flight, dt, time) {
 
   // Jet pipe: glows at every power setting, dull cherry at idle, orange at
   // MIL, white-orange in burner.
+  // At idle (dry = 0) the liner reads as dark grey metal: almost no emissive, so
+  // the rings and spokes are barely visible. The orange comes up with thrust and
+  // the afterburner term below.
   if (ud.hotMat) {
     heatColor(ud.hotMat.emissive, 0.10 + 0.90 * dry, ab);
-    ud.hotMat.emissiveIntensity = (0.55 * lit + 0.85 * dry) * shimmer + ab * 2.4 * flicker;
+    ud.hotMat.emissiveIntensity = (0.015 * lit + 0.85 * dry + 0.43 * lit * dry) * shimmer + ab * 2.4 * flicker;
   }
 
   // Dry core: hard to see in daylight, a clear amber glow at night.
