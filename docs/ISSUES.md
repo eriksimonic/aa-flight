@@ -889,7 +889,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
-| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | LANDED-UNVERIFIED (12ba17e + 9fed959 aft cockpit deck), user to check in hangar |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN: 9fed959 aft deck landed; user q1j: aft canopy corners still see-through on both sides (catalog, no go yet) |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
@@ -1340,4 +1340,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Mark 1: pin on the tail end of bffg_R (cyan rings), just ahead of the right main wheel (local x 1.86 y -0.50 z 0.20).
 - fefae09 moved it 0.55 m (20% of the 3.3 m store). The user still wants it further forward. Batch c go (user: "do the work with sonet as this fixes should be easy"): move another ~20% of the store length (+0.66 m, total 1.21 m), keeping the pylon under the wing and clear of the intake/tank/gear.
 - Status: IN-PROGRESS (pf3, Sonnet).
+
+### Follow-up annotation 20261201-194211-q1j → I-C50 (after 9fed959)
+- Source: annotation 20261201-194211-q1j (hangar.html, camera 5,6,-2 hdg 260 pitch -38 fov 38: above-right, looking at the canopy's aft end).
+- User said: "on both sides I can see trought"
+- Mark 1: circle at the very aft end of the canopy, right side, where the glass tapers into the spine (canopy x 0.22 y 1.08 z -1.26). The user says the same happens on the left.
+- Seen: the new aft deck (9fed959) closes the middle, but in the last ~0.3 m of the canopy the outer corners between the deck edge, the sill and the tapering glass are still open, and the apron shows through the glass there.
+- Expected: the deck (or the sill fairing) follows the canopy's tapering plan all the way to the aft bulkhead, so no corner gaps remain on either side; check from above-left, above-right and directly above.
+- Status: OPEN (catalog batch 20261201d; no go yet).
 
