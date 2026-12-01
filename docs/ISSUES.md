@@ -897,6 +897,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C55 | Hangar F-16: clipping at the nose/intake junction (flat splitter plate sticks out under the radome) | OPEN (catalog batch 20261201; no go yet) |
 | I-C56 | Hangar F-16: engine nozzle / nozzle collar too big for the aft fuselage | OPEN (catalog batch 20261201; no go yet; note cut off) |
 | I-C57 | Hangar F-16: wingtip launcher attachment lacks detail; proposal: rebuild the whole airframe as one solid textured mesh, gen-AI weathering/aluminium | OPEN (catalog batch 20261201; design question, no go yet) |
+| I-C58 | Hangar F-16: rudder is just a thin flap on the fin; needs to be a separate hinged part | OPEN (catalog batch 20261201; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1207,4 +1208,13 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Proposal (user, applies to the whole airframe): replace the many overlapping primitives with one watertight skin mesh, UV-mapped and textured; use gen-AI for weathering and the bare-aluminium/panel parts.
 - Agent view (answered in chat): agree. Most of I-C50..I-C56 come from separate primitives that overlap or leave slivers; one lofted skin (cross-sections → a single welded mesh, with wings/fins/LERX blended in) fixes that whole class of defect. Texturing: proper UVs + a panel-line/rivet atlas made in code, and gen-AI (parked SDXL texgen) for tileable weathering/grime/aluminium detail mixed in with masks. Gen-AI should not paint the whole UV layout in one go, because it can't keep panel lines aligned across seams. Big job: needs its own spec + plan, probably after the quick gap fixes or instead of them (decide at go).
 - Status: OPEN (catalog batch 20261201; design decision pending at go).
+
+### I-C58 Hangar F-16: rudder as a proper separate part
+- Source: annotation 20261201-183724-jbd (hangar.html, camera -18,7,10 hdg 60 pitch -16 fov 38: left side, slightly behind and above).
+- User said: "yaw does is just a flap it needs to be separete part so it looks nice"
+- Marks:
+  1. stroke along the trailing edge of the vertical fin: the rudder reads as a thin plate/flap stuck on the fin's side (a sliver with its own edge visible), not as the rear section of the fin. The mark ray reported "sky" (thin part). Hangar part names: rudder still reports `airframe` (I-C48 note).
+- Expected: the rudder is the aft part of the fin's own aerofoil (same thickness, flush), split along a visible hinge line, with its own pivot so yaw input rotates it; named `rudder` for the annotator. Same idea likely applies to flaperons/stabs (check during the pass).
+- Related: I-C57 (solid-mesh rebuild would define control surfaces as separate pieces anyway).
+- Status: OPEN (catalog batch 20261201; no go yet).
 
