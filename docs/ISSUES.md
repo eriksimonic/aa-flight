@@ -910,6 +910,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C68 | Gun firing shakes the camera far too hard | LANDED-UNVERIFIED (98f77bc + gun-impact fix) |
 | I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1 landed 85f3f7d; ci2 layout pass, Fable) |
 | I-C70 | Afterburner camera shake too strong, no tunable | LANDED-UNVERIFIED (32fd1b5) |
+| I-C71 | Overspeed/transonic air turbulence (vapor) passes through the canopy and the airframe, needs better detail + design | OPEN (catalog; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1443,3 +1444,9 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Go: "yes do the cockpit work, the tests will need to be redone as the cockpt is totaly different layotu from what we have". ci2 (Fable, .temp/tasks/ci2.md): measured layout pass vs refs 12/16 (panel 0.56 m, MFD +-0.14, walls +-0.43, sill 0.40, seat/headrest, look pitch/lens), tests rewritten to the new layout, composites vs the photos.
 - Go: "yes fix the afterburner shake". ab1 (Sonnet, .temp/tasks/ab1.md).
 - Landed 32fd1b5: 5 s camera offset max/rms (m): afterburner 0.0405/0.0212 -> 0.0034/0.0024, buffet 0.0998/0.0524 -> 0.0056/0.0040, ground roll 0.0481/0.0252 -> 0.0025/0.0018. Rumble is its own rumbleX/rumbleY at ~37 Hz; tunables juice.abShake 2.5 mm, groundShake 2 mm, buffetShake 4 mm, machShake 3 mm, rumbleHz 37. Not felt in flight yet.
+
+### I-C71 Overspeed vapor/turbulence goes through the canopy and the plane
+- Annotation 20261201-205017-rlo (game, cockpit view, 585 kts, fov 122, dusk): "the air tubolence when we are ovespeeding it goes trought the canopy and the plane this nees a bettr detail and desing use sonet if it fals esaclate to fable"
+- Mark 1 (pin) at screen (0.557, 0.783), lower centre of the cockpit view over the panel/MFD area (ground behind is 12.9 km away, so it marks the in-cockpit effect, not terrain). Screenshot also shows the cockpit view with the canopy glass; no visible turbulence ribbon in the still, so the effect is probably dynamic (needs a live repro at ~585 kts / Mach pulse).
+- Candidates: `src/sim/vfx/vapor_mach.js` (wingtip/LERX vapor ribbons, transonic Mach cone/shock), drawn without depth against the cockpit/airframe; ribbon emitters at WINGTIP_LOCAL (+-4.96, 0.04, 2.95) are also 0.75 m off the new rail tail (af_geo note). Possibly also postfx Mach streaks/speed lines in the cockpit view.
+- Worker direction from the user: Sonnet first, escalate to Fable if it fails. Plan (no go yet): live repro at transonic speed, depth-test/occlude vapor against the airframe and canopy (or fade it in the cockpit view), better ribbon shape/detail, emitters re-aligned to the new wingtip rails.
