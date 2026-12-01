@@ -914,6 +914,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C72 | Game does not load at all on iPhone 13 Pro; optimise for mobile while keeping as much visual fidelity as possible | IN-PROGRESS (mob1, Sonnet; user validates on the phone before landing) |
 | I-C73 | Sun flare defect in the cockpit view (starburst drawn over the cockpit structure) | OPEN (catalog; Sonnet named; no go yet) |
 | I-C74 | Desktop: mouse as an additional flight control (virtual joystick, right button = pan) | IN-PROGRESS (ms1, Sonnet) |
+| I-C75 | Mobile touch controls feel weird; tune them live from the desktop panel | OPEN (catalog; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1484,3 +1485,8 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### I-C74 Mouse as a virtual joystick on desktop
 - User (typed 2026-12-01): "can you dispatch another worker but for desktop to use the mouse as an additional control device: right click is pan around, regular movement is plane control forward back left right, a simulated joystick?" Dispatched at once.
 - Worker ms1 (Sonnet, .temp/tasks/ms1.md): mouse-flight mode (pointer lock, integrating virtual stick with centring/deadzone/expo/invert), right button held = pan (head look / orbit, stick frozen), left = fire, wheel = throttle, stick indicator on the HUD, tunables group "mouse", reset on blur/pointer-lock loss, tests/mouse_stick_test.mjs. Shares flight_loop.js lightly with mob2 (diagnostics).
+
+### I-C75 Tune the phone touch controls live from the desktop
+- User (typed 2026-12-01): "the same tuning can be used to tune the mobile controls as they are wierd to use."
+- Facts: src/ui/touch_controls.js (638 lines): floating/fixed stick with STICK_DEADZONE 0.07, an expo curve (0.35|v|+0.65v^2), GYRO_AUTHORITY 0.5, zones left/right, buttons; no tunables today.
+- Plan (no go yet): (1) the live tunable relay from mob2's step 5 (a dev-server channel that pushes every desktop panel change to the connected phone tab, and back) so the user drags a slider on the desktop and feels it on the phone; (2) touch tunables, group "touch": stick sensitivity / radius / deadzone / expo, pitch vs roll gain, invert, floating vs fixed, return speed, gyro authority + deadzone + on/off, throttle slider response, button size/position/opacity, haptics; (3) a first-run "what feels weird?" note from the user, collected via the phone's F8 annotation / diag overlay, to set sane defaults. Depends on the relay landing from mob2.
