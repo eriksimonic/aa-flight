@@ -889,7 +889,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C47 | Menu can be condensed | OPEN (no go yet) |
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
-| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
+| I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN: 12ba17e landed; user b5o: aft canopy bay behind the seat still shows through the fuselage (catalog, no go yet) |
 | I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | LANDED-UNVERIFIED (12ba17e pf2_air, Fable), user to check in hangar |
 | I-C52 | Hangar F-16: MK-82s on the right TER see-through (open cylinder ends/missing faces) | LANDED-UNVERIFIED (f80a32f pf_stores), user to check in hangar |
 | I-C53 | Hangar F-16: odd black plate on the dorsal spine (the UHF blade antenna; reads as a loose box) | LANDED-UNVERIFIED (19c40a3 swept blades), user to check in hangar |
@@ -1325,4 +1325,12 @@ Timestamps below are the transcript times (UTC, as recorded).
 - Not measured yet: radome length/shape, canopy bubble height + cross-section (ref 15), LERX planform, chin intake size, speedbrakes, gear stance.
 - Deflected control surfaces and the AB nozzle only checked numerically (hangar has no deflection URL params).
 - Status: OPEN (decision needed).
+
+### Follow-up annotation 20261201-192714-b5o → I-C50 (after 12ba17e)
+- Source: annotation 20261201-192714-b5o (hangar.html, dusk, camera -5,6,-1 hdg 98 pitch -45 fov 38: above-left, looking at the aft half of the canopy).
+- User said: "this areas still show throught fuselage"
+- Marks: 1 = rectangle inside the canopy behind the ejection seat, just ahead of the canopy's aft end (canopy x -0.38 y 1.08 z -1.48); 2 = small area just behind the seat headrest (canopy x -0.41 y 1.10 z -1.69).
+- Seen: looking down through the canopy glass behind the seat there is no floor/deck/bulkhead. You see straight through the fuselage to the wing and apron below. The new cockpit cutout (12ba17e, cut on ring lines out to z -1.00) and the aft bulkhead leave the bay between the seat back and the canopy's aft end open from above.
+- Expected: a closed aft cockpit deck/turtle-deck under the canopy behind the seat (avionics bay shelf, dark), meeting the aft bulkhead and both sills, so nothing below is visible through the glass from any angle (ref 13, 14).
+- Status: OPEN (catalog batch 20261201c; no go yet).
 
