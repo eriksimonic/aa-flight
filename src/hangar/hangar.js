@@ -259,6 +259,12 @@ $('spin').addEventListener('click', () => { spin = !spin; updateButtons(); });
   applyTimeOfDay(TIME_OF_DAY[q.get('tod')] ? q.get('tod') : 'day');
   const cam = (q.get('cam') || '').replace('_', ' ');
   setCam(CAMS[cam] ? cam : Object.keys(CAMS).find((k) => k.startsWith(cam.toUpperCase())) || 'FRONT ¾');
+  // Free orbit pose (e.g. replaying an F8 annotation): ?pos=x,y,z&target=x,y,z
+  if (q.has('pos') && q.has('target')) {
+    camera.position.set(...q.get('pos').split(',').map(Number));
+    controls.target.set(...q.get('target').split(',').map(Number));
+    controls.update();
+  }
 }
 
 // ---- F8 annotator adapter ------------------------------------------------
