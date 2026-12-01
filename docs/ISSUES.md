@@ -907,7 +907,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C65 | Hangar debug aids: checker/high-contrast ground to spot see-through holes; toggle (hide) individual plane parts | LANDED-UNVERIFIED (54ef4d7: GROUND default/checker/magenta + PARTS hide incl. glass, URL ground=/hide=), user to try |
 | I-C66 | Worker dev servers never see their own edits (vite watch ignores **/.temp/**, and worktrees live in .temp/wt/) | CLOSED (54ef4d7; verified: worktree server showed a red radome edit without restart, then reverted; hangar_shot --serve works) |
 | I-C67 | Dry (non-AB) exhaust glow ends in a hard cut-off | LANDED-UNVERIFIED (d685880) |
-| I-C68 | Gun firing shakes the camera far too hard | LANDED-UNVERIFIED (98f77bc) |
+| I-C68 | Gun firing shakes the camera far too hard | REOPENED (motion after burst end) |
 | I-C69 | Cockpit interior too spacious; pilot too far from the dash | IN-PROGRESS (ci1, Fable) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
@@ -1426,3 +1426,4 @@ Timestamps below are the transcript times (UTC, as recorded).
 ### I-C69 Cockpit interior too spacious
 - User (typed 2026-12-01): "dispach another feable worker to design the interior to the desing and images I provded before now the interior is not ok, the pilot must be closer to the dashbord if you look the sample images the cockpit is tight sace not so spacius as is rendered here"
 - Worker ci1 (Fable, spec .temp/tasks/ci1.md): measure vs refs 12/13/16 + real numbers, pilot closer to the dash, tighter tub/consoles/sills, FOV/fisheye framing proposal as tunables.
+- User after 98f77bc: "the cockpit still flays around when i finish the rafal." (rafal = burst). Live tab check: new code loaded, user has juice.gunShake overridden to 0, so the post-burst motion is NOT the new gun buzz. Not the old per-round impulse either (removed). Candidates to measure: helmet-cam head inertia (aircraft.js ~373, driven by gLoad and roll rate), any flight-state change from firing (weapons.fire), camera.rotation.z shake accumulation, chase-cam catch-up. Needs a live repro with telemetry (rates/g before, during, after a burst) and a camera-offset log. No go yet.
