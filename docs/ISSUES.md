@@ -890,6 +890,7 @@ Timestamps below are the transcript times (UTC, as recorded).
 | I-C48 | Plane work in the hangar: rotate freely + F8 annotate the model | LANDED-UNVERIFIED (9ee706f hx1: F8 + part names in hangar.html), user to try |
 | I-C49 | Canopy: extend over the head (cut off now), less tint, scratched plastic | OPEN (for later / subworker; no go yet) |
 | I-C50 | Hangar F-16: see-through gaps at the canopy/fuselage/wing-root join (1-3) + defect at the left wing leading-edge root (4) | OPEN (catalog batch 20261201; no go yet) |
+| I-C51 | Hangar F-16: open/see-through lower aft fuselage (gap above the left ventral fin, transparent shell by the main gear bay) | OPEN (catalog batch 20261201; no go yet) |
 | I-C43 | F8 annotator does not work on the main menu | CLOSED (61b6e06; verified by the user annotation ih9 on the menu, domCapture ok) |
 
 ### I-C24 Free Cam: 24 h time slider over the bar; clock must run
@@ -1133,5 +1134,15 @@ Timestamps below are the transcript times (UTC, as recorded).
   3. just ahead of mark 1 on the fuselage side (strake/LERX blend toward the canopy): open triangular sliver. PART fuselage (local x 0.56 y 0.43 z -0.73).
   4. right wing leading-edge root where it meets the fuselage/LERX: a loose triangular flap with a dark/red sliver (wrong or missing faces). PART wingR (local x 0.93 y 0.04 z -1.07).
 - Expected: closed, watertight joins between canopy frame, fuselage side, LERX and wing root; no see-through slivers from any angle.
+- Status: OPEN (catalog batch 20261201; no go yet).
+
+### I-C51 Hangar F-16: open lower aft fuselage (ventral fin gap, see-through belly shell)
+- Source: annotation 20261201-183310-cs3 (hangar.html, camera -2,1,8 hdg 10 pitch -1 fov 38: low, behind and left of the jet, looking forward under the left wing/stabilator).
+- User said: "1. gap\n2. transaprency need closing"
+- Marks:
+  1. underside of the left aft fuselage where the left ventral fin hangs: a gap between the belly skin and the top of the fin (fin not attached / belly not closed). PART fuselage (local x -0.33 y -0.25 z 5.06).
+  2. lower left fuselage further forward, above the main gear / centreline stores: a curved open shell edge, see-through (single-sided or missing belly faces). PART fuselage (local x -0.36 y -0.26 z 3.36).
+- Expected: closed belly between the main gear bay and the nozzle; ventral fins seated flush on the skin; no back-face/see-through from below.
+- Related: I-C50 (same class of defect: non-watertight fuselage mesh), fix in the same pass.
 - Status: OPEN (catalog batch 20261201; no go yet).
 
